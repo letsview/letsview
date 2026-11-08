@@ -630,6 +630,63 @@ mod tests {
         let _ = fs::remove_dir_all(&tmp);
     }
 
+    /// HTML·MD 를 함께 — 올림·받음·수정·충돌이 형식과 상관없이 같은지(LETSVIEW_WEBDAV_TEST 있을 때만)
+    #[test]
+    fn webdav_html_and_md() {
+        let Ok(spec) = std::env::var("LETSVIEW_WEBDAV_TEST") else { return };
+        let v: Vec<&str> = spec.split('|').collect();
+        let tmp = std::env::temp_dir().join(format!("letsview-sync-hm-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let root = tmp.join("docs");
+        fs::create_dir_all(root.join("r/assets")).unwrap();
+        std::env::set_var("XDG_DATA_HOME", tmp.join("data"));
+        let url = format!("{}/hm-{}/", v[0].trim_end_matches('/'), std::process::id());
+        let dav = Dav::new(&url, v[1], v[2]).unwrap();
+        dav.ensure_base().unwrap();
+        let state = tmp.join("state.json");
+        // 앱과 같은 거르기: 목록 형식(html·md·pdf·이미지)만
+        let keep = |n: &str| if n.ends_with('/') { !n.starts_with('.') } else { [".html", ".htm", ".md", ".png", ".pdf"].iter().any(|e| n.to_lowercase().ends_with(e)) };
+        let go = || run(&Dav::new(&url, v[1], v[2]).unwrap(), &root, &state, &keep, 1 << 30, &HashSet::new(), false, "T").unwrap();
+        let bump = |p: &Path, text: &str| {
+            fs::write(p, text).unwrap();
+            let t = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+            fs::File::options().write(true).open(p).unwrap().set_modified(t).unwrap();
+        };
+        let html = "<!doctype html><meta charset=utf-8><link rel=stylesheet href=assets/style.css><h1>보고서</h1><img src=assets/chart.png>";
+        fs::write(root.join("r/report.html"), html).unwrap();
+        fs::write(root.join("r/assets/style.css"), "h1{color:red}").unwrap();
+        fs::write(root.join("r/assets/chart.png"), [0x89u8, b'P', b'N', b'G', 0, 1, 2, 255]).unwrap();
+        fs::write(root.join("note.md"), "# 노트").unwrap();
+        let r = go();
+        let mut up = r.uploaded.clone();
+        up.sort();
+        eprintln!("[html+md] 올림 {up:?}");
+        assert_eq!(dav.get("r/report.html").unwrap(), html.as_bytes());
+        assert_eq!(dav.get("r/assets/chart.png").unwrap(), [0x89u8, b'P', b'N', b'G', 0, 1, 2, 255], "그림은 바이트 그대로");
+        let css_on_server = dav.get("r/assets/style.css").is_ok();
+        eprintln!("[html+md] style.css 서버에 있음? {css_on_server}");
+        // 서버에서 HTML·MD 수정 → 받음
+        std::thread::sleep(std::time::Duration::from_millis(1200));
+        dav.put("r/report.html", "<h1>서버 수정</h1>".as_bytes()).unwrap();
+        dav.put("note.md", "# 노트 서버 수정".as_bytes()).unwrap();
+        let r = go();
+        let mut down = r.downloaded.clone();
+        down.sort();
+        assert_eq!(down, vec!["note.md".to_string(), "r/report.html".to_string()]);
+        assert_eq!(fs::read_to_string(root.join("r/report.html")).unwrap(), "<h1>서버 수정</h1>");
+        // 로컬에서 HTML 수정 → 올림, 양쪽 수정한 MD → 충돌
+        bump(&root.join("r/report.html"), "<h1>로컬 수정</h1>");
+        bump(&root.join("note.md"), "# 노트 로컬");
+        dav.put("note.md", "# 노트 서버 또".as_bytes()).unwrap();
+        let r = go();
+        assert_eq!(r.uploaded, vec!["r/report.html".to_string()]);
+        assert_eq!(r.conflicts, vec!["note.md".to_string()]);
+        assert_eq!(dav.get("r/report.html").unwrap(), "<h1>로컬 수정</h1>".as_bytes());
+        assert_eq!(fs::read_to_string(root.join("note (충돌 T).md")).unwrap(), "# 노트 서버 또");
+        let _ = dav.delete("");
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
     #[test]
     fn parse_apache_multistatus() {
         let xml = r#"<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:">
