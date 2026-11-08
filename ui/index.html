@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Reports</title>
+<style>
+:root{--bg:#fff;--fg:#1d232b;--mut:#5d6773;--line:#d9dee5;--card:#f6f8fa;--sel:#e7f0fb;--acc:#1d6fd1}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1216;--fg:#e6e9ef;--mut:#8b95a5;--line:#2a313b;--card:#161b22;--sel:#1b2a3d;--acc:#58a6ff}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{display:flex;background:var(--bg);color:var(--fg);font:14px/1.5 'Noto Sans CJK KR','Malgun Gothic',system-ui,sans-serif}
+#side{width:380px;min-width:260px;display:flex;flex-direction:column;border-right:1px solid var(--line)}
+#bar{padding:10px;border-bottom:1px solid var(--line);display:flex;gap:6px;align-items:center}
+#q{flex:1;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);font:inherit}
+#kind{padding:5px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg)}
+#count{font-size:12px;color:var(--mut);padding:4px 12px}
+#list{flex:1;overflow:auto}
+.it{padding:7px 12px;border-bottom:1px solid var(--line);cursor:pointer}
+.it:hover{background:var(--card)} .it.on{background:var(--sel)}
+.it .t{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.it .m{font-size:11.5px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tag{display:inline-block;font-size:10.5px;padding:0 5px;border-radius:8px;border:1px solid var(--line);margin-right:5px}
+.tag.html{color:var(--acc);border-color:var(--acc)}
+#main{flex:1;display:flex;flex-direction:column;min-width:0}
+#head{padding:8px 12px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center;min-height:44px}
+#ptitle{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ext{padding:4px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);cursor:pointer}
+#frame{flex:1;border:0;width:100%;background:#fff}
+#empty{flex:1;display:flex;align-items:center;justify-content:center;color:var(--mut)}
+</style></head><body>
+<div id="side">
+  <div id="bar"><input id="q" placeholder="제목·경로 검색" autocomplete="off"><select id="kind"><option value="">전체</option><option value="html">HTML</option><option value="md">MD</option></select></div>
+  <div id="count"></div>
+  <div id="list"></div>
+</div>
+<div id="main">
+  <div id="head"><div id="ptitle">문서를 고르세요</div><button id="ext" hidden>기본 브라우저로 열기</button></div>
+  <div id="empty">왼쪽 목록에서 문서를 고르면 여기에 보입니다</div>
+  <iframe id="frame" hidden></iframe>
+</div>
+<script src="app.js"></script>
+</body></html>
