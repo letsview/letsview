@@ -25,12 +25,14 @@ html{-webkit-font-smoothing:antialiased}
 #winbtns button{width:46px;border:0;background:transparent;color:var(--fg);cursor:default;display:flex;align-items:center;justify-content:center}
 #winbtns button:hover{background:var(--line)} #winbtns #wclose:hover{background:#e81123;color:#fff}
 #winbtns svg{width:10px;height:10px;stroke:currentColor;fill:none;stroke-width:1.1}
-#menupop,#ctxpop{position:fixed;z-index:50;min-width:250px;padding:4px 0;background:var(--bg);border:1px solid var(--line);border-radius:6px;box-shadow:0 8px 24px #0004;font-size:13px}
-#menupop .it2,#ctxpop .it2{display:flex;gap:24px;align-items:center;padding:5px 14px 5px 22px;cursor:default;white-space:nowrap}
-#menupop .it2 .ac,#ctxpop .it2 .ac{margin-left:auto;color:var(--mut);font-size:12px}
-#menupop .it2.sel,#ctxpop .it2.sel{background:var(--accf);color:#fff} #menupop .it2.sel .ac,#ctxpop .it2.sel .ac{color:#ffffffcc}
-#ctxpop{min-width:230px} #ctxpop .it2.dis{opacity:.4}
-#menupop .sep,#ctxpop .sep{height:1px;background:var(--line);margin:4px 0}
+#menupop,#ctxpop,#subpop{position:fixed;z-index:50;min-width:250px;padding:4px 0;background:var(--bg);border:1px solid var(--line);border-radius:6px;box-shadow:0 8px 24px #0004;font-size:13px}
+#menupop .it2,#ctxpop .it2,#subpop .it2{display:flex;gap:24px;align-items:center;padding:5px 14px 5px 22px;cursor:default;white-space:nowrap}
+#menupop .it2 .ac,#ctxpop .it2 .ac,#subpop .it2 .ac{margin-left:auto;color:var(--mut);font-size:12px}
+#menupop .it2.sel,#ctxpop .it2.sel,#subpop .it2.sel{background:var(--accf);color:#fff} #menupop .it2.sel .ac,#ctxpop .it2.sel .ac,#subpop .it2.sel .ac{color:#ffffffcc}
+#ctxpop{min-width:230px} #ctxpop .it2.dis,#subpop .it2.dis{opacity:.4}
+#subpop{min-width:200px;z-index:51} .it2.subopen:not(.sel){background:var(--line)}
+#btn-openwith .chev{color:var(--mut)}
+#menupop .sep,#ctxpop .sep,#subpop .sep{height:1px;background:var(--line);margin:4px 0}
 /* 창 가장자리 크기 조절 손잡이(장식을 끈 창) */
 .rz{position:fixed;z-index:100} html:not(.framed) .rz{display:none}
 .rz.n{top:0;left:6px;right:6px;height:4px;cursor:n-resize} .rz.s{bottom:0;left:6px;right:6px;height:4px;cursor:s-resize}
@@ -205,6 +207,7 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 </div>
 <div id="menupop" hidden></div>
 <div id="ctxpop" hidden></div>
+<div id="subpop" hidden></div>
 <div id="focussink" tabindex="-1" style="position:fixed;width:0;height:0;outline:none"></div>
 <div class="rz n" data-d="North"></div><div class="rz s" data-d="South"></div><div class="rz w" data-d="West"></div><div class="rz e" data-d="East"></div>
 <div class="rz nw" data-d="NorthWest"></div><div class="rz ne" data-d="NorthEast"></div><div class="rz sw" data-d="SouthWest"></div><div class="rz se" data-d="SouthEast"></div>
@@ -219,7 +222,7 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
     <div id="tabwrap"><div id="tabin"><div class="tfade l" id="tfl" hidden title="왼쪽 탭">‹</div><div id="tabs"></div><div class="tfade r" id="tfr" hidden title="오른쪽 탭">›</div></div><button class="bare" id="tabmore" hidden title="열린 탭 목록 (Ctrl+Shift+A)"></button>
       <div id="tablist" hidden><input id="tlq" placeholder="열린 탭에서 찾기 — Enter 열기 · Esc 닫기" autocomplete="off"><div id="tlitems"></div></div></div>
     <div id="head"><div id="ptitle">문서를 고르세요</div>
-      <div id="acts" hidden><button id="btn-edit" title="편집 / 보기 전환 (Ctrl+E)">편집</button><button id="btn-save" title="저장 (Ctrl+S)" hidden>저장</button><button data-how="folder" title="담긴 폴더를 파일 관리자로 (Ctrl+Shift+O)">폴더 열기</button><button data-how="code" title="VS Code 로 열기 (Ctrl+Shift+E)">VS Code</button><button data-how="browser" title="기본 브라우저로 열기 (Ctrl+Shift+B)">브라우저</button></div></div>
+      <div id="acts" hidden><button id="btn-edit" title="편집 / 보기 전환 (Ctrl+E)">편집</button><button id="btn-save" title="저장 (Ctrl+S)" hidden>저장</button><button data-how="folder" title="담긴 폴더를 파일 관리자로 (Ctrl+Shift+O)">폴더 열기</button><button id="btn-openwith" title="VS Code·기본 브라우저로 열기 (Ctrl+Shift+E / Ctrl+Shift+B)">다른 앱으로 열기<svg class="chev" viewBox="0 0 10 6" width="10" height="6"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div></div>
     <div id="findbar" hidden><input id="fq" placeholder="문서에서 찾기 (Enter 다음 · Shift+Enter 이전 · Esc 닫기)" autocomplete="off" spellcheck="false"><span id="fcount"></span><button class="ic" id="fprev" title="이전 (Shift+F3)">↑</button><button class="ic" id="fnext" title="다음 (F3)">↓</button><button class="ic" id="fclose" title="닫기 (Esc)">×</button></div>
     <div id="frames"><div id="empty">왼쪽 목록에서 문서를 고르면 탭으로 열립니다 · 새 문서는 Ctrl+N</div></div>
   </div>

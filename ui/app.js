@@ -947,8 +947,7 @@ function tabMenuItems(t) {
     [tx("목록에서 보기"), "", () => revealInList(t), !live],
     "-",
     [tx("담긴 폴더 열기"), "", () => openWith("folder", t), !live],
-    [tx("VS Code 로 열기"), "", () => openWith("code", t), !live],
-    [tx("기본 브라우저로 열기"), "", () => openWith("browser", t), !live],
+    [tx("다른 앱으로 열기"), "", null, !live, openWithItems(t, false)],
     "-",
     [tx("왼쪽으로 옮기기"), "", () => moveTab(t, -1), i === 0],
     [tx("오른쪽으로 옮기기"), "", () => moveTab(t, 1), i === TABS.length - 1],
@@ -1004,8 +1003,7 @@ function docMenuItems(t, fr, d) {
     "-",
     [tx("경로 복사"), "Ctrl+Shift+C", () => copyText(t.path, tx("경로 복사됨"))],
     [tx("담긴 폴더 열기"), "Ctrl+Shift+O", () => openWith("folder", t), !live],
-    [tx("VS Code 로 열기"), "Ctrl+Shift+E", () => openWith("code", t), !live],
-    [tx("기본 브라우저로 열기"), "Ctrl+Shift+B", () => openWith("browser", t), !live],
+    [tx("다른 앱으로 열기"), "", null, !live, openWithItems(t, true)],
     "-",
     [tx("확대"), "Ctrl+=", () => doZoom("in")],
     [tx("축소"), "Ctrl+-", () => doZoom("out")],
@@ -1035,7 +1033,7 @@ function openCtx(x, y, items) {
   ctxSel = -1;
   const pop = $("ctxpop");
   pop.innerHTML = items.map((it, j) => it === "-" ? `<div class="sep"></div>` :
-    `<div class="it2${it[3] ? " dis" : ""}" data-j="${j}"><span>${esc(it[0])}</span><span class="ac">${it[1] || ""}</span></div>`).join("");
+    `<div class="it2${it[3] ? " dis" : ""}" data-j="${j}"><span>${esc(it[0])}</span><span class="ac">${it[4] ? "▸" : it[1] || ""}</span></div>`).join("");
   pop.hidden = false;
   // 창 밖으로 나가지 않게
   const r = pop.getBoundingClientRect();
@@ -1044,6 +1042,7 @@ function openCtx(x, y, items) {
 }
 function closeCtx() {
   if (!ctxItems) return false;
+  closeSub();
   ctxItems = null;
   $("ctxpop").hidden = true;
   return true;
@@ -1055,13 +1054,16 @@ function ctxSelect(j) {
 function ctxRun(j) {
   const it = ctxItems?.[j];
   if (!it || it === "-" || it[3]) return;
+  if (it[4]) return openSub($("ctxpop").querySelector(`.it2[data-j="${j}"]`), it[4], true);
   closeCtx();
   it[2]();
 }
 function ctxKey(e) {
   if (!ctxItems) return false;
+  if (subKey(e)) return true;
   const k = e.key;
-  if (k === "Escape") closeCtx();
+  if (k === "ArrowRight" && ctxItems[ctxSel]?.[4] && !ctxItems[ctxSel][3]) ctxRun(ctxSel);
+  else if (k === "Escape") closeCtx();
   else if (k === "ArrowDown" || k === "ArrowUp") {
     const dir = k === "ArrowDown" ? 1 : -1, n = ctxItems.length;
     let j = ctxSel < 0 && dir < 0 ? 0 : ctxSel;
@@ -1074,6 +1076,95 @@ function ctxKey(e) {
   else return false;
   return true;
 }
+// ── 하위 메뉴(▸) — 메뉴바·탭/본문 메뉴 공통. 항목: [이름, 단축키, 동작, 끔?] 또는 "-" ──
+let SUB = null; // { items, sel, row }
+let subTimer = null;
+function openSub(row, items, selFirst) {
+  if (!row) return;
+  clearTimeout(subTimer);
+  closeSub();
+  const pop = $("subpop");
+  pop.innerHTML = items.map((it, j) => it === "-" ? `<div class="sep"></div>` :
+    `<div class="it2${it[3] ? " dis" : ""}" data-j="${j}"><span>${esc(it[0])}</span><span class="ac">${it[1] || ""}</span></div>`).join("");
+  pop.hidden = false;
+  // 부모 줄 오른쪽에, 자리가 없으면 왼쪽에
+  const r = row.getBoundingClientRect(), pr = pop.getBoundingClientRect();
+  let x = r.right - 2;
+  if (x + pr.width > innerWidth - 4) x = r.left - pr.width + 2;
+  pop.style.left = Math.max(4, x) + "px";
+  pop.style.top = Math.max(4, Math.min(r.top - 5, innerHeight - pr.height - 4)) + "px";
+  SUB = { items, sel: -1, row };
+  row.classList.add("subopen");
+  if (selFirst) subMove(1);
+}
+function closeSub() {
+  clearTimeout(subTimer);
+  if (!SUB) return false;
+  SUB.row.classList.remove("subopen");
+  SUB = null;
+  $("subpop").hidden = true;
+  return true;
+}
+// 부모 줄에 마우스를 올리면 잠깐 뒤 하위 메뉴를 열고, 다른 줄로 옮기면 닫는다
+function hoverSub(row, items) {
+  clearTimeout(subTimer);
+  if (SUB && SUB.row === row) return;
+  if (!items) { closeSub(); return; }
+  subTimer = setTimeout(() => openSub(row, items, false), 120);
+}
+function subSelect(j) {
+  SUB.sel = j;
+  $("subpop").querySelectorAll(".it2").forEach((x) => x.classList.toggle("sel", Number(x.dataset.j) === j));
+}
+function subMove(dir) {
+  const n = SUB.items.length;
+  let j = SUB.sel < 0 && dir < 0 ? 0 : SUB.sel;
+  for (let c = 0; c < n; c++) {
+    j = (j + dir + n) % n;
+    if (SUB.items[j] !== "-" && !SUB.items[j][3]) break;
+  }
+  subSelect(j);
+}
+function subRun(j) {
+  const it = SUB?.items[j];
+  if (!it || it === "-" || it[3]) return;
+  closeSub();
+  closeCtx();
+  closeMenu();
+  it[2]();
+}
+// 하위 메뉴가 열려 있을 때의 키 — 처리했으면 true
+function subKey(e) {
+  if (!SUB) return false;
+  const k = e.key;
+  if (k === "ArrowDown") subMove(1);
+  else if (k === "ArrowUp") subMove(-1);
+  else if (k === "Enter") subRun(SUB.sel);
+  else if (k === "ArrowLeft" || k === "Escape") closeSub();
+  else if (k === "ArrowRight") {} // 더 들어갈 곳 없음
+  else return false;
+  return true;
+}
+$("subpop").addEventListener("mouseover", (e) => {
+  clearTimeout(subTimer);
+  const it = e.target.closest(".it2:not(.dis)");
+  if (it) subSelect(Number(it.dataset.j));
+});
+$("subpop").addEventListener("click", (e) => {
+  const it = e.target.closest(".it2");
+  if (it) subRun(Number(it.dataset.j));
+});
+$("subpop").addEventListener("mousedown", (e) => e.preventDefault());
+$("subpop").addEventListener("contextmenu", (e) => e.preventDefault());
+
+// '다른 앱으로 열기' 하위 항목 — 단축키는 지금 탭에만 듣으므로 본문 메뉴(지금 탭)에서만 보인다
+function openWithItems(t, accel) {
+  return [
+    [tx("VS Code"), accel ? "Ctrl+Shift+E" : "", () => openWith("code", t)],
+    [tx("기본 브라우저"), accel ? "Ctrl+Shift+B" : "", () => openWith("browser", t)],
+  ];
+}
+
 $("tabs").addEventListener("contextmenu", (e) => {
   const tab = e.target.closest(".tab");
   if (!tab) return;
@@ -1083,7 +1174,10 @@ $("tabs").addEventListener("contextmenu", (e) => {
 });
 $("ctxpop").addEventListener("mouseover", (e) => {
   const it = e.target.closest(".it2:not(.dis)");
-  ctxSelect(it ? Number(it.dataset.j) : -1);
+  const j = it ? Number(it.dataset.j) : -1;
+  if (j === ctxSel) return;
+  ctxSelect(j);
+  hoverSub(it, ctxItems?.[j]?.[4]);
 });
 $("ctxpop").addEventListener("click", (e) => {
   const it = e.target.closest(".it2");
@@ -1091,7 +1185,7 @@ $("ctxpop").addEventListener("click", (e) => {
 });
 $("ctxpop").addEventListener("contextmenu", (e) => e.preventDefault());
 document.addEventListener("mousedown", (e) => {
-  if (ctxItems && !e.target.closest("#ctxpop")) closeCtx();
+  if (ctxItems && !e.target.closest("#ctxpop,#subpop")) closeCtx();
 });
 $("tabs").addEventListener("scroll", () => closeCtx());
 window.addEventListener("resize", () => closeCtx());
@@ -1101,6 +1195,17 @@ $("q").addEventListener("keydown", (e) => { if (e.key === "Enter" && ROWS.length
 $("kind").addEventListener("change", renderList);
 $("rootf").addEventListener("change", renderList);
 document.querySelectorAll("#acts button[data-how]").forEach((b) => b.addEventListener("click", () => openWith(b.dataset.how)));
+// 머리의 '다른 앱으로 열기 ▾' — 버튼 아래에 같은 하위 항목을 띄운다(다시 누르면 닫기)
+$("btn-openwith").addEventListener("mousedown", (e) => {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (ctxItems) return closeCtx();
+  const t = activeTab();
+  if (!t || t.special || t.gone) return;
+  const r = $("btn-openwith").getBoundingClientRect();
+  openCtx(r.left, r.bottom + 3, openWithItems(t, true));
+});
 $("btn-edit").onclick = toggleEdit;
 $("btn-save").onclick = save;
 
@@ -1200,12 +1305,14 @@ const MENUS = [
     ["copy_path", "문서 경로 복사", "Ctrl+Shift+C"]]],
   ["보기", [["toggle_side", "목록 보이기/숨기기", "Ctrl+B"], "-", ["tab_list", "열린 탭 목록…", "Ctrl+Shift+A"], ["next_tab", "다음 탭", "Ctrl+PageDown"], ["prev_tab", "이전 탭", "Ctrl+PageUp"], "-",
     ["zoom_in", "확대", "Ctrl+="], ["zoom_out", "축소", "Ctrl+-"], ["zoom_reset", "원래 크기", "Ctrl+0"]]],
-  ["문서", [["toggle_edit", "편집 / 보기 전환", "Ctrl+E"], "-", ["open_folder", "담긴 폴더 열기", "Ctrl+Shift+O"], ["open_code", "VS Code 로 열기", "Ctrl+Shift+E"],
-    ["open_browser", "기본 브라우저로 열기", "Ctrl+Shift+B"], "-", ["reload_tab", "문서 다시 불러오기", "Ctrl+R"]]],
+  ["문서", [["toggle_edit", "편집 / 보기 전환", "Ctrl+E"], "-", ["open_folder", "담긴 폴더 열기", "Ctrl+Shift+O"],
+    ["open_with", "다른 앱으로 열기", "", [["open_code", "VS Code", "Ctrl+Shift+E"], ["open_browser", "기본 브라우저", "Ctrl+Shift+B"]]], "-", ["reload_tab", "문서 다시 불러오기", "Ctrl+R"]]],
   ["도움말", [["shortcuts", "단축키", "F1"], ["about", "LetsView 정보"]]],
 ];
 const ACCEL = new Map();
-for (const [, items] of MENUS) for (const it of items) if (it !== "-" && it[2]) ACCEL.set(it[2], it[0]);
+for (const [, items] of MENUS) for (const it of items) for (const x of it === "-" ? [] : [it, ...(it[3] || [])]) if (x[2]) ACCEL.set(x[2], x[0]);
+// 메뉴바 하위 항목 → 하위 메뉴 부품 형식
+const menuSub = (it) => it[3]?.map(([id, label, ac]) => [tx(label), ac, () => MENU[id]?.()]);
 ACCEL.set("Ctrl+Tab", "next_tab");
 ACCEL.set("Ctrl+Shift+Tab", "prev_tab");
 ACCEL.set("Ctrl+Shift+=", "zoom_in"); // Ctrl++ 로 누른 경우
@@ -1235,6 +1342,7 @@ function renderMenubar() {
 function openMenu(i, sel = -1) {
   LVControls.closeDrop();
   closeCtx();
+  closeSub();
   takeFocus();
   menuOpen = (i + MENUS.length) % MENUS.length;
   menuSel = sel;
@@ -1242,7 +1350,7 @@ function openMenu(i, sel = -1) {
   const items = MENUS[menuOpen][1];
   const pop = $("menupop");
   pop.innerHTML = items.map((it, j) => it === "-" ? `<div class="sep"></div>` :
-    `<div class="it2${j === menuSel ? " sel" : ""}" data-j="${j}"><span>${tx(it[1])}</span><span class="ac">${it[2] || ""}</span></div>`).join("");
+    `<div class="it2${j === menuSel ? " sel" : ""}" data-j="${j}"><span>${tx(it[1])}</span><span class="ac">${it[3] ? "▸" : it[2] || ""}</span></div>`).join("");
   const r = $("menubar").children[menuOpen].getBoundingClientRect();
   pop.style.left = r.left + "px";
   pop.style.top = r.bottom + 2 + "px";
@@ -1250,6 +1358,7 @@ function openMenu(i, sel = -1) {
 }
 function closeMenu() {
   if (menuOpen < 0) return;
+  closeSub();
   menuOpen = -1;
   $("menupop").hidden = true;
   renderMenubar();
@@ -1282,17 +1391,20 @@ $("menupop").addEventListener("mouseover", (e) => {
   if (it && Number(it.dataset.j) !== menuSel) {
     menuSel = Number(it.dataset.j);
     $("menupop").querySelectorAll(".it2").forEach((x) => x.classList.toggle("sel", x === it));
+    hoverSub(it, menuSub(MENUS[menuOpen][1][menuSel]));
   }
 });
 $("menupop").addEventListener("click", (e) => {
   const it = e.target.closest(".it2");
   if (!it) return;
-  const id = MENUS[menuOpen][1][Number(it.dataset.j)][0];
+  const item = MENUS[menuOpen][1][Number(it.dataset.j)];
+  if (item[3]) return openSub(it, menuSub(item), true);
+  const id = item[0];
   closeMenu();
   MENU[id]?.();
 });
 document.addEventListener("mousedown", (e) => {
-  if (menuOpen >= 0 && !e.target.closest("#menupop,#menubar")) closeMenu();
+  if (menuOpen >= 0 && !e.target.closest("#menupop,#menubar,#subpop")) closeMenu();
 });
 // 떠 있는 메뉴(메뉴바·탭 메뉴·열린 탭 목록)는 그 밖을 누르면 닫는다.
 // 문서(iframe) 안 클릭은 이 문서의 mousedown 에 안 잡혀서 두 길로 받는다:
@@ -1360,8 +1472,11 @@ document.addEventListener("contextmenu", (e) => {
 // 메뉴가 열려 있을 때의 키(방향키·Enter·Esc)
 function menuKey(e) {
   if (menuOpen < 0) return false;
+  if (subKey(e)) return true;
   const k = e.key;
-  if (k === "Escape") closeMenu();
+  const cur = menuSel >= 0 ? MENUS[menuOpen][1][menuSel] : null;
+  if ((k === "ArrowRight" || k === "Enter") && cur?.[3]) openSub($("menupop").querySelector(`.it2[data-j="${menuSel}"]`), menuSub(cur), true);
+  else if (k === "Escape") closeMenu();
   else if (k === "ArrowDown") moveSel(1);
   else if (k === "ArrowUp") moveSel(-1);
   else if (k === "ArrowRight") openMenu(menuOpen + 1, 0);
