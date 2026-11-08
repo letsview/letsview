@@ -117,4 +117,4 @@ install.sh       build and per-user install
 
 [MIT](LICENSE)
 
-Includes [Mermaid](https://mermaid.js.org) 11.4.1 (`ui/vendor/mermaid.min.js`, MIT — see `ui/vendor/MERMAID-LICENSE`) [KaTeX](https://katex.org) 0.16.11 (`ui/vendor/katex/`, MIT — see `ui/vendor/katex/LICENSE`) and [highlight.js](https://highlightjs.org) 11.10.0 (`ui/vendor/hljs/`, BSD 3-Clause — see `ui/vendor/hljs/LICENSE`).
+Includes [Mermaid](https://mermaid.js.org) 11.4.1 (`ui/vendor/mermaid.min.js`, MIT — see `ui/vendor/MERMAID-LICENSE`), [KaTeX](https://katex.org) 0.16.11 (`ui/vendor/katex/`, MIT — see `ui/vendor/katex/LICENSE`) and [highlight.js](https://highlightjs.org) 11.10.0 (`ui/vendor/hljs/`, BSD 3-Clause — see `ui/vendor/hljs/LICENSE`).
