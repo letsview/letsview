@@ -499,11 +499,12 @@ fn pct_decode(s: &str) -> String {
 /// 문서 안 보조 스크립트 ① 단축키 전달: 문서(iframe) 안에 초점이 있어도 앱 단축키가 먹도록 Ctrl/Alt/F키·Esc 를 부모에 넘긴다
 /// (복사·붙여넣기 등 Ctrl+A/C/V/X/Z/Y 는 그대로 둔다). ② 문서 안 찾기(Ctrl+F) — 앱이 다른 출처(rdoc://)의 문서를 직접 만질 수 없어, 문서에 넣어 두고
 /// postMessage({lvFind, q, dir}) 로 부린다. 일치를 <mark> 로 감싸고 현재 위치로 스크롤, {lvFound, n, i} 로 답한다.
+// (문서 글자 다듬기를 회색조 한 방식으로 고정 — 스크롤로 새로 그린 부분만 서브픽셀로 그려져 굵어 보이던 것. 앱 화면과 같음)
 const FIND_JS: &str = r#"(function(){
 if(window.__lvFind)return;window.__lvFind=1;
 var marks=[],cur=-1,last=null;
 var st=document.createElement('style');
-st.textContent='mark.__lvf{background:#fde68a;color:inherit;padding:0;border-radius:2px}mark.__lvf.__cur{background:#f59e0b;box-shadow:0 0 0 2px #f59e0b}';
+st.textContent='html{-webkit-font-smoothing:antialiased}mark.__lvf{background:#fde68a;color:inherit;padding:0;border-radius:2px}mark.__lvf.__cur{background:#f59e0b;box-shadow:0 0 0 2px #f59e0b}';
 (document.head||document.documentElement).appendChild(st);
 function clear(){marks.forEach(function(m){var p=m.parentNode;if(!p)return;p.replaceChild(document.createTextNode(m.textContent),m);p.normalize();});marks=[];cur=-1;last=null;}
 function build(q){clear();last=q;if(!q||!document.body)return;var ql=q.toLowerCase();
