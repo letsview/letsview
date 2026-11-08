@@ -6,6 +6,8 @@
 
 If you keep reports, notes and generated HTML pages in a few folders, LetsView gives them one window: a searchable list on the left, documents in tabs on the right, and the list updates itself when files change.
 
+![LetsView — content search in the list, documents in tabs](docs/screenshot.png)
+
 ## Features
 
 - **List and search** — every HTML, Markdown, PDF and image file in your document folders, searched by title, path and **full content** (all words must match).
