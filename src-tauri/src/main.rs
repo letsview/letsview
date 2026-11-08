@@ -16,6 +16,9 @@ use walkdir::WalkDir;
 #[derive(Serialize, Clone)]
 struct Doc {
     path: String,
+    /// 문서가 속한 문서 폴더의 이름
+    root: String,
+    /// 그 폴더 기준 상대 경로
     rel: String,
     kind: String,
     title: String,
@@ -40,8 +43,8 @@ struct Index(Mutex<HashMap<String, (u64, String)>>);
 #[derive(Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 struct Config {
-    /// 문서 폴더
-    root: PathBuf,
+    /// 문서 폴더 목록(순서대로 훑는다. 같은 파일이 여러 폴더에 걸리면 앞 폴더에 한 번만)
+    roots: Vec<RootEntry>,
     /// 목록에서 뺄 파일·폴더 이름 패턴(* ? 와일드카드, 대소문자 무시)
     exclude: Vec<String>,
     /// 이보다 큰 파일은 문서가 아니라 데이터로 본다(MB)
@@ -65,7 +68,7 @@ struct Config {
 impl Default for Config {
     fn default() -> Self {
         Config {
-            root: default_root(),
+            roots: vec![RootEntry { name: "reports".into(), path: default_root(), enabled: true }],
             exclude: vec![".*".into(), "node_modules".into(), "__pycache__".into(), "*.bak*".into()],
             max_size_mb: 20,
             sort: "mtime".into(),
@@ -79,6 +82,19 @@ impl Default for Config {
             restore_tabs: true,
         }
     }
+}
+
+#[derive(Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
+struct RootEntry {
+    /// 목록에 붙는 짧은 이름
+    name: String,
+    path: PathBuf,
+    #[serde(default = "yes")]
+    enabled: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 static CONFIG: OnceLock<RwLock<Config>> = OnceLock::new();
@@ -97,14 +113,28 @@ fn config_path() -> PathBuf {
 }
 
 fn load_config() -> Config {
-    let mut c: Config = fs::read_to_string(config_path())
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default();
-    if !c.root.is_dir() {
-        c.root = default_root();
+    let v: Option<serde_json::Value> = fs::read_to_string(config_path()).ok().and_then(|t| serde_json::from_str(&t).ok());
+    let mut c: Config = v.as_ref().and_then(|v| serde_json::from_value(migrate(v.clone())).ok()).unwrap_or_default();
+    c.roots.retain(|r| r.path.is_dir());
+    if c.roots.is_empty() {
+        c.roots = Config::default().roots;
     }
     c
+}
+
+/// 옛 설정({"root": "…"}) → {"roots": [{name, path, enabled}]}
+fn migrate(mut v: serde_json::Value) -> serde_json::Value {
+    if let Some(o) = v.as_object_mut() {
+        if !o.contains_key("roots") {
+            if let Some(r) = o.remove("root").and_then(|r| r.as_str().map(String::from)) {
+                let name = Path::new(&r).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "docs".into());
+                o.insert("roots".into(), serde_json::json!([{ "name": name, "path": r, "enabled": true }]));
+            }
+        } else {
+            o.remove("root");
+        }
+    }
+    v
 }
 
 fn config_lock() -> &'static RwLock<Config> {
@@ -115,8 +145,13 @@ fn cfg() -> Config {
     config_lock().read().unwrap().clone()
 }
 
-fn reports_root() -> PathBuf {
-    cfg().root
+/// 켜 둔 문서 폴더(실제 경로로 푼 것)
+fn active_roots(c: &Config) -> Vec<(String, PathBuf)> {
+    c.roots
+        .iter()
+        .filter(|r| r.enabled)
+        .filter_map(|r| fs::canonicalize(&r.path).ok().map(|p| (r.name.clone(), p)))
+        .collect()
 }
 
 fn expand_home(raw: &str) -> PathBuf {
@@ -141,11 +176,31 @@ fn apply_patch(cur: &Config, patch: &serde_json::Value) -> Result<Config, String
         obj.insert(k.clone(), val.clone());
     }
     let mut c: Config = serde_json::from_value(v).map_err(|e| format!("값 형식 오류: {e}"))?;
-    let root = expand_home(&c.root.to_string_lossy());
-    c.root = fs::canonicalize(&root).map_err(|e| format!("문서 폴더 {}: {e}", root.display()))?;
-    if !c.root.is_dir() {
-        return Err(format!("폴더가 아님: {}", c.root.display()));
+    let mut seen_names = std::collections::HashSet::new();
+    let mut seen_paths = std::collections::HashSet::new();
+    let mut roots = Vec::new();
+    for r in &c.roots {
+        let raw = expand_home(&r.path.to_string_lossy());
+        let path = fs::canonicalize(&raw).map_err(|e| format!("문서 폴더 {}: {e}", raw.display()))?;
+        if !path.is_dir() {
+            return Err(format!("폴더가 아님: {}", path.display()));
+        }
+        if !seen_paths.insert(path.clone()) {
+            return Err(format!("같은 폴더가 두 번 있음: {}", path.display()));
+        }
+        let mut name = r.name.trim().to_string();
+        if name.is_empty() {
+            name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "docs".into());
+        }
+        if !seen_names.insert(name.clone()) {
+            return Err(format!("폴더 이름이 겹침: {name}"));
+        }
+        roots.push(RootEntry { name, path, enabled: r.enabled });
     }
+    if roots.is_empty() {
+        return Err("문서 폴더가 하나는 있어야 함".into());
+    }
+    c.roots = roots;
     c.exclude = c.exclude.iter().map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect();
     let bad = |what: &str| Err(format!("{what} 값이 범위를 벗어남"));
     if !(1..=500).contains(&c.max_size_mb) {
@@ -204,9 +259,9 @@ fn excluded(name: &str, c: &Config) -> bool {
 
 /// 경로가 문서 폴더 안인가 — 심볼릭 링크를 풀어 비교한다. 아직 없는 파일은 상위 폴더로 판단.
 fn within_root(p: &Path) -> bool {
-    let Ok(root) = fs::canonicalize(reports_root()) else { return false };
+    let roots = active_roots(&cfg());
     let real = fs::canonicalize(p).or_else(|_| p.parent().map(fs::canonicalize).unwrap_or(Err(std::io::ErrorKind::NotFound.into())));
-    real.map(|r| r.starts_with(&root)).unwrap_or(false)
+    real.map(|r| roots.iter().any(|(_, root)| r.starts_with(root))).unwrap_or(false)
 }
 
 fn doc_kind(name: &str) -> Option<&'static str> {
@@ -287,42 +342,45 @@ fn html_to_text(html: &str) -> String {
 
 fn scan() -> Vec<Doc> {
     let conf = cfg();
-    let root = conf.root.clone();
     let max_size = conf.max_size_mb * 1024 * 1024;
     let mut out = Vec::new();
-    let walker = WalkDir::new(&root)
-        .follow_links(false)
-        .into_iter()
-        .filter_entry(|e| !(e.file_type().is_dir() && e.depth() > 0 && excluded(&e.file_name().to_string_lossy(), &conf)));
-    for e in walker.flatten() {
-        if !e.file_type().is_file() {
-            continue;
+    let mut seen = std::collections::HashSet::new(); // 폴더가 겹쳐도 한 번만
+    for (root_name, root) in active_roots(&conf) {
+        let walker = WalkDir::new(&root)
+            .follow_links(false)
+            .into_iter()
+            .filter_entry(|e| !(e.file_type().is_dir() && e.depth() > 0 && excluded(&e.file_name().to_string_lossy(), &conf)));
+        for e in walker.flatten() {
+            if !e.file_type().is_file() {
+                continue;
+            }
+            let name = e.file_name().to_string_lossy().to_string();
+            let Some(kind) = doc_kind(&name) else { continue };
+            if excluded(&name, &conf) || !seen.insert(e.path().to_path_buf()) {
+                continue;
+            }
+            let Ok(meta) = e.metadata() else { continue };
+            if meta.len() > max_size {
+                continue;
+            }
+            let text = head(e.path(), 64 * 1024);
+            let title = if kind == "html" { html_title(&text) } else { md_title(&text) }.unwrap_or_else(|| name.clone());
+            let mtime = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            out.push(Doc {
+                path: e.path().to_string_lossy().into_owned(),
+                root: root_name.clone(),
+                rel: e.path().strip_prefix(&root).unwrap_or(e.path()).to_string_lossy().into_owned(),
+                kind: kind.into(),
+                title,
+                mtime,
+                size: meta.len(),
+            });
         }
-        let name = e.file_name().to_string_lossy().to_string();
-        let Some(kind) = doc_kind(&name) else { continue };
-        if excluded(&name, &conf) {
-            continue;
-        }
-        let Ok(meta) = e.metadata() else { continue };
-        if meta.len() > max_size {
-            continue;
-        }
-        let text = head(e.path(), 64 * 1024);
-        let title = if kind == "html" { html_title(&text) } else { md_title(&text) }.unwrap_or_else(|| name.clone());
-        let mtime = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        out.push(Doc {
-            path: e.path().to_string_lossy().into_owned(),
-            rel: e.path().strip_prefix(&root).unwrap_or(e.path()).to_string_lossy().into_owned(),
-            kind: kind.into(),
-            title,
-            mtime,
-            size: meta.len(),
-        });
     }
     out.sort_by(|a, b| b.mtime.cmp(&a.mtime));
     out
@@ -501,7 +559,7 @@ fn write_text(path: String, text: String, base_mtime: u64, force: bool) -> Resul
 
 /// 새 문서 만들기 — dir 은 문서 폴더 기준 상대 경로(비우면 맨 위), name 에 확장자가 없으면 kind 로 붙인다.
 #[tauri::command]
-fn create_doc(dir: String, name: String, kind: String, title: String) -> Result<String, String> {
+fn create_doc(root: String, dir: String, name: String, kind: String, title: String) -> Result<String, String> {
     let name = name.trim();
     if name.is_empty() || name.contains('/') || name.starts_with('.') {
         return Err("파일 이름이 올바르지 않음".into());
@@ -512,7 +570,12 @@ fn create_doc(dir: String, name: String, kind: String, title: String) -> Result<
     }
     let ext = if kind == "html" { "html" } else { "md" };
     let fname = if doc_kind(name).is_some() { name.to_string() } else { format!("{name}.{ext}") };
-    let folder = reports_root().join(rel);
+    let base = active_roots(&cfg())
+        .into_iter()
+        .find(|(n, _)| n == &root)
+        .map(|(_, p)| p)
+        .ok_or_else(|| format!("켜 둔 문서 폴더에 없음: {root}"))?;
+    let folder = base.join(rel);
     let path = folder.join(&fname);
     if path.exists() {
         return Err(format!("이미 있음: {}", path.display()));
@@ -533,18 +596,18 @@ fn create_doc(dir: String, name: String, kind: String, title: String) -> Result<
     Ok(path.to_string_lossy().into_owned())
 }
 
-/// 새 문서 대화상자의 폴더 후보(문서 폴더 기준, 깊이 3까지)
+/// 새 문서 대화상자의 폴더 후보(그 문서 폴더 기준, 깊이 3까지)
 #[tauri::command]
-fn list_dirs() -> Vec<String> {
+fn list_dirs(root: String) -> Vec<String> {
     let conf = cfg();
-    let root = conf.root.clone();
-    let mut out: Vec<String> = WalkDir::new(&root)
+    let Some((_, base)) = active_roots(&conf).into_iter().find(|(n, _)| n == &root) else { return vec![] };
+    let mut out: Vec<String> = WalkDir::new(&base)
         .max_depth(3)
         .into_iter()
         .filter_entry(|e| !(e.depth() > 0 && excluded(&e.file_name().to_string_lossy(), &conf)))
         .flatten()
         .filter(|e| e.file_type().is_dir() && e.depth() > 0)
-        .map(|e| e.path().strip_prefix(&root).unwrap_or(e.path()).to_string_lossy().into_owned())
+        .map(|e| e.path().strip_prefix(&base).unwrap_or(e.path()).to_string_lossy().into_owned())
         .collect();
     out.sort();
     out
@@ -584,11 +647,11 @@ fn set_config(patch: serde_json::Value, app: tauri::AppHandle, index: State<Inde
     fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
     fs::write(&path, serde_json::to_string_pretty(&next).unwrap()).map_err(|e| e.to_string())?;
     *config_lock().write().unwrap() = next.clone();
-    let list_changed = cur.root != next.root || cur.exclude != next.exclude || cur.max_size_mb != next.max_size_mb;
+    let list_changed = cur.roots != next.roots || cur.exclude != next.exclude || cur.max_size_mb != next.max_size_mb;
     if list_changed {
         index.0.lock().unwrap().clear();
     }
-    if cur.root != next.root {
+    if cur.roots != next.roots {
         arm_watcher(&app);
     }
     if list_changed {
@@ -670,8 +733,15 @@ fn arm_watcher(app: &tauri::AppHandle) {
         Ok(x) => x,
         Err(e) => return set(Err(e.to_string())),
     };
-    if let Err(e) = watcher.watch(&reports_root(), RecursiveMode::Recursive) {
-        return set(Err(e.to_string()));
+    let mut errs = Vec::new();
+    for (name, root) in active_roots(&cfg()) {
+        if let Err(e) = watcher.watch(&root, RecursiveMode::Recursive) {
+            errs.push(format!("{name}: {e}"));
+        }
+    }
+    if !errs.is_empty() {
+        *w.current.lock().unwrap() = Some(watcher);
+        return set(Err(errs.join("; ")));
     }
     *w.current.lock().unwrap() = Some(watcher);
     set(Ok(()));
@@ -833,7 +903,7 @@ mod tests {
 
     /// 시험 동안 문서 폴더를 바꾼다(전역) — 시험은 --test-threads=1 로 돈다
     fn use_root(p: &Path) {
-        config_lock().write().unwrap().root = fs::canonicalize(p).unwrap();
+        config_lock().write().unwrap().roots = vec![RootEntry { name: "t".into(), path: fs::canonicalize(p).unwrap(), enabled: true }];
     }
 
     #[test]
@@ -842,12 +912,21 @@ mod tests {
         assert!(glob_match("*.bak*", "x.html.bak-20261008") && glob_match("NODE_modules", "node_modules"));
         assert!(glob_match("run_??", "run_01") && !glob_match("run_??", "run_1"));
         let cur = Config::default();
-        let c = apply_patch(&cur, &serde_json::json!({"max_size_mb": 50, "theme": "dark", "root": "~"})).unwrap();
-        assert_eq!((c.max_size_mb, c.theme.as_str(), c.root.clone()), (50, "dark", fs::canonicalize(home()).unwrap()));
+        let c = apply_patch(&cur, &serde_json::json!({"max_size_mb": 50, "theme": "dark", "roots": [{"name": "", "path": "~", "enabled": true}]})).unwrap();
+        assert_eq!((c.max_size_mb, c.theme.as_str(), c.roots[0].path.clone()), (50, "dark", fs::canonicalize(home()).unwrap()));
+        assert!(!c.roots[0].name.is_empty(), "빈 이름은 폴더 이름으로");
+        let two = |a: &str, b: &str| serde_json::json!({"roots": [{"name": a, "path": "~", "enabled": true}, {"name": b, "path": "/tmp", "enabled": true}]});
+        assert!(apply_patch(&cur, &two("x", "y")).is_ok());
+        assert!(apply_patch(&cur, &two("x", "x")).is_err(), "이름 겹침");
+        assert!(apply_patch(&cur, &serde_json::json!({"roots": [{"name": "a", "path": "~"}, {"name": "b", "path": "~/"}]})).is_err(), "같은 폴더");
+        assert!(apply_patch(&cur, &serde_json::json!({"roots": []})).is_err(), "폴더 0개");
+        // 옛 설정 옮기기
+        let m: Config = serde_json::from_value(migrate(serde_json::json!({"root": "/tmp", "theme": "dark"}))).unwrap();
+        assert_eq!((m.roots.len(), m.roots[0].name.as_str(), m.theme.as_str()), (1, "tmp", "dark"));
         assert!(apply_patch(&cur, &serde_json::json!({"max_size_mb": 0})).is_err());
         assert!(apply_patch(&cur, &serde_json::json!({"sort": "size"})).is_err());
         assert!(apply_patch(&cur, &serde_json::json!({"nope": 1})).is_err());
-        assert!(apply_patch(&cur, &serde_json::json!({"root": "/no/such/dir"})).is_err());
+        assert!(apply_patch(&cur, &serde_json::json!({"roots": [{"name": "a", "path": "/no/such/dir"}]})).is_err());
         assert!(apply_patch(&cur, &serde_json::json!({"code_cmd": "  "})).is_err());
         let c = apply_patch(&cur, &serde_json::json!({"exclude": [" a ", "", "b*"]})).unwrap();
         assert_eq!(c.exclude, vec!["a", "b*"]);
@@ -863,13 +942,14 @@ mod tests {
         fs::create_dir_all(&tmp).unwrap();
         use_root(&tmp);
         // 새 문서: 폴더가 없으면 만들고, 확장자를 붙이고, 제목을 넣는다
-        let p = create_doc("a/b".into(), "note".into(), "md".into(), "메모".into()).unwrap();
+        let p = create_doc("t".into(), "a/b".into(), "note".into(), "md".into(), "메모".into()).unwrap();
         assert!(p.ends_with("/a/b/note.md"));
         assert_eq!(fs::read_to_string(&p).unwrap(), "# 메모\n\n");
-        assert!(create_doc("a/b".into(), "note".into(), "md".into(), "".into()).is_err(), "이미 있음");
-        assert!(create_doc("../x".into(), "n".into(), "md".into(), "".into()).is_err(), "폴더 밖");
-        assert!(create_doc("".into(), "a/b".into(), "md".into(), "".into()).is_err(), "이름에 /");
-        let h = create_doc("".into(), "page".into(), "html".into(), "".into()).unwrap();
+        assert!(create_doc("t".into(), "a/b".into(), "note".into(), "md".into(), "".into()).is_err(), "이미 있음");
+        assert!(create_doc("t".into(), "../x".into(), "n".into(), "md".into(), "".into()).is_err(), "폴더 밖");
+        assert!(create_doc("t".into(), "".into(), "a/b".into(), "md".into(), "".into()).is_err(), "이름에 /");
+        assert!(create_doc("없음".into(), "".into(), "n".into(), "md".into(), "".into()).is_err(), "모르는 폴더");
+        let h = create_doc("t".into(), "".into(), "page".into(), "html".into(), "".into()).unwrap();
         assert!(fs::read_to_string(&h).unwrap().contains("<meta charset=\"utf-8\">"));
         // 저장: 기준 시각이 맞으면 쓰고, 다르면 CONFLICT, force 면 덮어쓴다
         let m0 = mtime_of(Path::new(&p));

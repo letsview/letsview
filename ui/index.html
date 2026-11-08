@@ -14,6 +14,15 @@ body{display:flex;flex-direction:column;background:var(--bg);color:var(--fg);fon
 #bar{padding:10px;border-bottom:1px solid var(--line);display:flex;gap:6px;align-items:center}
 #q{flex:1;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);font:inherit}
 #kind{padding:5px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg)}
+#rootbar{padding:0 10px 8px;border-bottom:1px solid var(--line)} #rootf{width:100%;padding:4px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);font:inherit;font-size:13px}
+.it .rt{color:var(--acc);font-weight:500}
+.settings table.roots{width:100%;border-collapse:collapse;font-size:13px}
+.settings table.roots th{font-weight:500;color:var(--mut);text-align:left;padding:2px 4px}
+.settings table.roots td{padding:3px 4px;vertical-align:middle}
+.settings table.roots td.c{width:28px;text-align:center} .settings table.roots td.n{width:130px}
+.settings table.roots td.b{width:1%;white-space:nowrap}
+.settings table.roots button{padding:2px 7px}
+.settings .addrow{display:flex;gap:6px;margin-top:6px}
 #count{font-size:12px;color:var(--mut);padding:4px 12px}
 #list{flex:1;overflow:auto}
 .it{padding:7px 12px;border-bottom:1px solid var(--line);cursor:pointer}
@@ -77,7 +86,7 @@ dialog .note{color:var(--mut);font-size:12px;margin-top:6px}
 .settings input[type=number]{width:110px}
 .settings .row{display:flex;gap:6px} .settings .row input{flex:1}
 .settings button{padding:4px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);cursor:pointer;font:inherit;font-size:13px;white-space:nowrap}
-.settings button:hover{border-color:var(--acc)}
+.settings button:hover{border-color:var(--acc)} .settings button:disabled{opacity:.35;cursor:default;border-color:var(--line)}
 .settings .msg{font-size:12px;grid-column:2} .settings .msg:empty{display:none}
 .settings .msg.ok{color:var(--ok)} .settings .msg.err{color:var(--bad)}
 .settings .foot{display:flex;justify-content:space-between;align-items:center;color:var(--mut);font-size:12px;margin-top:16px}
@@ -88,6 +97,7 @@ dialog .note{color:var(--mut);font-size:12px;margin-top:6px}
 <div id="wrap">
   <div id="side">
     <div id="bar"><input id="q" placeholder="검색 — 제목·경로·본문 (Ctrl+K)" autocomplete="off"><select id="kind"><option value="">전체</option><option value="html">HTML</option><option value="md">MD</option></select></div>
+    <div id="rootbar" hidden><select id="rootf" title="문서 폴더"></select></div>
     <div id="count"></div>
     <div id="list"></div>
   </div>
@@ -123,7 +133,8 @@ dialog .note{color:var(--mut);font-size:12px;margin-top:6px}
 </table><form method="dialog"><button>닫기</button></form></dialog>
 <dialog id="dlg-about"><h3>LetsView</h3><p>Let's view — 문서 폴더의 HTML·Markdown 문서를 찾고 보고 고치는 앱.<br>Tauri v2 · WebKitGTK · 폴더 변화 실시간 반영</p><p id="about-path" style="color:var(--mut);font-size:12px"></p><form method="dialog"><button>닫기</button></form></dialog>
 <dialog id="dlg-new"><h3>새 문서</h3>
-  <label>폴더 (문서 폴더 기준, 비우면 맨 위 · 없으면 만든다)</label><input id="new-dir" list="new-dirs" placeholder="예: notes_2026-11"><datalist id="new-dirs"></datalist>
+  <label>문서 폴더</label><select id="new-root"></select>
+  <label>하위 폴더 (비우면 맨 위 · 없으면 만든다)</label><input id="new-dir" list="new-dirs" placeholder="예: notes_2026-11"><datalist id="new-dirs"></datalist>
   <label>파일 이름</label><input id="new-name" placeholder="예: NOTE_2026-11-08">
   <div class="row"><div style="flex:0 0 170px"><label>종류</label><select id="new-kind"><option value="md">Markdown (.md)</option><option value="html">HTML (.html)</option></select></div>
   <div style="flex:2"><label>제목 (첫 줄)</label><input id="new-title" placeholder="비우면 파일 이름"></div></div>
