@@ -1049,6 +1049,33 @@ fn restore_window_pos(w: &tauri::WebviewWindow) {
     }
 }
 
+/// 두 번째 실행 때 창을 앞으로(최소화돼 있으면 복원).
+/// GNOME 은 사용자 조작 시각이 없는 요청(unminimize·set_focus 는 시각 0)을 포커스 도둑으로 보고 무시한 채
+/// '준비됨' 알림만 띄운다(11-08 확인). X11 에서는 X 서버의 지금 시각을 붙여 present 하면 받아 준다.
+fn bring_to_front(w: &tauri::WebviewWindow) {
+    #[cfg(target_os = "linux")]
+    {
+        let w2 = w.clone();
+        let done = w.run_on_main_thread(move || {
+            use gtk::prelude::*;
+            let Ok(gw) = w2.gtk_window() else { return };
+            let t = gw
+                .window()
+                .and_then(|gw| gw.downcast::<gdkx11::X11Window>().ok())
+                .map(|xw| gdkx11::functions::x11_get_server_time(&xw))
+                .unwrap_or(0); // 웨이랜드면 0 — 그때는 창 관리자 판단에 맡긴다
+            gw.deiconify();
+            gw.present_with_time(t);
+        });
+        if done.is_ok() {
+            return;
+        }
+    }
+    let _ = w.unminimize();
+    let _ = w.show();
+    let _ = w.set_focus();
+}
+
 /// 창 상태 저장 — 저장 안 된 문서를 버리고 끝낼 때(destroy)는 닫기 이벤트를 거치지 않아 직접 부른다
 #[tauri::command]
 fn save_window_state(app: tauri::AppHandle) {
@@ -1086,7 +1113,23 @@ fn zoom(action: String, app: tauri::AppHandle, z: State<Zoom>) -> f64 {
 
 fn main() {
     let (tx, rx) = mpsc::channel();
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+    // 한 번에 하나만 — 두 번째 실행은 넘겨받은 파일을 떠 있는 창에 넘기고 바로 끝난다.
+    // (두 개가 뜨면 열린 탭 기억·창 위치·설정을 서로 덮어쓰고 감시·색인·화면 프로세스가 두 벌 돈다)
+    // LETSVIEW_MULTI=1 이면 건너뛴다 — 설정·저장소를 따로 둔 시험용 인스턴스를 나란히 띄울 때
+    if std::env::var_os("LETSVIEW_MULTI").is_none() {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                bring_to_front(&w);
+            }
+            if let Some(a) = argv.get(1) {
+                let p = Path::new(&cwd).join(a);
+                let p = fs::canonicalize(&p).unwrap_or(p);
+                let _ = app.emit("open-path", p.to_string_lossy().into_owned());
+            }
+        }));
+    }
+    builder
         .plugin(tauri_plugin_dialog::init())
         // 창 크기·최대화 상태를 끌 때 저장하고 켤 때 되살린다. 위치는 직접(save/restore_window_pos).
         // 보이기·장식 상태는 저장하지 않는다 — 장식은 항상 끈 채(제목줄은 화면이 그린다)

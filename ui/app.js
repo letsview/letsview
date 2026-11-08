@@ -1085,6 +1085,14 @@ async function doZoom(action) {
   toast(`배율 ${Math.round(ZOOM * 100)}%`);
 }
 listen("docs-changed", () => reload(true));
+// 이미 떠 있을 때 다시 실행하면(파일 관리자에서 문서 열기 등) 그 파일을 이 창의 탭으로 연다
+listen("open-path", (e) => openPath(e.payload));
+async function openPath(p) {
+  let d = DOCS.find((x) => x.path === p);
+  if (!d) { DOCS = await invoke("list_docs"); d = DOCS.find((x) => x.path === p); renderList(); } // 막 만든 파일일 수 있다
+  if (d) openDoc(d);
+  else toast(`문서 폴더 밖이거나 목록에 넣지 않는 파일이라 열 수 없습니다: ${tilde(p)}`);
+}
 listen("watch-status", (e) => setWatch(e.payload ? "ok" : "error"));
 
 // 창 닫기 — 저장 안 된 문서가 있으면 묻는다
@@ -1319,5 +1327,6 @@ function setTitle(t) {
   const first = await invoke("initial_path");
   const d0 = first && byPath.get(first);
   if (d0) openDoc(d0);
+  else if (first) { activate(CONF.restore_tabs && prev && tabOf(prev) ? prev : TABS.length ? TABS[TABS.length - 1].path : null); openPath(first); }
   else activate(CONF.restore_tabs && prev && tabOf(prev) ? prev : TABS.length ? TABS[TABS.length - 1].path : null);
 })();
