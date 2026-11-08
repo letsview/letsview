@@ -1274,6 +1274,38 @@ fn bring_to_front(w: &tauri::WebviewWindow) {
     let _ = w.set_focus();
 }
 
+/// 테마의 바탕색 — 설정이 '시스템'이면 창 관리자 테마를 따른다(app.css 의 --bg 와 같은 값)
+fn theme_bg(w: &tauri::WebviewWindow) -> tauri::window::Color {
+    let dark = match cfg().theme.as_str() {
+        "dark" => true,
+        "light" => false,
+        _ => matches!(w.theme(), Ok(tauri::Theme::Dark)),
+    };
+    if dark { tauri::window::Color(0x0f, 0x12, 0x16, 0xff) } else { tauri::window::Color(0xff, 0xff, 0xff, 0xff) }
+}
+
+/// 창을 보이고 저장한 자리로. 창 관리자가 뜰 때 '처음 놓기' 규칙으로 위치를 고치므로 뜬 뒤 한 번 더 놓는다
+fn show_main(w: &tauri::WebviewWindow) {
+    let _ = w.show();
+    let _ = w.set_focus();
+    restore_window_pos(w);
+    let w2 = w.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(80));
+        restore_window_pos(&w2);
+    });
+}
+
+/// 화면 준비 완료(테마·글자·목록을 그린 뒤) — 숨겨 둔 창을 이제 보인다. 시작 때 흰 화면·검은 화면이 번쩍이던 것(11-08)
+#[tauri::command]
+fn app_ready(app: tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        if !w.is_visible().unwrap_or(true) {
+            show_main(&w);
+        }
+    }
+}
+
 /// 창 상태 저장 — 저장 안 된 문서를 버리고 끝낼 때(destroy)는 닫기 이벤트를 거치지 않아 직접 부른다
 #[tauri::command]
 fn save_window_state(app: tauri::AppHandle) {
@@ -1357,12 +1389,17 @@ fn main() {
                         ctx.set_enable_preedit(true);
                     }
                 });
+                // 창 배경을 테마 색으로 — 화면이 그려지기 전 한 프레임이 비어도 흰색·검은색이 번쩍이지 않게
+                let _ = w.set_background_color(Some(theme_bg(&w)));
                 restore_window_pos(&w);
-                // 창이 뜨기 전 위치는 창 관리자가 '처음 놓기' 규칙으로 다시 조정한다(아래쪽 여유를 두고 끌어올림).
-                // 뜬 뒤 한 번 더 놓아 저장한 자리를 지킨다
+                // 창은 숨긴 채 만든다(tauri.conf visible:false). 화면이 준비되면 app_ready 가 보인다.
+                // 준비 신호가 오지 않아도(화면 오류 등) 3 s 뒤에는 보인다
+                let w2 = w.clone();
                 std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_millis(100));
-                    restore_window_pos(&w);
+                    std::thread::sleep(std::time::Duration::from_secs(3));
+                    if !w2.is_visible().unwrap_or(true) {
+                        show_main(&w2);
+                    }
                 });
             }
             start_watch_loop(app.handle().clone(), rx);
@@ -1378,7 +1415,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             list_docs, search, render_md, find_js, render_md_text, open_with, initial_path, watch_status,
-            read_text, write_text, create_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, sync_set_password, sync_has_password, sync_test, sync_now
+            read_text, write_text, create_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, sync_set_password, sync_has_password, sync_test, sync_now, app_ready
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

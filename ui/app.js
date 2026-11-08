@@ -1886,6 +1886,9 @@ function setTitle(t) {
   renderMenubar();
   setWatch(await invoke("watch_status"));
   DOCS = await invoke("list_docs");
+  renderList();
+  // 창은 숨긴 채 시작한다 — 테마·글자·목록까지 그린 지금 보인다(시작 때 흰·검은 화면이 번쩍이던 것). 탭은 뒤이어 복원
+  invoke("app_ready").catch(uiLog);
   const byPath = new Map(DOCS.map((d) => [d.path, d]));
   const prev = store.get(LS.active); // openDoc 가 저장값을 덮기 전에 읽는다
   const prevPreview = store.get("lv.preview");
