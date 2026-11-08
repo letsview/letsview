@@ -23,11 +23,12 @@ body{display:flex;flex-direction:column;background:var(--bg);color:var(--fg);fon
 #winbtns button{width:46px;border:0;background:transparent;color:var(--fg);cursor:default;display:flex;align-items:center;justify-content:center}
 #winbtns button:hover{background:var(--line)} #winbtns #wclose:hover{background:#e81123;color:#fff}
 #winbtns svg{width:10px;height:10px;stroke:currentColor;fill:none;stroke-width:1.1}
-#menupop{position:fixed;z-index:50;min-width:250px;padding:4px 0;background:var(--bg);border:1px solid var(--line);border-radius:6px;box-shadow:0 8px 24px #0004;font-size:13px}
-#menupop .it2{display:flex;gap:24px;align-items:center;padding:5px 14px 5px 22px;cursor:default;white-space:nowrap}
-#menupop .it2 .ac{margin-left:auto;color:var(--mut);font-size:12px}
-#menupop .it2.sel{background:var(--acc);color:#fff} #menupop .it2.sel .ac{color:#ffffffcc}
-#menupop .sep{height:1px;background:var(--line);margin:4px 0}
+#menupop,#ctxpop{position:fixed;z-index:50;min-width:250px;padding:4px 0;background:var(--bg);border:1px solid var(--line);border-radius:6px;box-shadow:0 8px 24px #0004;font-size:13px}
+#menupop .it2,#ctxpop .it2{display:flex;gap:24px;align-items:center;padding:5px 14px 5px 22px;cursor:default;white-space:nowrap}
+#menupop .it2 .ac,#ctxpop .it2 .ac{margin-left:auto;color:var(--mut);font-size:12px}
+#menupop .it2.sel,#ctxpop .it2.sel{background:var(--acc);color:#fff} #menupop .it2.sel .ac,#ctxpop .it2.sel .ac{color:#ffffffcc}
+#ctxpop{min-width:230px} #ctxpop .it2.dis{opacity:.4}
+#menupop .sep,#ctxpop .sep{height:1px;background:var(--line);margin:4px 0}
 /* 창 가장자리 크기 조절 손잡이(장식을 끈 창) */
 .rz{position:fixed;z-index:100} html:not(.framed) .rz{display:none}
 .rz.n{top:0;left:6px;right:6px;height:4px;cursor:n-resize} .rz.s{bottom:0;left:6px;right:6px;height:4px;cursor:s-resize}
@@ -156,6 +157,7 @@ dialog .note{color:var(--mut);font-size:12px;margin-top:6px}
   </div>
 </div>
 <div id="menupop" hidden></div>
+<div id="ctxpop" hidden></div>
 <div class="rz n" data-d="North"></div><div class="rz s" data-d="South"></div><div class="rz w" data-d="West"></div><div class="rz e" data-d="East"></div>
 <div class="rz nw" data-d="NorthWest"></div><div class="rz ne" data-d="NorthEast"></div><div class="rz sw" data-d="SouthWest"></div><div class="rz se" data-d="SouthEast"></div>
 <div id="wrap">
@@ -186,7 +188,7 @@ dialog .note{color:var(--mut);font-size:12px;margin-top:6px}
 <tr><td><kbd>Ctrl+K</kbd> <kbd>/</kbd></td><td>문서 목록 검색(제목·경로·본문) · <kbd>Esc</kbd> 지우기</td></tr>
 <tr><td><kbd>Ctrl+F</kbd></td><td>열린 문서 안에서 찾기 · <kbd>F3</kbd> <kbd>Shift+F3</kbd> 다음·이전</td></tr>
 <tr><td><kbd>Enter</kbd></td><td>(검색창에서) 첫 결과 열기</td></tr>
-<tr><td><kbd>Ctrl+W</kbd></td><td>탭 닫기 · <kbd>Ctrl+Shift+W</kbd> 모든 탭 닫기</td></tr>
+<tr><td><kbd>Ctrl+W</kbd></td><td>탭 닫기 · <kbd>Ctrl+Shift+W</kbd> 모든 탭 닫기 · <kbd>Ctrl+Shift+T</kbd> 닫은 탭 다시 열기 · 탭 오른쪽 클릭 = 탭 메뉴</td></tr>
 <tr><td><kbd>Ctrl+PgDn</kbd> <kbd>Ctrl+PgUp</kbd></td><td>다음 · 이전 탭 · 탭 막대 위 마우스 휠로 넘기기</td></tr>
 <tr><td><kbd>Ctrl+Shift+A</kbd></td><td>열린 탭 목록(찾기·닫기)</td></tr>
 <tr><td><kbd>Ctrl+B</kbd></td><td>목록 보이기/숨기기</td></tr>

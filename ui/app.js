@@ -211,7 +211,15 @@ function activate(p) {
   persist();
 }
 
+// 닫은 탭 기록 — "닫은 탭 다시 열기"(Ctrl+Shift+T)용, 최근 30개
+const CLOSED = [];
 function dropTab(t) {
+  if (!t.special) {
+    const i = CLOSED.findIndex((c) => c.path === t.path);
+    if (i >= 0) CLOSED.splice(i, 1);
+    CLOSED.push({ path: t.path, at: TABS.indexOf(t) }); // 다시 열 때 같은 자리로
+    if (CLOSED.length > 30) CLOSED.shift();
+  }
   t.frame.remove();
   t.ed?.box.remove();
   TABS.splice(TABS.indexOf(t), 1);
@@ -226,10 +234,38 @@ async function closeTab(p) {
   activate(ACTIVE);
 }
 async function closeTabs(keep) {
-  const dirty = TABS.filter((t) => t.path !== keep && t.dirty);
+  await closeSet(TABS.filter((t) => t.path !== keep), keep);
+}
+// 탭 여러 개 닫기 — 저장 안 된 것이 있으면 한 번만 묻는다. next: 닫은 뒤 볼 탭(없으면 지금 탭, 그것도 닫혔으면 가까운 탭)
+async function closeSet(list, next) {
+  if (!list.length) return;
+  const dirty = list.filter((t) => t.dirty);
   if (dirty.length && !(await ask(`저장하지 않은 문서 ${dirty.length}개의 변경을 버리고 닫을까요?`, "버리고 닫기", "저장 안 됨"))) return;
-  for (const t of [...TABS]) if (t.path !== keep) dropTab(t);
-  activate(keep);
+  const i = TABS.findIndex((t) => t.path === ACTIVE);
+  for (const t of list) dropTab(t);
+  if (next === undefined) next = tabOf(ACTIVE) ? ACTIVE : TABS.length ? TABS[Math.max(0, Math.min(i, TABS.length - 1))].path : null;
+  activate(next);
+}
+function reopenClosed() {
+  while (CLOSED.length) {
+    const { path, at } = CLOSED.pop();
+    if (tabOf(path)) { activate(path); return; }
+    const d = DOCS.find((x) => x.path === path);
+    if (!d) continue;
+    const t = openDoc(d);
+    TABS.splice(TABS.indexOf(t), 1);
+    TABS.splice(Math.min(at, TABS.length), 0, t);
+    activate(path);
+    return;
+  }
+  toast("다시 열 탭이 없습니다");
+}
+function moveTab(t, dir) {
+  const i = TABS.indexOf(t), j = i + dir;
+  if (i < 0 || j < 0 || j >= TABS.length) return;
+  [TABS[i], TABS[j]] = [TABS[j], TABS[i]];
+  renderTabs();
+  persist();
 }
 function cycle(dir) {
   if (!TABS.length) return;
@@ -779,6 +815,118 @@ $("tabs").addEventListener("auxclick", (e) => {
   const tab = e.target.closest(".tab");
   if (tab && e.button === 1) closeTab(tab.dataset.p);
 });
+// ── 탭 오른쪽 클릭 메뉴 ───────────────────────────────────────────────────
+// 항목: [이름, 단축키 표시, 동작, 끔?] 또는 "-". 누른 탭에 대해 동작한다(지금 탭이 아니어도).
+function tabMenuItems(t) {
+  const i = TABS.indexOf(t);
+  const doc = !t.special, live = doc && !t.gone;
+  const name = t.path.split("/").pop();
+  const withTab = (fn) => () => { activate(t.path); fn(); };
+  return [
+    ["닫기", "Ctrl+W", () => closeTab(t.path)],
+    ["다른 탭 모두 닫기", "", () => closeTabs(t.path), TABS.length < 2],
+    ["왼쪽 탭 모두 닫기", "", () => closeSet(TABS.slice(0, i)), i === 0],
+    ["오른쪽 탭 모두 닫기", "", () => closeSet(TABS.slice(i + 1)), i === TABS.length - 1],
+    ["저장된 탭 모두 닫기", "", () => closeSet(TABS.filter((x) => !x.dirty)), !TABS.some((x) => !x.dirty)],
+    ["모든 탭 닫기", "Ctrl+Shift+W", () => closeTabs(null)],
+    ["닫은 탭 다시 열기", "Ctrl+Shift+T", reopenClosed, !CLOSED.length],
+    "-",
+    [t.mode === "edit" ? "보기로 전환" : "편집", "Ctrl+E", withTab(toggleEdit), !live || viewOnly(t.doc)],
+    ["다시 불러오기", "Ctrl+R", () => load(t, true), !live || t.mode !== "view"],
+    "-",
+    ["경로 복사", "", () => copyText(t.path, "경로 복사됨"), !doc],
+    ["파일 이름 복사", "", () => copyText(name, "파일 이름 복사됨"), !doc],
+    ["목록에서 보기", "", () => revealInList(t), !live],
+    "-",
+    ["담긴 폴더 열기", "", () => openWith("folder", t), !live],
+    ["VS Code 로 열기", "", () => openWith("code", t), !live],
+    ["기본 브라우저로 열기", "", () => openWith("browser", t), !live],
+    "-",
+    ["왼쪽으로 옮기기", "", () => moveTab(t, -1), i === 0],
+    ["오른쪽으로 옮기기", "", () => moveTab(t, 1), i === TABS.length - 1],
+  ];
+}
+// 옆 목록에서 그 문서를 보이게 — 검색·종류·폴더 거름을 풀고 그 줄로 굴린다
+function revealInList(t) {
+  if ($("side").hidden) toggleSide();
+  $("q").value = "";
+  $("kind").value = "";
+  $("rootf").value = "";
+  onQuery();
+  renderList();
+  activate(t.path);
+  const el = [...document.querySelectorAll("#list .it")].find((x) => x.dataset.p === t.path);
+  el?.scrollIntoView({ block: "center" });
+}
+let ctxItems = null;
+let ctxSel = -1;
+function openCtx(x, y, items) {
+  closeMenu();
+  ctxItems = items;
+  ctxSel = -1;
+  const pop = $("ctxpop");
+  pop.innerHTML = items.map((it, j) => it === "-" ? `<div class="sep"></div>` :
+    `<div class="it2${it[3] ? " dis" : ""}" data-j="${j}"><span>${esc(it[0])}</span><span class="ac">${it[1] || ""}</span></div>`).join("");
+  pop.hidden = false;
+  // 창 밖으로 나가지 않게
+  const r = pop.getBoundingClientRect();
+  pop.style.left = Math.max(4, Math.min(x, innerWidth - r.width - 4)) + "px";
+  pop.style.top = Math.max(4, Math.min(y, innerHeight - r.height - 4)) + "px";
+}
+function closeCtx() {
+  if (!ctxItems) return false;
+  ctxItems = null;
+  $("ctxpop").hidden = true;
+  return true;
+}
+function ctxSelect(j) {
+  ctxSel = j;
+  $("ctxpop").querySelectorAll(".it2").forEach((x) => x.classList.toggle("sel", Number(x.dataset.j) === j));
+}
+function ctxRun(j) {
+  const it = ctxItems?.[j];
+  if (!it || it === "-" || it[3]) return;
+  closeCtx();
+  it[2]();
+}
+function ctxKey(e) {
+  if (!ctxItems) return false;
+  const k = e.key;
+  if (k === "Escape") closeCtx();
+  else if (k === "ArrowDown" || k === "ArrowUp") {
+    const dir = k === "ArrowDown" ? 1 : -1, n = ctxItems.length;
+    let j = ctxSel < 0 && dir < 0 ? 0 : ctxSel;
+    for (let c = 0; c < n; c++) {
+      j = (j + dir + n) % n;
+      if (ctxItems[j] !== "-" && !ctxItems[j][3]) break;
+    }
+    ctxSelect(j);
+  } else if (k === "Enter") ctxRun(ctxSel);
+  else return false;
+  return true;
+}
+$("tabs").addEventListener("contextmenu", (e) => {
+  const tab = e.target.closest(".tab");
+  if (!tab) return;
+  e.preventDefault();
+  const t = tabOf(tab.dataset.p);
+  if (t) openCtx(e.clientX, e.clientY, tabMenuItems(t));
+});
+$("ctxpop").addEventListener("mouseover", (e) => {
+  const it = e.target.closest(".it2:not(.dis)");
+  ctxSelect(it ? Number(it.dataset.j) : -1);
+});
+$("ctxpop").addEventListener("click", (e) => {
+  const it = e.target.closest(".it2");
+  if (it) ctxRun(Number(it.dataset.j));
+});
+$("ctxpop").addEventListener("contextmenu", (e) => e.preventDefault());
+document.addEventListener("mousedown", (e) => {
+  if (ctxItems && !e.target.closest("#ctxpop")) closeCtx();
+});
+$("tabs").addEventListener("scroll", () => closeCtx());
+window.addEventListener("resize", () => closeCtx());
+
 $("q").addEventListener("input", onQuery);
 $("q").addEventListener("keydown", (e) => { if (e.key === "Enter" && ROWS.length) openFromList(ROWS[0]); });
 $("kind").addEventListener("change", renderList);
@@ -787,25 +935,25 @@ document.querySelectorAll("#acts button[data-how]").forEach((b) => b.addEventLis
 $("btn-edit").onclick = toggleEdit;
 $("btn-save").onclick = save;
 
-function openWith(how) {
-  const t = activeTab();
+function openWith(how, t = activeTab()) {
   if (!t || t.gone) return;
   invoke("open_with", { path: t.path, how }).catch((e) => toast(String(e)));
 }
-async function copyPath() {
-  const t = activeTab();
-  if (!t) return;
+async function copyPath(t = activeTab()) {
+  if (t && !t.special) copyText(t.path, "경로 복사됨");
+}
+async function copyText(text, msg) {
   try {
-    await navigator.clipboard.writeText(t.path);
+    await navigator.clipboard.writeText(text);
   } catch {
     const ta = document.createElement("textarea");
-    ta.value = t.path;
+    ta.value = text;
     document.body.appendChild(ta);
     ta.select();
     document.execCommand("copy");
     ta.remove();
   }
-  toast("경로 복사됨");
+  toast(msg);
 }
 function toggleSide() {
   $("side").hidden = !$("side").hidden;
@@ -826,11 +974,12 @@ const MENU = {
   close_tab: () => ACTIVE && closeTab(ACTIVE),
   close_others: () => closeTabs(ACTIVE),
   close_all: () => closeTabs(null),
+  reopen_tab: reopenClosed,
   find: focusSearch,
   find_in_doc: () => openFind(),
   find_next: () => findStep(1),
   find_prev: () => findStep(-1),
-  copy_path: copyPath,
+  copy_path: () => copyPath(),
   toggle_side: toggleSide,
   zoom_in: () => doZoom("in"),
   zoom_out: () => doZoom("out"),
@@ -869,7 +1018,7 @@ win.onCloseRequested(async (e) => {
 // 메뉴와 단축키를 이 표 하나로 정의한다. 문서(iframe) 안에서 누른 키는 문서에 넣은 스크립트가 넘겨 준다.
 const MENUS = [
   ["파일", [["new_doc", "새 문서…", "Ctrl+N"], ["save", "저장", "Ctrl+S"], "-", ["settings", "설정…", "Ctrl+,"], ["reload", "목록 다시 읽기", "F5"], "-",
-    ["close_tab", "탭 닫기", "Ctrl+W"], ["close_others", "다른 탭 모두 닫기"], ["close_all", "모든 탭 닫기", "Ctrl+Shift+W"], "-", ["quit", "끝내기", "Ctrl+Q"]]],
+    ["close_tab", "탭 닫기", "Ctrl+W"], ["close_others", "다른 탭 모두 닫기"], ["close_all", "모든 탭 닫기", "Ctrl+Shift+W"], ["reopen_tab", "닫은 탭 다시 열기", "Ctrl+Shift+T"], "-", ["quit", "끝내기", "Ctrl+Q"]]],
   ["편집", [["find", "목록 검색", "Ctrl+K"], ["find_in_doc", "문서에서 찾기", "Ctrl+F"], ["find_next", "다음 찾기", "F3"], ["find_prev", "이전 찾기", "Shift+F3"], "-",
     ["copy_path", "문서 경로 복사", "Ctrl+Shift+C"]]],
   ["보기", [["toggle_side", "목록 보이기/숨기기", "Ctrl+B"], "-", ["tab_list", "열린 탭 목록…", "Ctrl+Shift+A"], ["next_tab", "다음 탭", "Ctrl+PageDown"], ["prev_tab", "이전 탭", "Ctrl+PageUp"], "-",
@@ -907,6 +1056,7 @@ function renderMenubar() {
   $("menubar").innerHTML = MENUS.map(([t], i) => `<div class="mi${i === menuOpen ? " open" : ""}" data-i="${i}">${t}</div>`).join("");
 }
 function openMenu(i, sel = -1) {
+  closeCtx();
   menuOpen = (i + MENUS.length) % MENUS.length;
   menuSel = sel;
   renderMenubar();
@@ -965,7 +1115,7 @@ $("menupop").addEventListener("click", (e) => {
 document.addEventListener("mousedown", (e) => {
   if (menuOpen >= 0 && !e.target.closest("#menupop,#menubar")) closeMenu();
 });
-window.addEventListener("blur", () => setTimeout(() => { if (!document.hasFocus()) closeMenu(); }, 0));
+window.addEventListener("blur", () => setTimeout(() => { if (!document.hasFocus()) { closeMenu(); closeCtx(); } }, 0));
 
 // 메뉴가 열려 있을 때의 키(방향키·Enter·Esc)
 function menuKey(e) {
@@ -986,7 +1136,7 @@ function menuKey(e) {
 
 let altAlone = false;
 document.addEventListener("keydown", (e) => {
-  if (menuKey(e)) { e.preventDefault(); return; }
+  if (ctxKey(e) || menuKey(e)) { e.preventDefault(); e.stopPropagation(); return; }
   altAlone = e.key === "Alt";
   if (e.key === "F10" && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); openMenu(0, 0); return; }
   const k = { key: e.key, ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey, alt: e.altKey };
@@ -1007,7 +1157,7 @@ document.addEventListener("keyup", (e) => {
 window.addEventListener("message", (e) => {
   const d = e.data;
   if (!d || !d.lvKey) return;
-  if (menuKey(d)) return;
+  if (ctxKey(d) || menuKey(d)) return;
   if (d.key === "Escape") {
     if (!$("findbar").hidden) closeFind();
     else if (!$("tablist").hidden) closeTabList();
