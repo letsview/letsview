@@ -2,6 +2,7 @@
 // 목록(제목·종류·수정일)·본문 전체 검색·미리보기·폴더/VS Code/브라우저로 열기·폴더 변화 실시간 반영.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod sync;
 use notify::{RecursiveMode, Watcher};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -80,7 +81,7 @@ struct Config {
 impl Default for Config {
     fn default() -> Self {
         Config {
-            roots: vec![RootEntry { name: "reports".into(), path: default_root(), enabled: true }],
+            roots: vec![RootEntry { name: "reports".into(), path: default_root(), enabled: true, sync: None }],
             exclude: vec![".*".into(), "node_modules".into(), "__pycache__".into(), "*.bak*".into()],
             max_size_mb: 20,
             formats: KINDS.iter().map(|k| k.to_string()).collect(),
@@ -105,6 +106,21 @@ struct RootEntry {
     /// 목록에 붙는 짧은 이름
     name: String,
     path: PathBuf,
+    #[serde(default = "yes")]
+    enabled: bool,
+    /// WebDAV 동기화(없으면 끔). 비밀번호는 여기 두지 않고 시스템 키링에
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sync: Option<SyncConf>,
+}
+
+#[derive(Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
+struct SyncConf {
+    /// 서버 폴더 주소(http(s)://…/)
+    url: String,
+    user: String,
+    /// 자동 동기화 주기(분). 0 = 수동만
+    #[serde(default)]
+    interval_min: u32,
     #[serde(default = "yes")]
     enabled: bool,
 }
@@ -182,6 +198,10 @@ fn expand_home(raw: &str) -> PathBuf {
 }
 
 /// 현재 설정에 부분 변경(patch)을 덮어 검증한 새 설정. 화면은 바꾼 키 하나만 보낸다.
+fn bad_range(what: &str) -> Result<Config, String> {
+    Err(format!("{what} 값이 범위를 벗어남"))
+}
+
 fn apply_patch(cur: &Config, patch: &serde_json::Value) -> Result<Config, String> {
     let mut v = serde_json::to_value(cur).map_err(|e| e.to_string())?;
     let (Some(obj), Some(p)) = (v.as_object_mut(), patch.as_object()) else { return Err("설정 형식 오류".into()) };
@@ -211,7 +231,27 @@ fn apply_patch(cur: &Config, patch: &serde_json::Value) -> Result<Config, String
         if !seen_names.insert(name.clone()) {
             return Err(format!("폴더 이름이 겹침: {name}"));
         }
-        roots.push(RootEntry { name, path, enabled: r.enabled });
+        if let Some(sc) = &r.sync {
+            let u = sc.url.trim();
+            if !(u.starts_with("http://") || u.starts_with("https://")) {
+                return Err("서버 주소는 http:// 또는 https:// 로 시작해야 함".into());
+            }
+            if sc.user.trim().is_empty() {
+                return Err("동기화 사용자 이름이 비어 있음".into());
+            }
+            if sc.interval_min > 24 * 60 {
+                return bad_range("동기화 주기(0–1440분)");
+            }
+        }
+        let sync = r.sync.clone().map(|mut s| {
+            s.url = s.url.trim().to_string();
+            if !s.url.ends_with('/') {
+                s.url.push('/');
+            }
+            s.user = s.user.trim().to_string();
+            s
+        });
+        roots.push(RootEntry { name, path, enabled: r.enabled, sync });
     }
     if roots.is_empty() {
         return Err("문서 폴더가 하나는 있어야 함".into());
@@ -955,6 +995,75 @@ fn trash_doc(path: String) -> Result<(), String> {
     trash::delete(&p).map_err(|e| format!("휴지통으로 옮기지 못함: {e}"))
 }
 
+// ── WebDAV 동기화 ────────────────────────────────────────────────────────
+// 비밀번호는 시스템 키링(GNOME Keyring·macOS 키체인·Windows 자격 증명)에 '사용자@주소' 로 둔다
+
+fn key_entry(url: &str, user: &str) -> Result<keyring::Entry, String> {
+    keyring::Entry::new("LetsView WebDAV", &format!("{user}@{url}")).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn sync_set_password(url: String, user: String, password: String) -> Result<(), String> {
+    let e = key_entry(&url, &user)?;
+    if password.is_empty() {
+        let _ = e.delete_credential();
+        return Ok(());
+    }
+    e.set_password(&password).map_err(|e| format!("키링에 저장하지 못함: {e}"))
+}
+
+#[tauri::command(async)]
+fn sync_has_password(url: String, user: String) -> bool {
+    key_entry(&url, &user).and_then(|e| e.get_password().map_err(|e| e.to_string())).is_ok()
+}
+
+/// 연결 시험 — password 가 비었으면 키링에 저장된 것으로. 반환: 서버 폴더가 이미 있는가
+/// (없으면 인증은 된 것 — 첫 동기화 때 만든다)
+#[tauri::command(async)]
+fn sync_test(url: String, user: String, password: String) -> Result<bool, String> {
+    let pw = if password.is_empty() { key_entry(&url, &user)?.get_password().map_err(|_| "저장된 비밀번호가 없음".to_string())? } else { password };
+    match sync::Dav::new(&url, &user, &pw)?.check() {
+        Ok(()) => Ok(true),
+        Err(e) if e.contains("404") => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+fn data_dir() -> PathBuf {
+    std::env::var("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|_| home().join(".local/share")).join("letsview")
+}
+
+static SYNC_BUSY: Mutex<()> = Mutex::new(());
+
+/// 문서 폴더 하나를 지금 동기화. force = 많이 지우는 것도 진행, skip = 건너뛸 절대 경로(편집 중 저장 안 된 문서),
+/// stamp = 충돌 사본 이름에 넣을 지금 시각(화면이 지역 시각으로 준다)
+#[tauri::command(async)]
+fn sync_now(root: String, force: bool, skip: Vec<String>, stamp: String) -> Result<sync::Report, String> {
+    let Ok(_busy) = SYNC_BUSY.try_lock() else { return Err("BUSY".into()) };
+    let conf = cfg();
+    let r = conf.roots.iter().find(|r| r.name == root).ok_or_else(|| format!("켜 둔 문서 폴더에 없음: {root}"))?;
+    let sc = r.sync.clone().ok_or("이 문서 폴더는 동기화를 쓰지 않음")?;
+    let path = fs::canonicalize(&r.path).map_err(|e| e.to_string())?;
+    let pw = key_entry(&sc.url, &sc.user)?.get_password().map_err(|_| "저장된 비밀번호가 없음".to_string())?;
+    let dav = sync::Dav::new(&sc.url, &sc.user, &pw)?;
+    let keep = |name: &str| -> bool {
+        if let Some(dir) = name.strip_suffix('/') {
+            return !excluded(dir, &conf);
+        }
+        doc_kind(name).map_or(false, |k| conf.formats.iter().any(|f| f == k)) && !excluded(name, &conf)
+    };
+    let max = conf.max_size_mb.max(conf.max_pdf_mb) as u64 * 1024 * 1024;
+    let skip: std::collections::HashSet<String> =
+        skip.iter().filter_map(|p| Path::new(p).strip_prefix(&path).ok().map(|x| x.to_string_lossy().replace('\\', "/"))).collect();
+    let state = sync::state_path(&data_dir().join("sync"), &path, &sc.url);
+    let rep = sync::run(&dav, &path, &state, &keep, max, &skip, force, &stamp)?;
+    eprintln!(
+        "[letsview] sync {root}: 올림 {} 받음 {} 로컬삭제 {} 서버삭제 {} 충돌 {} 오류 {}",
+        rep.uploaded.len(), rep.downloaded.len(), rep.deleted_local.len(), rep.deleted_remote.len(), rep.conflicts.len(), rep.errors.len()
+    );
+    Ok(rep)
+}
+
 /// 문서 안 링크(http/https)를 설정의 브라우저 명령으로 연다 — 본문 오른쪽 클릭 메뉴
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
@@ -1222,7 +1331,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             list_docs, search, render_md, find_js, render_md_text, open_with, initial_path, watch_status,
-            read_text, write_text, create_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc
+            read_text, write_text, create_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, sync_set_password, sync_has_password, sync_test, sync_now
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -1279,7 +1388,7 @@ mod tests {
     static ROOT_TEST: Mutex<()> = Mutex::new(());
     fn use_root(p: &Path) -> std::sync::MutexGuard<'static, ()> {
         let g = ROOT_TEST.lock().unwrap_or_else(|e| e.into_inner());
-        config_lock().write().unwrap().roots = vec![RootEntry { name: "t".into(), path: fs::canonicalize(p).unwrap(), enabled: true }];
+        config_lock().write().unwrap().roots = vec![RootEntry { name: "t".into(), path: fs::canonicalize(p).unwrap(), enabled: true, sync: None }];
         g
     }
 

@@ -20,6 +20,7 @@ If you keep reports, notes and generated HTML pages in a few folders, LetsView g
 - **File actions** — right-click a document in the list to open, edit, copy its path, rename (F2), move it to the Trash (Delete) or create a new document next to it.
 - **Same look on every platform** — the title bar, menus, buttons and other controls are drawn by the app, with light and dark themes.
 - **Korean and English** UI (or follow the system language).
+- **WebDAV sync** — two-way sync of a document folder with a WebDAV server (Nextcloud, NAS…). Nothing is overwritten: if a file changed on both sides, the server version is kept as a `(충돌 …)` copy next to yours; deletions go to the Trash; large deletions ask first. The password is kept in the system keyring.
 - **Single instance** — opening a file again (e.g. from the file manager) adds a tab to the running window.
 - Remembers window size, position and maximized state; shows the app's memory use in the status bar.
 
@@ -51,6 +52,13 @@ cd letsview
 
 To only build: `cd src-tauri && cargo build --release` → `src-tauri/target/release/letsview`.
 To run the tests: `cd src-tauri && cargo test`.
+WebDAV sync tests run against a local server in Docker:
+
+```sh
+./tests/webdav/run.sh            # Apache + mod_dav on 127.0.0.1:18080 (test user lvtest / lvpass)
+cd src-tauri && LETSVIEW_WEBDAV_TEST="http://127.0.0.1:18080/dav|lvtest|lvpass" cargo test sync::
+./tests/webdav/run.sh stop
+```
 
 ## Usage
 
@@ -75,6 +83,10 @@ The default document folder is `~/reports`. Add, remove or reorder folders in **
 | Ctrl+= / Ctrl+- / Ctrl+0 | Zoom in / out / reset |
 | Alt or F10 | Menu bar |
 | F1 | All shortcuts |
+
+## Sync
+
+In **Settings → Document folder**, press **Sync…** on a folder and enter the server folder address, user and password (an app password is recommended), then pick an interval or sync manually from the status bar or **File → Sync now**. Each folder remembers the last synced state in `~/.local/share/letsview/sync/`.
 
 ## Where things are stored
 

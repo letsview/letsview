@@ -20,6 +20,7 @@
 - **파일 다루기** — 목록에서 문서를 오른쪽 클릭해 열기·편집·경로 복사·이름 바꾸기(F2)·휴지통으로 옮기기(Delete)·같은 폴더에 새 문서.
 - **어느 OS 에서나 같은 모양** — 제목줄·메뉴·버튼 같은 컨트롤을 앱이 직접 그림, 밝은·어두운 테마.
 - **한국어·영어** 화면(또는 시스템 언어 따르기).
+- **WebDAV 동기화** — 문서 폴더를 WebDAV 서버(Nextcloud·NAS 등)와 양방향으로 맞춤. 덮어쓰지 않음: 양쪽에서 고친 파일은 서버 판을 `(충돌 …)` 사본으로 함께 남기고, 지운 파일은 휴지통으로, 많이 지울 때는 먼저 물음. 비밀번호는 시스템 키링에.
 - **한 번에 하나만 실행** — 파일 관리자 등에서 다시 열면 떠 있는 창에 탭으로 추가.
 - 창 크기·위치·최대화 기억, 상태바에 앱 메모리 사용량 표시.
 
@@ -51,6 +52,13 @@ cd letsview
 
 빌드만: `cd src-tauri && cargo build --release` → `src-tauri/target/release/letsview`.
 시험: `cd src-tauri && cargo test`.
+WebDAV 동기화 시험은 Docker 로컬 서버로:
+
+```sh
+./tests/webdav/run.sh            # Apache + mod_dav, 127.0.0.1:18080 (시험 계정 lvtest / lvpass)
+cd src-tauri && LETSVIEW_WEBDAV_TEST="http://127.0.0.1:18080/dav|lvtest|lvpass" cargo test sync::
+./tests/webdav/run.sh stop
+```
 
 ## 사용
 
@@ -75,6 +83,10 @@ letsview path/to/doc.md  # 문서 열기(이미 떠 있으면 그 창에 탭으�
 | Ctrl+= / Ctrl+- / Ctrl+0 | 확대 / 축소 / 원래 크기 |
 | Alt 또는 F10 | 메뉴바 |
 | F1 | 단축키 전체 |
+
+## 동기화
+
+**설정 → 문서 폴더** 표에서 폴더의 **동기화…** 를 눌러 서버 폴더 주소·사용자·비밀번호(앱 비밀번호 권장)를 넣고 주기를 고르거나, 상태바·**파일 → 지금 동기화**로 수동 실행합니다. 폴더마다 마지막으로 맞춘 상태를 `~/.local/share/letsview/sync/` 에 기억합니다.
 
 ## 저장 위치
 

@@ -20,6 +20,11 @@ tauri-plugin-window-state = "2"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 tauri-plugin-single-instance = "2"
 trash = "5"
+ureq = "2"
+quick-xml = "0.36"
+base64 = "0.23.1"
+urlencoding = "2"
+keyring = { version = "3", features = ["async-secret-service", "async-io", "crypto-rust", "apple-native", "windows-native"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # 두 번째 실행 때 창을 앞으로(X 서버 시각을 붙인 present) — tauri 가 쓰는 것과 같은 판

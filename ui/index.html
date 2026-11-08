@@ -111,6 +111,8 @@ mark{background:#fde68a;color:inherit;border-radius:2px}
 #status .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--mut);margin-right:5px;vertical-align:middle}
 #status .dot.ok{background:var(--ok)} #status .dot.bad{background:var(--bad)}
 #st-mem{cursor:default;font-variant-numeric:tabular-nums} #st-mem.warn{color:#c2410c}
+#st-sync{cursor:pointer} #st-sync:hover{color:var(--fg)} #st-sync.bad{color:var(--bad)}
+.settings table.roots td.s{width:1%;white-space:nowrap}
 dialog{border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);padding:18px 22px;width:min(560px,90vw)}
 dialog::backdrop{background:#0006}
 dialog h3{margin:0 0 10px} dialog table{border-collapse:collapse;font-size:13px} dialog td{padding:3px 12px 3px 0}
@@ -128,7 +130,7 @@ dialog form button{margin-top:12px}
 .ed iframe{position:static!important;flex:1;min-width:0;height:100%;border:0;background:#fff}
 .tab .dirty{color:var(--acc);font-size:16px;line-height:1}
 dialog label{display:block;font-size:13px;color:var(--mut);margin:10px 0 3px}
-dialog input[type=text],dialog input:not([type]),dialog .dd{width:100%}
+dialog input[type=text],dialog input[type=password],dialog input:not([type]),dialog .dd{width:100%}
 dialog .row{display:flex;gap:6px} dialog .row input{flex:1}
 dialog .btns{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
 
@@ -163,9 +165,9 @@ button.pri:not(.bare):hover,button.on:not(.bare):hover{background:color-mix(in s
 button.sm:not(.bare){height:26px;padding:0 8px;font-size:12.5px} button.sm.ic:not(.bare){width:26px;padding:0}
 button.ic:not(.bare){width:var(--ctl-h);padding:0}
 button.bare{font:inherit}
-input:is([type=text],[type=number],[type=search],:not([type])),textarea.ctl,.settings textarea,button.dd{height:var(--ctl-h);padding:0 9px;border:1px solid var(--line);border-radius:var(--ctl-r);background:var(--card);color:var(--fg);font:inherit;font-size:13px;outline:none}
-input:is([type=text],[type=number],[type=search],:not([type])):hover,.settings textarea:hover{border-color:color-mix(in srgb,var(--acc) 45%,var(--line))}
-input:is([type=text],[type=number],[type=search],:not([type])):focus,.settings textarea:focus,button.dd:focus-visible,button.dd[aria-expanded=true]{border-color:var(--acc);box-shadow:0 0 0 3px var(--ring)}
+input:is([type=text],[type=password],[type=number],[type=search],:not([type])),textarea.ctl,.settings textarea,button.dd{height:var(--ctl-h);padding:0 9px;border:1px solid var(--line);border-radius:var(--ctl-r);background:var(--card);color:var(--fg);font:inherit;font-size:13px;outline:none}
+input:is([type=text],[type=password],[type=number],[type=search],:not([type])):hover,.settings textarea:hover{border-color:color-mix(in srgb,var(--acc) 45%,var(--line))}
+input:is([type=text],[type=password],[type=number],[type=search],:not([type])):focus,.settings textarea:focus,button.dd:focus-visible,button.dd[aria-expanded=true]{border-color:var(--acc);box-shadow:0 0 0 3px var(--ring)}
 ::placeholder{color:var(--mut);opacity:.85}
 button:not(.bare):focus-visible,input[type=checkbox]:focus-visible,.tab:focus-visible{box-shadow:0 0 0 3px var(--ring);border-color:var(--acc)}
 /* 콤보박스(controls.js 가 <select> 를 숨기고 이 버튼을 단다) */
@@ -242,6 +244,7 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
   <span id="st-tabs"></span>
   <span class="sp" id="st-doc"></span>
   <span id="st-zoom"></span>
+  <span id="st-sync" hidden></span>
   <span id="st-mem" title="앱 메모리"></span>
 </div>
 <dialog id="dlg-keys"><h3>단축키</h3><table id="keys-tbl"></table><form method="dialog"><button>닫기</button></form></dialog>
@@ -254,6 +257,15 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
   <div style="flex:2"><label>제목 (첫 줄)</label><input id="new-title" placeholder="비우면 파일 이름"></div></div>
   <div class="err" id="new-err"></div>
   <div class="btns"><button id="new-cancel">취소</button><button class="pri" id="new-ok">만들고 편집</button></div></dialog>
+<dialog id="dlg-sync"><h3 id="sy-title"></h3>
+  <label for="sy-url">서버 폴더 주소</label><input id="sy-url" placeholder="https://cloud.example.com/remote.php/dav/files/사용자/LetsView/" spellcheck="false" autocomplete="off">
+  <div class="row"><div style="flex:1"><label for="sy-user">사용자</label><input id="sy-user" spellcheck="false" autocomplete="off"></div>
+  <div style="flex:1"><label for="sy-pass">비밀번호(앱 비밀번호 권장)</label><input id="sy-pass" type="password" autocomplete="off"></div></div>
+  <div class="row" style="align-items:flex-end;gap:16px"><div style="flex:0 0 200px"><label for="sy-int">자동 동기화</label><select id="sy-int"><option value="0">수동만</option><option value="5">5분마다</option><option value="15">15분마다</option><option value="30">30분마다</option><option value="60">1시간마다</option></select></div>
+  <label class="ck" style="margin-bottom:6px"><input type="checkbox" class="sw" id="sy-on">사용</label></div>
+  <p class="note">덮어쓰지 않습니다 — 양쪽에서 고친 파일은 서버 판을 '(충돌 …)' 사본으로 함께 남깁니다. 지운 파일은 로컬은 휴지통으로 갑니다. 비밀번호는 시스템 키링에 저장됩니다.</p>
+  <div id="sy-msg" class="note"></div>
+  <div class="btns"><button id="sy-test">연결 시험</button><span style="flex:1"></span><button id="sy-off" hidden>동기화 끄기</button><button id="sy-cancel">취소</button><button class="pri" id="sy-save">저장</button></div></dialog>
 <dialog id="dlg-prompt"><h3 id="pr-title"></h3><label id="pr-label" for="pr-in"></label><input id="pr-in" autocomplete="off" spellcheck="false">
   <div class="err" id="pr-err"></div>
   <div class="btns"><button id="pr-no">취소</button><button class="pri" id="pr-ok">확인</button></div></dialog>

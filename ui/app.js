@@ -616,8 +616,9 @@ function rootsHtml(rs) {
     <td class="c"><input type="checkbox" class="sw" role="switch" data-r="enabled" ${r.enabled ? "checked" : ""} title="${tx("켜기/끄기")}"></td>
     <td class="n"><input type="text" data-r="name" value="${esc(r.name)}" spellcheck="false" placeholder="${tx("이름")}"></td>
     <td><input type="text" data-r="path" value="${esc(r.path)}" spellcheck="false"></td>
+    <td class="s"><button class="sm" data-act="r-sync" title="${tx("WebDAV 동기화 설정")}">${r.sync?.enabled ? esc(syncLabel(r.sync)) : tx("동기화…")}</button></td>
     <td class="b"><button class="sm ic" data-act="r-up" title="${tx("위로")}" ${i ? "" : "disabled"}>↑</button> <button class="sm ic" data-act="r-down" title="${tx("아래로")}" ${i < rs.length - 1 ? "" : "disabled"}>↓</button> <button class="sm" data-act="r-del" title="${tx("빼기")}" ${rs.length > 1 ? "" : "disabled"}>${tx("빼기")}</button></td></tr>`).join("");
-  return `<div data-k="roots"><table class="roots"><thead><tr><th>${tx("켬")}</th><th>${tx("이름")}</th><th>${tx("경로")}</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+  return `<div data-k="roots"><table class="roots"><thead><tr><th>${tx("켬")}</th><th>${tx("이름")}</th><th>${tx("경로")}</th><th>${tx("동기화")}</th><th></th></tr></thead><tbody>${rows}</tbody></table>
     <div class="addrow"><button data-act="r-add">${tx("폴더 추가…")}</button><button data-act="r-add-default">${tx("기본(~/reports) 추가")}</button></div></div>`;
 }
 
@@ -627,6 +628,7 @@ function readRoots(pane) {
     enabled: tr.querySelector('[data-r="enabled"]').checked,
     name: tr.querySelector('[data-r="name"]').value,
     path: tr.querySelector('[data-r="path"]').value,
+    sync: CONF.roots[Number(tr.dataset.i)]?.sync, // 표에 칸이 없는 동기화 설정은 그대로 넘긴다
   }));
 }
 async function saveRoots(pane, roots) {
@@ -688,6 +690,8 @@ function bindSettings(pane) {
       if (p) await saveRoots(pane, [...rs, { name: "", path: p, enabled: true }]);
     } else if (act === "r-add-default") {
       await saveRoots(pane, [...rs, { name: "", path: CONF_INFO.default_root, enabled: true }]);
+    } else if (act === "r-sync") {
+      openSyncDialog(i, pane);
     } else if (act === "r-del") {
       rs.splice(i, 1);
       await saveRoots(pane, rs);
@@ -874,6 +878,126 @@ function findWhenLoaded(t, q) {
   }, 300);
 }
 
+// ── WebDAV 동기화 ──────────────────────────────────────────────────────────
+// 엔진은 Rust(sync.rs). 화면은 설정 창·주기 실행·상태바·충돌 알림만 맡는다. 비밀번호는 시스템 키링에.
+const syncLabel = (sc) => (sc.interval_min ? tx("{n}분마다", { n: sc.interval_min }) : tx("수동"));
+const SYNC = { last: {}, running: false, lastErr: {}, conflicts: 0 }; // last[폴더] = 끝난 시각(ms)
+const pad2 = (n) => String(n).padStart(2, "0");
+const stampNow = () => { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}${pad2(d.getMinutes())}`; };
+
+async function openSyncDialog(i, pane) {
+  const r = CONF.roots[i];
+  const sc = r.sync || { url: "", user: "", interval_min: 15, enabled: true };
+  $("sy-title").textContent = tx("WebDAV 동기화 — {name}", { name: r.name });
+  $("sy-url").value = sc.url;
+  $("sy-user").value = sc.user;
+  $("sy-pass").value = "";
+  $("sy-pass").placeholder = sc.url && (await invoke("sync_has_password", { url: sc.url, user: sc.user })) ? tx("키링에 저장됨 — 바꿀 때만 입력") : "";
+  $("sy-int").value = String(sc.interval_min);
+  $("sy-on").checked = r.sync ? sc.enabled : true;
+  $("sy-off").hidden = !r.sync;
+  $("sy-msg").textContent = "";
+  $("sy-msg").className = "note";
+  const d = $("dlg-sync");
+  const val = () => ({ url: $("sy-url").value.trim(), user: $("sy-user").value.trim(), interval_min: Number($("sy-int").value), enabled: $("sy-on").checked });
+  const say = (m, bad) => { $("sy-msg").textContent = m; $("sy-msg").className = bad ? "err" : "note"; };
+  const saveRoot = async (sync) => {
+    const roots = CONF.roots.map((x, j) => (j === i ? { ...x, sync } : x));
+    return saveRoots(pane, roots);
+  };
+  $("sy-test").onclick = async () => {
+    say(tx("연결 확인 중…"));
+    try {
+      const exists = await invoke("sync_test", { url: val().url, user: val().user, password: $("sy-pass").value });
+      say(exists ? tx("연결됨") : tx("연결됨 — 서버에 이 폴더가 없어 첫 동기화 때 만듭니다"));
+    }
+    catch (e) { say(tMsg(String(e)), true); }
+  };
+  $("sy-save").onclick = async () => {
+    const v = val();
+    if (!v.url || !v.user) return say(tx("서버 주소와 사용자를 넣으세요"), true);
+    try {
+      if ($("sy-pass").value) await invoke("sync_set_password", { url: v.url.endsWith("/") ? v.url : v.url + "/", user: v.user, password: $("sy-pass").value });
+    } catch (e) { return say(tMsg(String(e)), true); }
+    if (!(await saveRoot(v))) return say(tx("저장하지 못했습니다 — 설정 화면의 오류를 보세요"), true);
+    d.close();
+    toast(tx("동기화 설정을 저장했습니다"));
+    renderStatus();
+  };
+  $("sy-off").onclick = async () => {
+    if (!(await saveRoot(undefined))) return;
+    d.close();
+    toast(tx("이 폴더의 동기화를 껐습니다(서버·로컬 파일은 그대로)"));
+    renderStatus();
+  };
+  $("sy-cancel").onclick = () => d.close();
+  d.showModal();
+  (sc.url ? $("sy-pass") : $("sy-url")).focus();
+}
+
+// 한 폴더 동기화. 많이 지우게 되면 묻고, 편집 중 저장 안 된 문서는 건너뛴다
+async function syncRoot(r, manual) {
+  const skip = TABS.filter((t) => t.dirty).map((t) => t.path);
+  let force = false;
+  for (;;) {
+    try {
+      const rep = await invoke("sync_now", { root: r.name, force, skip, stamp: stampNow() });
+      SYNC.last[r.name] = Date.now();
+      delete SYNC.lastErr[r.name];
+      SYNC.conflicts += rep.conflicts.length;
+      if (rep.conflicts.length) toast(tx("동기화 충돌 {n}건 — 서버 판을 '(충돌 …)' 사본으로 남겼습니다", { n: rep.conflicts.length }));
+      else if (rep.errors.length) { SYNC.lastErr[r.name] = rep.errors.join("\n"); toast(tx("동기화 중 오류 {n}건", { n: rep.errors.length })); }
+      else if (manual) toast(tx("동기화했습니다 — 올림 {u} · 받음 {d} · 지움 {x}", { u: rep.uploaded.length, d: rep.downloaded.length, x: rep.deleted_local.length + rep.deleted_remote.length }));
+      if (rep.downloaded.length + rep.deleted_local.length + rep.conflicts.length) await reload(false);
+      return;
+    } catch (e) {
+      const m = String(e);
+      if (m === "BUSY") return;
+      const many = /^MANY_DELETES:(\d+)$/.exec(m);
+      if (many && !force) {
+        if (!(await ask(tx("동기화가 '{name}' 에서 파일 {n}개를 지우려 합니다(로컬은 휴지통으로). 진행할까요?", { name: r.name, n: many[1] }), tx("진행"), tx("동기화 확인")))) {
+          SYNC.lastErr[r.name] = tx("많은 삭제를 보류함");
+          return;
+        }
+        force = true;
+        continue;
+      }
+      SYNC.lastErr[r.name] = tMsg(m);
+      if (manual) toast(tx("동기화 실패: {e}", { e: tMsg(m) }));
+      return;
+    }
+  }
+}
+async function syncAll(manual) {
+  const rs = (CONF?.roots || []).filter((r) => r.enabled && r.sync?.enabled);
+  if (!rs.length) { if (manual) toast(tx("동기화를 설정한 문서 폴더가 없습니다 — 설정의 문서 폴더 표에서 '동기화…'")); return; }
+  if (SYNC.running) return;
+  SYNC.running = true;
+  renderStatus();
+  try { for (const r of rs) await syncRoot(r, manual); }
+  finally { SYNC.running = false; renderStatus(); }
+}
+// 주기 실행 — 30 초마다 보고, 주기가 지난 폴더만
+setInterval(() => {
+  if (SYNC.running) return;
+  const due = (CONF?.roots || []).filter((r) => r.enabled && r.sync?.enabled && r.sync.interval_min > 0 && Date.now() - (SYNC.last[r.name] || 0) >= r.sync.interval_min * 60000);
+  if (due.length) syncAll(false);
+}, 30000);
+function renderSync() {
+  const el = $("st-sync");
+  const rs = (CONF?.roots || []).filter((r) => r.enabled && r.sync?.enabled);
+  el.hidden = !rs.length;
+  if (!rs.length) return;
+  const errs = Object.entries(SYNC.lastErr);
+  const last = Math.max(0, ...rs.map((r) => SYNC.last[r.name] || 0));
+  const t = last ? new Date(last).toLocaleTimeString(I18N.locale(), { hour: "2-digit", minute: "2-digit" }) : "";
+  el.className = errs.length ? "bad" : "";
+  el.textContent = SYNC.running ? tx("⟳ 동기화 중…") : errs.length ? tx("⟳ 동기화 오류") : last ? tx("⟳ 동기화 {t}", { t }) : tx("⟳ 동기화 대기");
+  el.title = rs.map((r) => `${r.name} → ${r.sync.url} (${syncLabel(r.sync)})`).join("\n") +
+    (errs.length ? "\n\n" + errs.map(([n, e]) => `${n}: ${e}`).join("\n") : "") + "\n" + tx("클릭: 지금 동기화");
+}
+$("st-sync").onclick = () => syncAll(true);
+
 // ── 상태바 ─────────────────────────────────────────────────────────────────
 function renderStatus() {
   const rs = enabledRoots();
@@ -885,6 +1009,7 @@ function renderStatus() {
   $("st-docs").textContent = tx("문서 {n}개 ({parts})", { n: DOCS.length, parts }) +
     (words().length ? tx(" · 검색 결과 {n}", { n: ROWS.length }) : "") + (lastChange ? tx(" · 마지막 변경 {t}", { t: lastChange }) : "");
   const nDirty = TABS.filter((t) => t.dirty).length;
+  renderSync();
   $("st-tabs").textContent = TABS.length ? tx("탭 {n}", { n: TABS.length }) + (nDirty ? tx(" · 저장 안 됨 {n}", { n: nDirty }) : "") : "";
   const t = activeTab();
   if (t?.special) {
@@ -1417,6 +1542,7 @@ const MENU = {
   close_others: () => closeTabs(ACTIVE),
   close_all: () => closeTabs(null),
   reopen_tab: reopenClosed,
+  sync_now: () => syncAll(true),
   find: focusSearch,
   find_in_doc: () => openFind(),
   find_next: () => findStep(1),
@@ -1467,7 +1593,7 @@ win.onCloseRequested(async (e) => {
 // ── 메뉴바(HTML) · 단축키 ─────────────────────────────────────────────────────
 // 메뉴와 단축키를 이 표 하나로 정의한다. 문서(iframe) 안에서 누른 키는 문서에 넣은 스크립트가 넘겨 준다.
 const MENUS = [
-  ["파일", [["new_doc", "새 문서…", "Ctrl+N"], ["save", "저장", "Ctrl+S"], "-", ["settings", "설정…", "Ctrl+,"], ["reload", "목록 다시 읽기", "F5"], "-",
+  ["파일", [["new_doc", "새 문서…", "Ctrl+N"], ["save", "저장", "Ctrl+S"], "-", ["settings", "설정…", "Ctrl+,"], ["reload", "목록 다시 읽기", "F5"], ["sync_now", "지금 동기화"], "-",
     ["close_tab", "탭 닫기", "Ctrl+W"], ["close_others", "다른 탭 모두 닫기"], ["close_all", "모든 탭 닫기", "Ctrl+Shift+W"], ["reopen_tab", "닫은 탭 다시 열기", "Ctrl+Shift+T"], "-", ["quit", "끝내기", "Ctrl+Q"]]],
   ["편집", [["find", "목록 검색", "Ctrl+K"], ["find_in_doc", "문서에서 찾기", "Ctrl+F"], ["find_next", "다음 찾기", "F3"], ["find_prev", "이전 찾기", "Shift+F3"], "-",
     ["copy_path", "문서 경로 복사", "Ctrl+Shift+C"]]],
