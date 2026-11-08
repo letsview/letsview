@@ -66,11 +66,16 @@ fn head(path: &Path, n: usize) -> String {
 }
 
 fn html_title(text: &str) -> Option<String> {
+    // <title> 이 없으면 첫 <h1> 의 글자(태그 제거)로 대신한다
     let lower = text.to_ascii_lowercase();
-    let a = lower.find("<title>")? + 7;
-    let b = lower[a..].find("</title>")? + a;
-    let t = text[a..b].trim();
-    (!t.is_empty()).then(|| t.to_string())
+    let pick = |open: &str, close: &str| -> Option<String> {
+        let a = lower.find(open)?;
+        let a = lower[a..].find('>')? + a + 1;
+        let b = lower[a..].find(close)? + a;
+        let t = html_to_text(&text[a..b]);
+        (!t.is_empty()).then_some(t)
+    };
+    pick("<title", "</title>").or_else(|| pick("<h1", "</h1>"))
 }
 
 fn md_title(text: &str) -> Option<String> {
@@ -155,6 +160,65 @@ fn scan() -> Vec<Doc> {
     }
     out.sort_by(|a, b| b.mtime.cmp(&a.mtime));
     out
+}
+
+fn pct_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn mime_of(path: &Path) -> &'static str {
+    match path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref() {
+        Some("html") | Some("htm") => "text/html; charset=utf-8",
+        Some("md") | Some("txt") | Some("log") => "text/plain; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("js") | Some("mjs") => "text/javascript; charset=utf-8",
+        Some("json") => "application/json; charset=utf-8",
+        Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
+        Some("jpg") | Some("jpeg") => "image/jpeg",
+        Some("gif") => "image/gif",
+        Some("webp") => "image/webp",
+        Some("pdf") => "application/pdf",
+        _ => "application/octet-stream",
+    }
+}
+
+/// rdoc://localhost/<절대경로> — ~/reports 아래 파일을 **문자셋을 붙여** 내준다.
+/// Tauri asset 프로토콜은 text/html 에 charset 을 안 붙여, <meta charset> 이 없는 보고서(5건)를 WebKitGTK 가
+/// Latin-1 로 읽어 한글이 깨졌다(11-08). 경로를 그대로 URL 경로로 쓰므로 문서 안 상대 링크·이미지도 풀린다.
+fn serve_rdoc(request: &tauri::http::Request<Vec<u8>>) -> tauri::http::Response<Vec<u8>> {
+    let path = PathBuf::from(pct_decode(request.uri().path()));
+    let resp = |code: u16, mime: &str, body: Vec<u8>| {
+        tauri::http::Response::builder()
+            .status(code)
+            .header("Content-Type", mime)
+            .header("Cache-Control", "no-cache")
+            .body(body)
+            .unwrap()
+    };
+    let root = reports_root();
+    let ok = fs::canonicalize(&path).map(|p| p.starts_with(&root)).unwrap_or(false);
+    if !ok {
+        return resp(403, "text/plain; charset=utf-8", "reports 밖 파일".as_bytes().to_vec());
+    }
+    match fs::read(&path) {
+        Ok(body) => resp(200, mime_of(&path), body),
+        Err(e) => resp(404, "text/plain; charset=utf-8", e.to_string().into_bytes()),
+    }
 }
 
 fn in_reports(path: &str) -> Result<PathBuf, String> {
@@ -281,6 +345,7 @@ fn start_watcher(app: tauri::AppHandle) {
 fn main() {
     tauri::Builder::default()
         .manage(Index::default())
+        .register_uri_scheme_protocol("rdoc", |_ctx, request| serve_rdoc(&request))
         .setup(|app| {
             start_watcher(app.handle().clone());
             let _ = app.get_webview_window("main");
@@ -304,6 +369,7 @@ mod tests {
     #[test]
     fn titles() {
         assert_eq!(html_title("<head><TITLE> 보고서 </TITLE>").as_deref(), Some("보고서"));
+        assert_eq!(html_title("<body><h1 class=\"x\">제목 <b>굵게</b></h1>").as_deref(), Some("제목 굵게"));
         assert_eq!(md_title("앞\n# 제목 하나\n## 둘").as_deref(), Some("제목 하나"));
         assert_eq!(doc_kind("a.html.bak-1"), None);
         assert_eq!(doc_kind("README.md"), Some("md"));

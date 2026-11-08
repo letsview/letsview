@@ -1,5 +1,7 @@
 // Reports — 목록·검색(제목·경로 + 본문 전체)·미리보기·열기·실시간 갱신.
-const { invoke, convertFileSrc } = window.__TAURI__.core;
+const { invoke } = window.__TAURI__.core;
+// 문서 URL — 앱의 rdoc 프로토콜(문자셋 보장, 상대 링크 유지)
+const docUrl = (p) => "rdoc://localhost" + p.split("/").map(encodeURIComponent).join("/");
 const { listen } = window.__TAURI__.event;
 const $ = (id) => document.getElementById(id);
 let DOCS = [];
@@ -84,7 +86,7 @@ async function open(d) {
   f.hidden = false;
   if (d.kind === "html") {
     f.removeAttribute("srcdoc");
-    f.src = convertFileSrc(d.path);
+    f.src = docUrl(d.path);
   } else {
     try {
       const body = await invoke("render_md", { path: d.path });
