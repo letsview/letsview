@@ -28,7 +28,7 @@
     "편집 / 보기 전환 (Ctrl+E)": "Toggle edit / view (Ctrl+E)", "저장 (Ctrl+S)": "Save (Ctrl+S)",
     "담긴 폴더를 파일 관리자로 (Ctrl+Shift+O)": "Open the containing folder (Ctrl+Shift+O)", "폴더 열기": "Open folder",
     "VS Code 로 열기 (Ctrl+Shift+E)": "Open in VS Code (Ctrl+Shift+E)", "기본 브라우저로 열기 (Ctrl+Shift+B)": "Open in default browser (Ctrl+Shift+B)",
-    "브라우저": "Browser", "다른 앱으로 열기": "Open with", "동기화": "Sync", "동기화할 파일": "Files to sync", "문서와 딸린 웹 파일(CSS·JS·글꼴)": "Documents and their web files (CSS, JS, fonts)",
+    "브라우저": "Browser", "다른 앱으로 열기": "Open with", "Mermaid 오류": "Mermaid error", "Mermaid 를 불러오지 못했습니다": "Could not load Mermaid", "동기화": "Sync", "동기화할 파일": "Files to sync", "문서와 딸린 웹 파일(CSS·JS·글꼴)": "Documents and their web files (CSS, JS, fonts)",
     "문서 + 직접 지정한 형식": "Documents + formats you choose", "폴더 전체(제외 패턴만 적용)": "Entire folder (only exclude patterns apply)",
     "더 맞출 형식(쉼표로)": "More formats (comma-separated)", "파일 하나 크기 상한(MB)": "Max size per file (MB)", "전체": "All", "지정": "Custom",
     "폴더 안 모든 파일(로그·데이터 포함, 상한 넘는 파일 제외)을 맞춥니다. 처음 동기화는 오래 걸리고 서버 용량을 많이 쓸 수 있습니다.": "Syncs every file in the folder (logs and data included, files over the limit skipped). The first sync can take long and use a lot of server space.",

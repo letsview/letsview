@@ -47,7 +47,24 @@ pre{background:#f3f5f8;border:1px solid #d9dee5;border-radius:6px;padding:10px 1
 blockquote{border-left:3px solid #d9dee5;margin:8px 0;padding:2px 12px;color:#5d6773}a{color:#1d6fd1}
 </style>`;
 let FIND_JS = "";
-const mdPage = (body, base) => `<!doctype html><meta charset="utf-8">${base ? `<base href="${base}">` : ""}${MD_CSS}<body>${body}<script>${FIND_JS}<\/script></body>`;
+// Mermaid 차트 — ```mermaid 블록이 있을 때만 앱에 든 라이브러리(ui/vendor, 오프라인)를 읽어 그 자리에 그린다.
+// srcdoc 틀은 앱과 같은 출처라 앱 파일을 절대 주소로 부를 수 있다(base 가 문서 폴더여도). 보안 수준 strict(클릭 스크립트 막음)
+const APP_ORIGIN = location.origin;
+const MERMAID_CSS = `<style>.lv-mermaid{margin:14px 0;text-align:center;overflow-x:auto}.lv-mermaid svg{max-width:100%;height:auto}
+.lv-merr{color:#cf222e;font-size:13px;text-align:left;margin-bottom:4px}.lv-mermaid.err pre{text-align:left}</style>`;
+const mermaidRun = () => `<script src="${APP_ORIGIN}/vendor/mermaid.min.js"><\/script><script>(function(){
+var blocks=document.querySelectorAll('pre > code.language-mermaid');
+if(!blocks.length)return;
+if(!window.mermaid){blocks.forEach(function(c){c.parentNode.insertAdjacentHTML('beforebegin','<div class="lv-merr">'+${JSON.stringify(tx("Mermaid 를 불러오지 못했습니다"))}+'</div>');});return;}
+mermaid.initialize({startOnLoad:false,securityLevel:'strict',theme:'default',suppressErrorRendering:true,fontFamily:"'Noto Sans CJK KR','Malgun Gothic',system-ui,sans-serif"});
+var n=0;blocks.forEach(function(code){
+var pre=code.parentNode,src=code.textContent,box=document.createElement('div');box.className='lv-mermaid';pre.replaceWith(box);
+mermaid.render('lvm'+(n++)+'_'+Date.now(),src).then(function(r){box.innerHTML=r.svg;}).catch(function(e){
+box.className='lv-mermaid err';var m=document.createElement('div');m.className='lv-merr';
+m.textContent=${JSON.stringify(tx("Mermaid 오류"))}+': '+String(e&&e.message||e).split('\\n')[0];
+var p=document.createElement('pre');var c=document.createElement('code');c.textContent=src;p.appendChild(c);box.replaceChildren(m,p);});});
+})();<\/script>`;
+const mdPage = (body, base) => `<!doctype html><meta charset="utf-8">${base ? `<base href="${base}">` : ""}${MD_CSS}${body.includes('class="language-mermaid"') ? MERMAID_CSS : ""}<body>${body}${body.includes('class="language-mermaid"') ? mermaidRun() : ""}<script>${FIND_JS}<\/script></body>`;
 
 function toast(msg) {
   const t = $("toast");

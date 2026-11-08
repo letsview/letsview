@@ -12,6 +12,7 @@ If you keep reports, notes and generated HTML pages in a few folders, LetsView g
 
 - **List and search** — every HTML, Markdown, PDF and image file in your document folders, searched by title, path and **full content** (all words must match).
 - **Tabs** — a single click opens a preview tab (italic, reused by the next single click), a double-click keeps it open; right-click a tab for close/reopen/move/copy-path, reopen closed tabs with Ctrl+Shift+T, and restore last session's tabs on startup.
+- **Mermaid charts** — ` ```mermaid ` blocks in Markdown are drawn as diagrams (flowchart, sequence, Gantt, pie…) in the viewer and the edit preview, offline.
 - **Find in document** — Ctrl+F with highlights; each tab keeps its own search.
 - **Edit** — edit Markdown and HTML with a live preview and a formatting toolbar (bold, headings, lists, links, tables… plus undo/redo), create new documents, conflict check when the file changed on disk.
 - **Live updates** — folders are watched; open documents reload when they change.
@@ -114,3 +115,5 @@ install.sh       build and per-user install
 ## License
 
 [MIT](LICENSE)
+
+Includes [Mermaid](https://mermaid.js.org) 11.4.1 (`ui/vendor/mermaid.min.js`, MIT — see `ui/vendor/MERMAID-LICENSE`).
