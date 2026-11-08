@@ -64,7 +64,16 @@ box.className='lv-mermaid err';var m=document.createElement('div');m.className='
 m.textContent=${JSON.stringify(tx("Mermaid 오류"))}+': '+String(e&&e.message||e).split('\\n')[0];
 var p=document.createElement('pre');var c=document.createElement('code');c.textContent=src;p.appendChild(c);box.replaceChildren(m,p);});});
 })();<\/script>`;
-const mdPage = (body, base) => `<!doctype html><meta charset="utf-8">${base ? `<base href="${base}">` : ""}${MD_CSS}${body.includes('class="language-mermaid"') ? MERMAID_CSS : ""}<body>${body}${body.includes('class="language-mermaid"') ? mermaidRun() : ""}<script>${FIND_JS}<\/script></body>`;
+// KaTeX 수식 — Markdown 변환기가 $…$ 를 span.math-inline, $$…$$ 를 span.math-display 로 내보내면 그 자리에 그린다.
+// 오프라인(ui/vendor/katex, 글꼴 포함). 틀린 식은 빨간 원문으로(throwOnError:false). 숨은 MathML 은 안 넣어 찾기에 겹치지 않게
+const hasMath = (b) => b.includes('class="math math-');
+const katexHead = () => `<link rel="stylesheet" href="${APP_ORIGIN}/vendor/katex/katex.min.css"><style>.math-display{display:block;margin:12px 0;overflow-x:auto;overflow-y:hidden}</style>`;
+const katexRun = () => `<script src="${APP_ORIGIN}/vendor/katex/katex.min.js"><\/script><script>(function(){
+if(!window.katex)return;
+document.querySelectorAll('span.math').forEach(function(el){
+try{katex.render(el.textContent,el,{displayMode:el.classList.contains('math-display'),throwOnError:false,output:'html'});}catch(e){el.title=String(e);}
+});})();<\/script>`;
+const mdPage = (body, base) => `<!doctype html><meta charset="utf-8">${base ? `<base href="${base}">` : ""}${MD_CSS}${body.includes('class="language-mermaid"') ? MERMAID_CSS : ""}${hasMath(body) ? katexHead() : ""}<body>${body}${body.includes('class="language-mermaid"') ? mermaidRun() : ""}${hasMath(body) ? katexRun() : ""}<script>${FIND_JS}<\/script></body>`;
 
 function toast(msg) {
   const t = $("toast");

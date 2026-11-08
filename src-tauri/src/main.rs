@@ -757,6 +757,7 @@ fn md_to_html(text: &str) -> String {
     opts.insert(pulldown_cmark::Options::ENABLE_TABLES);
     opts.insert(pulldown_cmark::Options::ENABLE_STRIKETHROUGH);
     opts.insert(pulldown_cmark::Options::ENABLE_TASKLISTS);
+    opts.insert(pulldown_cmark::Options::ENABLE_MATH); // $…$ · $$…$$ → span.math — 화면이 KaTeX 로 그린다
     let parser = pulldown_cmark::Parser::new_ext(text, opts);
     let mut body = String::new();
     pulldown_cmark::html::push_html(&mut body, parser);
