@@ -1102,8 +1102,12 @@ mod tests {
     }
 
     /// 시험 동안 문서 폴더를 바꾼다(전역) — 시험은 --test-threads=1 로 돈다
-    fn use_root(p: &Path) {
+    // 문서 폴더 설정은 전역이라, 그것을 바꾸는 시험끼리 동시에 돌면 서로의 폴더를 덮는다 — 차례로 돌린다
+    static ROOT_TEST: Mutex<()> = Mutex::new(());
+    fn use_root(p: &Path) -> std::sync::MutexGuard<'static, ()> {
+        let g = ROOT_TEST.lock().unwrap_or_else(|e| e.into_inner());
         config_lock().write().unwrap().roots = vec![RootEntry { name: "t".into(), path: fs::canonicalize(p).unwrap(), enabled: true }];
+        g
     }
 
     #[test]
@@ -1140,7 +1144,7 @@ mod tests {
         let tmp = std::env::temp_dir().join(format!("letsview-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(&tmp).unwrap();
-        use_root(&tmp);
+        let _g = use_root(&tmp);
         // 새 문서: 폴더가 없으면 만들고, 확장자를 붙이고, 제목을 넣는다
         let p = create_doc("t".into(), "a/b".into(), "note".into(), "md".into(), "메모".into()).unwrap();
         assert!(p.ends_with("/a/b/note.md"));
@@ -1168,7 +1172,7 @@ mod tests {
 
     #[test]
     fn real_reports_scan_and_search() {
-        use_root(&default_root());
+        let _g = use_root(&default_root());
         let docs = scan();
         assert!(docs.len() > 100, "문서 {}", docs.len());
         let idx = Index::default();
