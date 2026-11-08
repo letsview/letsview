@@ -24,6 +24,8 @@ struct Doc {
     title: String,
     mtime: u64,
     size: u64,
+    /// 형식별 덧붙임 정보(PDF 쪽수 등). 없으면 빈 문자열
+    info: String,
 }
 
 #[derive(Serialize)]
@@ -31,6 +33,8 @@ struct Hit {
     path: String,
     count: usize,
     snippet: String,
+    /// PDF: 첫 일치가 있는 쪽(pdftotext 의 쪽 구분 \f 로 센다)
+    page: Option<u32>,
 }
 
 /// 본문 검색 색인: 경로 → (수정시각, 소문자 평문). 수정시각이 같으면 다시 읽지 않는다.
@@ -49,6 +53,10 @@ struct Config {
     exclude: Vec<String>,
     /// 이보다 큰 파일은 문서가 아니라 데이터로 본다(MB)
     max_size_mb: u64,
+    /// 목록에 넣을 형식(html·md·pdf·image)
+    formats: Vec<String>,
+    /// PDF 최대 크기(MB) — PDF 는 커서 따로 둔다
+    max_pdf_mb: u64,
     /// 목록 기본 정렬: "mtime"(최신순) | "name"(이름순)
     sort: String,
     editor_font_size: u32,
@@ -71,6 +79,8 @@ impl Default for Config {
             roots: vec![RootEntry { name: "reports".into(), path: default_root(), enabled: true }],
             exclude: vec![".*".into(), "node_modules".into(), "__pycache__".into(), "*.bak*".into()],
             max_size_mb: 20,
+            formats: KINDS.iter().map(|k| k.to_string()).collect(),
+            max_pdf_mb: 200,
             sort: "mtime".into(),
             editor_font_size: 13,
             tab_size: 2,
@@ -206,6 +216,14 @@ fn apply_patch(cur: &Config, patch: &serde_json::Value) -> Result<Config, String
     if !(1..=500).contains(&c.max_size_mb) {
         return bad("최대 크기(1–500 MB)");
     }
+    if !(1..=2000).contains(&c.max_pdf_mb) {
+        return bad("PDF 최대 크기(1–2000 MB)");
+    }
+    c.formats.retain(|f| KINDS.contains(&f.as_str()));
+    c.formats.dedup();
+    if c.formats.is_empty() {
+        return Err("목록에 넣을 형식을 하나 이상 고르세요".into());
+    }
     if !["mtime", "name"].contains(&c.sort.as_str()) {
         return bad("정렬");
     }
@@ -264,15 +282,58 @@ fn within_root(p: &Path) -> bool {
     real.map(|r| roots.iter().any(|(_, root)| r.starts_with(root))).unwrap_or(false)
 }
 
+/// 목록에 넣는 형식: html · md · pdf · image
 fn doc_kind(name: &str) -> Option<&'static str> {
     let l = name.to_lowercase();
-    if l.ends_with(".html") || l.ends_with(".htm") {
-        Some("html")
-    } else if l.ends_with(".md") {
-        Some("md")
-    } else {
-        None
+    let ext = l.rsplit_once('.').map(|x| x.1).unwrap_or("");
+    match ext {
+        "html" | "htm" => Some("html"),
+        "md" => Some("md"),
+        "pdf" => Some("pdf"),
+        "png" | "jpg" | "jpeg" | "gif" | "svg" | "webp" => Some("image"),
+        _ => None,
     }
+}
+
+const KINDS: [&str; 4] = ["html", "md", "pdf", "image"];
+
+/// PDF 정보(제목·쪽수) — pdfinfo(poppler) 결과를 (경로, 수정시각)으로 기억한다. 없으면 None.
+static PDF_INFO: OnceLock<Mutex<HashMap<String, (u64, Option<String>, Option<u32>)>>> = OnceLock::new();
+
+fn pdf_info(path: &Path, mtime: u64) -> (Option<String>, Option<u32>) {
+    let key = path.to_string_lossy().into_owned();
+    let cache = PDF_INFO.get_or_init(Default::default);
+    if let Some((m, t, n)) = cache.lock().unwrap().get(&key) {
+        if *m == mtime {
+            return (t.clone(), *n);
+        }
+    }
+    let (mut title, mut pages) = (None, None);
+    if let Ok(o) = std::process::Command::new("pdfinfo").arg(path).output() {
+        for line in String::from_utf8_lossy(&o.stdout).lines() {
+            if let Some(v) = line.strip_prefix("Title:") {
+                let v = v.trim();
+                if !v.is_empty() {
+                    title = Some(v.to_string());
+                }
+            } else if let Some(v) = line.strip_prefix("Pages:") {
+                pages = v.trim().parse().ok();
+            }
+        }
+    }
+    cache.lock().unwrap().insert(key, (mtime, title.clone(), pages));
+    (title, pages)
+}
+
+/// PDF 본문(검색 색인용) — pdftotext 가 없으면 빈 문자열(제목·경로로만 걸린다)
+fn pdf_text(path: &Path) -> String {
+    std::process::Command::new("pdftotext")
+        .args(["-q", "-enc", "UTF-8"])
+        .arg(path)
+        .arg("-")
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default()
 }
 
 fn head(path: &Path, n: usize) -> String {
@@ -356,21 +417,34 @@ fn scan() -> Vec<Doc> {
             }
             let name = e.file_name().to_string_lossy().to_string();
             let Some(kind) = doc_kind(&name) else { continue };
-            if excluded(&name, &conf) || !seen.insert(e.path().to_path_buf()) {
+            if !conf.formats.iter().any(|f| f == kind) || excluded(&name, &conf) || !seen.insert(e.path().to_path_buf()) {
                 continue;
             }
             let Ok(meta) = e.metadata() else { continue };
-            if meta.len() > max_size {
+            let limit = if kind == "pdf" { conf.max_pdf_mb * 1024 * 1024 } else { max_size };
+            if meta.len() > limit {
                 continue;
             }
-            let text = head(e.path(), 64 * 1024);
-            let title = if kind == "html" { html_title(&text) } else { md_title(&text) }.unwrap_or_else(|| name.clone());
             let mtime = meta
                 .modified()
                 .ok()
                 .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                 .map(|d| d.as_secs())
                 .unwrap_or(0);
+            let mut info = String::new();
+            let title = match kind {
+                "html" => html_title(&head(e.path(), 64 * 1024)),
+                "md" => md_title(&head(e.path(), 64 * 1024)),
+                "pdf" => {
+                    let (t, n) = pdf_info(e.path(), mtime);
+                    if let Some(n) = n {
+                        info = format!("{n}쪽");
+                    }
+                    t
+                }
+                _ => None,
+            }
+            .unwrap_or_else(|| name.clone());
             out.push(Doc {
                 path: e.path().to_string_lossy().into_owned(),
                 root: root_name.clone(),
@@ -379,6 +453,7 @@ fn scan() -> Vec<Doc> {
                 title,
                 mtime,
                 size: meta.len(),
+                info,
             });
         }
     }
@@ -526,8 +601,12 @@ fn search_inner(query: &str, index: &Index) -> Vec<Hit> {
     for d in &docs {
         let fresh = idx.get(&d.path).map(|(m, _)| *m == d.mtime).unwrap_or(false);
         if !fresh {
-            let raw = fs::read_to_string(&d.path).unwrap_or_default();
-            let text = if d.kind == "html" { html_to_text(&raw) } else { raw };
+            let text = match d.kind.as_str() {
+                "html" => html_to_text(&fs::read_to_string(&d.path).unwrap_or_default()),
+                "md" => fs::read_to_string(&d.path).unwrap_or_default(),
+                "pdf" => pdf_text(Path::new(&d.path)),
+                _ => String::new(), // 이미지는 본문 없음(제목·경로로만)
+            };
             idx.insert(d.path.clone(), (d.mtime, text.to_lowercase()));
         }
         let text = &idx[&d.path].1;
@@ -544,7 +623,8 @@ fn search_inner(query: &str, index: &Index) -> Vec<Hit> {
         while !text.is_char_boundary(b) {
             b += 1;
         }
-        hits.push(Hit { path: d.path.clone(), count, snippet: text[a..b].to_string() });
+        let page = (d.kind == "pdf").then(|| text[..pos].matches('\u{c}').count() as u32 + 1);
+        hits.push(Hit { path: d.path.clone(), count, snippet: text[a..b].replace('\u{c}', " "), page });
     }
     hits
 }
@@ -578,7 +658,7 @@ fn mtime_of(p: &Path) -> u64 {
 
 fn editable(p: &Path) -> Result<(), String> {
     let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    if doc_kind(&name).is_some() || name.to_lowercase().ends_with(".txt") {
+    if matches!(doc_kind(&name), Some("md") | Some("html")) || name.to_lowercase().ends_with(".txt") {
         Ok(())
     } else {
         Err("편집할 수 있는 형식이 아님(.md·.html·.txt)".into())
@@ -624,7 +704,7 @@ fn create_doc(root: String, dir: String, name: String, kind: String, title: Stri
         return Err("폴더 경로에 .. 나 절대 경로는 쓸 수 없음".into());
     }
     let ext = if kind == "html" { "html" } else { "md" };
-    let fname = if doc_kind(name).is_some() { name.to_string() } else { format!("{name}.{ext}") };
+    let fname = if matches!(doc_kind(name), Some("md") | Some("html")) { name.to_string() } else { format!("{name}.{ext}") };
     let base = active_roots(&cfg())
         .into_iter()
         .find(|(n, _)| n == &root)
@@ -702,7 +782,11 @@ fn set_config(patch: serde_json::Value, app: tauri::AppHandle, index: State<Inde
     fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
     fs::write(&path, serde_json::to_string_pretty(&next).unwrap()).map_err(|e| e.to_string())?;
     *config_lock().write().unwrap() = next.clone();
-    let list_changed = cur.roots != next.roots || cur.exclude != next.exclude || cur.max_size_mb != next.max_size_mb;
+    let list_changed = cur.roots != next.roots
+        || cur.exclude != next.exclude
+        || cur.max_size_mb != next.max_size_mb
+        || cur.formats != next.formats
+        || cur.max_pdf_mb != next.max_pdf_mb;
     if list_changed {
         index.0.lock().unwrap().clear();
     }
@@ -965,6 +1049,24 @@ mod tests {
         assert!(i < out.find("</BODY>").unwrap() && out.contains("lvFind"));
         let out = String::from_utf8(inject_find(b"<p>no body</p>".to_vec())).unwrap();
         assert!(out.ends_with("</script>"));
+    }
+
+    #[test]
+    fn kinds_and_pdf() {
+        assert_eq!(doc_kind("a.PDF"), Some("pdf"));
+        assert_eq!(doc_kind("plot.Png"), Some("image"));
+        assert_eq!(doc_kind("x.svg"), Some("image"));
+        assert_eq!(doc_kind("data.csv"), None);
+        // 실제 PDF 가 있으면 제목·쪽수·본문을 뽑아 본다(없으면 건너뜀)
+        let pdf = home().join("Downloads/AGL HMI Framework_arch_0_9_2.pdf");
+        if pdf.exists() {
+            let (_, n) = pdf_info(&pdf, 1);
+            assert_eq!(n, Some(104));
+            assert!(pdf_text(&pdf).contains("HMI Framework"));
+        }
+        let c = Config::default();
+        assert!(apply_patch(&c, &serde_json::json!({"formats": []})).is_err());
+        assert_eq!(apply_patch(&c, &serde_json::json!({"formats": ["pdf", "zip"]})).unwrap().formats, vec!["pdf"]);
     }
 
     #[test]

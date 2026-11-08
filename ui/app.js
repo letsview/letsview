@@ -29,6 +29,8 @@ const store = {
   get: (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
   set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
 };
+const KIND_LABEL = { html: "HTML", md: "MD", pdf: "PDF", image: "IMG" };
+const viewOnly = (d) => d.kind === "pdf" || d.kind === "image"; // 편집·문서 안 찾기(앱) 대상 아님
 const tilde = (p) => p.replace(/^\/home\/[^/]+/, "~");
 
 const MD_CSS = `<style>
@@ -105,7 +107,7 @@ function renderList() {
     const snip = h ? `<div class="s">본문 ${h.count}회 · …${mark(h.snippet, ws)}…</div>` : "";
     const cls = (ACTIVE === d.path ? " on" : "") + (open.has(d.path) ? " open" : "");
     return `<div class="it${cls}" data-p="${esc(d.path)}"><div class="t">${mark(d.title, ws)}</div>
-      <div class="m"><span class="tag ${d.kind}">${d.kind.toUpperCase()}</span>${esc(day(d.mtime))} · ${multiRoot() ? `<span class="rt">${mark(d.root, ws)}</span> › ` : ""}${mark(d.rel, ws)}</div>${snip}</div>`;
+      <div class="m"><span class="tag ${d.kind}">${KIND_LABEL[d.kind] || d.kind}</span>${esc(day(d.mtime))} · ${multiRoot() ? `<span class="rt">${mark(d.root, ws)}</span> › ` : ""}${mark(d.rel, ws)}</div>${snip}</div>`;
   }).join("");
   renderStatus();
 }
@@ -128,10 +130,26 @@ function onQuery() {
 const tabOf = (p) => TABS.find((t) => t.path === p);
 const activeTab = () => tabOf(ACTIVE);
 
+// 이미지 보기 — 화면 맞춤 ↔ 원본 크기(클릭), 해상도는 부모에 알린다
+const imgPage = (url) => `<!doctype html><meta charset="utf-8"><style>
+html,body{margin:0;height:100%;background:#1e2227}body{display:flex;align-items:center;justify-content:center;overflow:auto}
+img{max-width:100%;max-height:100%;object-fit:contain;cursor:zoom-in;background:repeating-conic-gradient(#d0d4da 0 25%,#fff 0 50%) 0 0/16px 16px}
+body.full{display:block}body.full img{max-width:none;max-height:none;cursor:zoom-out}</style>
+<body><img src="${url}" title="클릭: 화면 맞춤 ↔ 원본 크기"><script>var i=document.querySelector('img');
+i.onload=function(){parent.postMessage({lvImg:1,w:i.naturalWidth,h:i.naturalHeight},'*')};
+i.onerror=function(){document.body.innerHTML='<p style="color:#f85149;font-family:sans-serif">이미지를 열 수 없음</p>'};
+i.onclick=function(){document.body.classList.toggle('full')}<\/script></body>`;
+
 async function load(tab, bust) {
   if (tab.special) return;
   const d = tab.doc;
-  if (d.kind === "html") {
+  if (d.kind === "image") {
+    tab.frame.removeAttribute("src");
+    tab.frame.srcdoc = imgPage(docUrl(d.path, bust ? Date.now() : 0));
+  } else if (d.kind === "pdf") {
+    tab.frame.removeAttribute("srcdoc");
+    tab.frame.src = docUrl(d.path, bust ? Date.now() : 0);
+  } else if (d.kind === "html") {
     tab.frame.removeAttribute("srcdoc");
     tab.frame.src = docUrl(d.path, bust ? Date.now() : 0);
   } else {
@@ -169,6 +187,7 @@ function activate(p) {
   const t = activeTab();
   $("empty").hidden = !!t;
   $("acts").hidden = !t || t.gone || !!t.special;
+  $("btn-edit").hidden = !!t && !t.special && viewOnly(t.doc);
   $("btn-edit").textContent = t && t.mode === "edit" ? "보기" : "편집";
   $("btn-edit").classList.toggle("on", !!t && t.mode === "edit");
   $("btn-save").hidden = !t || t.mode !== "edit";
@@ -177,7 +196,7 @@ function activate(p) {
   renderTabs();
   renderList();
   if (!$("findbar").hidden) {
-    if (!t || t.special) $("findbar").hidden = true;
+    if (!t || t.special || viewOnly(t.doc)) $("findbar").hidden = true;
     else if ($("fq").value) { $("fcount").textContent = ""; findSend(0); }
   }
   document.querySelector("#list .it.on")?.scrollIntoView({ block: "nearest" });
@@ -279,7 +298,8 @@ async function enterEdit(t) {
 
 async function toggleEdit() {
   const t = activeTab();
-  if (!t || t.gone) return;
+  if (!t || t.gone || t.special) return;
+  if (viewOnly(t.doc)) return toast(`${KIND_LABEL[t.doc.kind]} 는 보기만 됩니다`);
   if (t.mode === "edit") {
     if (t.dirty && !(await ask("저장하지 않은 변경이 있습니다. 보기로 돌아가면 변경을 버립니다.", "버리고 보기", "저장 안 됨"))) return;
     t.dirty = false;
@@ -359,7 +379,9 @@ const FIELDS = [
   ]],
   ["목록·검색", [
     { k: "exclude", t: "lines", l: "제외 패턴", h: "한 줄에 하나. 파일·폴더 이름에 맞춘다(* ? 와일드카드, 대소문자 무시)" },
-    { k: "max_size_mb", t: "num", l: "최대 크기 (MB)", h: "이보다 큰 파일은 문서로 보지 않는다(1–500)", min: 1, max: 500 },
+    { k: "formats", t: "checks", l: "목록에 넣을 형식", h: "끈 형식은 목록·검색에서 빠진다", o: [["html", "HTML"], ["md", "Markdown"], ["pdf", "PDF"], ["image", "이미지 (png·jpg·gif·svg·webp)"]] },
+    { k: "max_size_mb", t: "num", l: "최대 크기 (MB)", h: "이보다 큰 파일은 목록에서 뺀다(1–500). PDF 는 아래 값", min: 1, max: 500 },
+    { k: "max_pdf_mb", t: "num", l: "PDF 최대 크기 (MB)", h: "1–2000", min: 1, max: 2000 },
     { k: "sort", t: "sel", l: "목록 정렬", h: "검색어가 없을 때", o: [["mtime", "최신순"], ["name", "제목순"]] },
   ]],
   ["편집", [
@@ -383,6 +405,7 @@ function fieldHtml(f) {
   if (f.t === "bool") input = `<label><input type="checkbox" data-k="${f.k}" ${v ? "checked" : ""}> 사용</label>`;
   else if (f.t === "num") input = `<input type="number" data-k="${f.k}" value="${v}" min="${f.min}" max="${f.max}">`;
   else if (f.t === "sel") input = `<select data-k="${f.k}">${f.o.map(([x, y]) => `<option value="${x}" ${x === v ? "selected" : ""}>${y}</option>`).join("")}</select>`;
+  else if (f.t === "checks") input = `<div class="checks" data-k="${f.k}">${f.o.map(([x, y]) => `<label><input type="checkbox" value="${x}" ${v.includes(x) ? "checked" : ""}> ${y}</label>`).join("")}</div>`;
   else if (f.t === "lines") input = `<textarea data-k="${f.k}" spellcheck="false">${esc(v.join("\n"))}</textarea>`;
   else if (f.t === "roots") input = rootsHtml(v);
   else input = `<input type="text" data-k="${f.k}" value="${esc(v)}" spellcheck="false">`;
@@ -442,6 +465,13 @@ async function setConf(patch, key, pane) {
 function bindSettings(pane) {
   pane.addEventListener("change", async (e) => {
     if (e.target.closest('[data-k="roots"]')) return saveRoots(pane, readRoots(pane));
+    const chk = e.target.closest(".checks[data-k]");
+    if (chk) {
+      const k = chk.dataset.k;
+      const v = [...chk.querySelectorAll("input:checked")].map((x) => x.value);
+      if (!(await setConf({ [k]: v }, k, pane))) chk.querySelectorAll("input").forEach((x) => (x.checked = CONF[k].includes(x.value)));
+      return;
+    }
     const el = e.target.closest("[data-k]");
     if (!el) return;
     const k = el.dataset.k;
@@ -512,6 +542,8 @@ function findSend(dir) {
 function openFind(q) {
   const t = activeTab();
   if (!t || t.special) return;
+  if (t.doc.kind === "pdf") return toast("PDF 는 뷰어 왼쪽 위 돋보기(찾기)를 쓰세요");
+  if (t.doc.kind === "image") return;
   $("findbar").hidden = false;
   if (q != null) $("fq").value = q;
   $("fq").focus();
@@ -530,6 +562,11 @@ function findStep(dir) {
 }
 window.addEventListener("message", (e) => {
   const d = e.data;
+  if (d && d.lvImg) {
+    const t = TABS.find((x) => x.frame.contentWindow === e.source);
+    if (t) { t.imgDims = `${d.w}×${d.h}`; renderStatus(); }
+    return;
+  }
   if (!d || !d.lvFound) return;
   if (e.source !== findTarget(activeTab())?.contentWindow) return; // 다른 탭의 답은 무시
   if (d.q !== $("fq").value) return; // 그 사이 검색어가 바뀌었다
@@ -564,8 +601,10 @@ function renderStatus() {
   const rs = enabledRoots();
   $("st-root").textContent = rs.length === 1 ? `📁 ${tilde(rs[0].path)}` : `📁 문서 폴더 ${rs.length}개`;
   $("st-root").title = rs.map((r) => `${r.name}: ${r.path}`).join("\n") + "\n— 설정 탭(Ctrl+,)에서 바꾼다";
-  const nHtml = DOCS.filter((d) => d.kind === "html").length;
-  $("st-docs").textContent = `문서 ${DOCS.length}개 (HTML ${nHtml} · MD ${DOCS.length - nHtml})` +
+  const cnt = {};
+  for (const d of DOCS) cnt[d.kind] = (cnt[d.kind] || 0) + 1;
+  const parts = Object.keys(KIND_LABEL).filter((k) => cnt[k]).map((k) => `${KIND_LABEL[k]} ${cnt[k]}`).join(" · ");
+  $("st-docs").textContent = `문서 ${DOCS.length}개 (${parts})` +
     (words().length ? ` · 검색 결과 ${ROWS.length}` : "") + (lastChange ? ` · 마지막 변경 ${lastChange}` : "");
   const nDirty = TABS.filter((t) => t.dirty).length;
   $("st-tabs").textContent = TABS.length ? `탭 ${TABS.length}${nDirty ? ` · 저장 안 됨 ${nDirty}` : ""}` : "";
@@ -576,7 +615,8 @@ function renderStatus() {
     return;
   }
   const st = t ? (t.mode === "edit" ? (t.dirty ? " · 편집 중(수정됨)" : " · 편집 중") : "") + (t.conflict ? " · 디스크에서 바뀜" : "") + (t.gone ? " · 삭제됨" : "") : "";
-  $("st-doc").textContent = t ? `${docLabel(t.doc)} · ${size(t.doc.size)} · 수정 ${day(t.doc.mtime)}${st}` : "";
+  const extra = t ? [t.doc.info, t.imgDims].filter(Boolean).map((x) => ` · ${x}`).join("") : "";
+  $("st-doc").textContent = t ? `${docLabel(t.doc)} · ${size(t.doc.size)}${extra} · 수정 ${day(t.doc.mtime)}${st}` : "";
   $("st-doc").title = t ? t.path : "";
   $("st-zoom").textContent = ZOOM !== 1 ? `배율 ${Math.round(ZOOM * 100)}%` : "";
 }
@@ -625,7 +665,13 @@ $("list").addEventListener("click", (e) => {
 function openFromList(d) {
   const t = openDoc(d);
   const first = $("q").value.trim().split(/\s+/)[0]; // 입력한 그대로(대소문자 유지)
-  if (HITS && HITS[d.path] && first) findWhenLoaded(t, first);
+  if (!(HITS && HITS[d.path] && first)) return;
+  if (d.kind === "pdf") {
+    // WebKitGTK 내장 PDF 뷰어는 주소의 #search·#page 를 무시한다(11-08 확인) — 첫 일치 쪽만 알려 준다
+    const pg = HITS[d.path].page;
+    toast(`'${first}' 첫 일치 ${pg || "?"}쪽 — 뷰어 돋보기(왼쪽 위)로 찾기`);
+  }
+  else if (d.kind !== "image") findWhenLoaded(t, first);
 }
 $("tabs").addEventListener("click", (e) => {
   const tab = e.target.closest(".tab");
