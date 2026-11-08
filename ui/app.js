@@ -509,11 +509,39 @@ async function fillDirs() {
 let NEW_DIRS = [];
 LVControls.attachSuggest($("new-dir"), () => NEW_DIRS);
 $("new-root").addEventListener("change", fillDirs);
-async function newDoc() {
+// 글 입력 대화상자 → Promise<string|null>. check(값) 이 오류 문구를 돌려주면 닫지 않고 보여 준다(비동기 가능)
+function prompt2(title, label, value, { ok = tx("확인"), select = null, check = null } = {}) {
+  return new Promise((res) => {
+    const d = $("dlg-prompt");
+    $("pr-title").textContent = title;
+    $("pr-label").textContent = label;
+    $("pr-ok").textContent = ok;
+    $("pr-err").textContent = "";
+    const inp = $("pr-in");
+    inp.value = value;
+    const done = (v) => { d.close(); $("pr-ok").onclick = $("pr-no").onclick = inp.onkeydown = null; res(v); };
+    const submit = async () => {
+      const v = inp.value;
+      const err = check ? await check(v) : "";
+      if (err) { $("pr-err").textContent = tMsg(err); return; }
+      done(v);
+    };
+    $("pr-ok").onclick = submit;
+    $("pr-no").onclick = () => done(null);
+    inp.onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(); } };
+    d.oncancel = () => done(null);
+    d.showModal();
+    inp.focus();
+    if (select) inp.setSelectionRange(...select);
+    else inp.select();
+  });
+}
+
+async function newDoc(near) {
   const rs = enabledRoots();
   if (!rs.length) return toast(tx("켜 둔 문서 폴더가 없습니다 — 설정에서 켜세요"));
   const t = activeTab();
-  const cur = t && !t.special ? t.doc : null;
+  const cur = near || (t && !t.special ? t.doc : null); // near = 목록에서 고른 문서(그 폴더에 만든다)
   $("new-root").innerHTML = rs.map((r) => `<option value="${esc(r.name)}">${esc(r.name)} — ${esc(tilde(r.path))}</option>`).join("");
   $("new-root").value = cur && rs.some((r) => r.name === cur.root) ? cur.root : rs[0].name;
   await fillDirs();
@@ -944,6 +972,96 @@ $("list").addEventListener("click", (e) => {
   openFromList(d, !second); // 한 번 누름 = 미리보기
 });
 const listClick = { path: null, at: 0 };
+
+// ── 파일 목록 오른쪽 클릭 메뉴 ─────────────────────────────────────────────
+$("list").addEventListener("contextmenu", (e) => {
+  const it = e.target.closest(".it");
+  const d = it && DOCS.find((x) => x.path === it.dataset.p);
+  if (!d) return;
+  e.preventDefault();
+  openCtx(e.clientX, e.clientY, listMenuItems(d));
+});
+function listMenuItems(d) {
+  const t = tabOf(d.path);
+  const name = d.path.split("/").pop();
+  const fake = { path: d.path, doc: d, special: false, gone: false }; // openWith·openWithItems 용
+  return [
+    [tx("열기"), "", () => openFromList(d, true)],
+    [tx("새 탭으로 열기"), "", () => openFromList(d, false)],
+    [tx("편집"), "", () => enterEdit(openDoc(d)), viewOnly(d)],
+    "-",
+    [tx("경로 복사"), "", () => copyText(d.path, tx("경로 복사됨"))],
+    [tx("파일 이름 복사"), "", () => copyText(name, tx("파일 이름 복사됨"))],
+    "-",
+    [tx("담긴 폴더 열기"), "", () => openWith("folder", fake)],
+    [tx("다른 앱으로 열기"), "", null, false, openWithItems(fake, false)],
+    "-",
+    [tx("이름 바꾸기…"), "F2", () => renameDoc(d), !!t?.dirty],
+    [tx("휴지통으로 옮기기…"), "Delete", () => trashDoc(d)],
+    "-",
+    [tx("이 폴더에 새 문서…"), "", () => newDoc(d)],
+  ];
+}
+// 이름 바꾸기 — 같은 폴더 안, 확장자는 그대로(안 쓰면 붙임). 열린 탭·닫은 탭 기록의 경로도 바꾼다
+async function renameDoc(d) {
+  const name = d.path.split("/").pop();
+  const dot = name.lastIndexOf(".");
+  let newPath = null;
+  const v = await prompt2(tx("이름 바꾸기"), tx("새 파일 이름"), name, {
+    ok: tx("바꾸기"),
+    select: [0, dot > 0 ? dot : name.length], // 확장자 앞까지 선택
+    check: async (x) => {
+      if (x.trim() === name) return "";
+      try { newPath = await invoke("rename_doc", { path: d.path, name: x }); return ""; } catch (e) { return String(e); }
+    },
+  });
+  if (v == null || !newPath || newPath === d.path) return;
+  const t = tabOf(d.path);
+  for (const c of CLOSED) if (c.path === d.path) c.path = newPath;
+  DOCS = await invoke("list_docs");
+  const nd = DOCS.find((x) => x.path === newPath);
+  if (t && nd) {
+    const wasActive = ACTIVE === t.path;
+    t.path = newPath;
+    t.doc = nd;
+    if (wasActive) ACTIVE = newPath;
+    if (t.mode === "view") load(t, true);
+  }
+  activate(ACTIVE);
+  toast(tx("이름을 바꿨습니다"));
+}
+// 휴지통으로 — 영구 삭제가 아니라 시스템 휴지통(되살릴 수 있음). 열린 탭은 닫는다
+async function trashDoc(d) {
+  const t = tabOf(d.path);
+  const msg = t?.dirty
+    ? tx("'{title}' 에 저장하지 않은 변경이 있습니다. 변경을 버리고 휴지통으로 옮길까요?", { title: d.title })
+    : tx("'{title}' 을(를) 휴지통으로 옮길까요?", { title: d.title });
+  if (!(await ask(msg, tx("휴지통으로"), tx("휴지통으로 옮기기")))) return;
+  try {
+    await invoke("trash_doc", { path: d.path });
+  } catch (e) {
+    return toast(String(e));
+  }
+  if (t) {
+    const i = TABS.indexOf(t);
+    dropTab(t);
+    if (ACTIVE === d.path) ACTIVE = TABS.length ? TABS[Math.min(i, TABS.length - 1)].path : null;
+  }
+  const ci = CLOSED.findIndex((c) => c.path === d.path);
+  if (ci >= 0) CLOSED.splice(ci, 1); // 지운 문서는 '닫은 탭 다시 열기'에서 빼기
+  DOCS = await invoke("list_docs");
+  if (words().length) onQuery();
+  activate(ACTIVE);
+  toast(tx("휴지통으로 옮겼습니다"));
+}
+// 목록에 초점이 있을 때 F2 = 이름 바꾸기, Delete = 휴지통 (목록에서 지금 고른 문서)
+$("list").tabIndex = -1;
+$("list").addEventListener("keydown", (e) => {
+  const cur = DOCS.find((x) => x.path === ACTIVE);
+  if (!cur || e.ctrlKey || e.altKey) return;
+  if (e.key === "F2") { e.preventDefault(); renameDoc(cur); }
+  else if (e.key === "Delete") { e.preventDefault(); trashDoc(cur); }
+});
 // 목록에서 열기 — 본문 검색 결과에서 열었으면 그 검색어(첫 낱말)를 문서 안에서 바로 찾아 보여 준다
 function openFromList(d, preview = false) {
   const t = openDoc(d, preview);

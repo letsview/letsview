@@ -254,6 +254,9 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
   <div style="flex:2"><label>제목 (첫 줄)</label><input id="new-title" placeholder="비우면 파일 이름"></div></div>
   <div class="err" id="new-err"></div>
   <div class="btns"><button id="new-cancel">취소</button><button class="pri" id="new-ok">만들고 편집</button></div></dialog>
+<dialog id="dlg-prompt"><h3 id="pr-title"></h3><label id="pr-label" for="pr-in"></label><input id="pr-in" autocomplete="off" spellcheck="false">
+  <div class="err" id="pr-err"></div>
+  <div class="btns"><button id="pr-no">취소</button><button class="pri" id="pr-ok">확인</button></div></dialog>
 <dialog id="dlg-ask"><h3 id="ask-title">확인</h3><p id="ask-msg"></p>
   <div class="btns"><button id="ask-no">취소</button><button class="pri" id="ask-yes">확인</button></div></dialog>
 <div id="toast"></div>

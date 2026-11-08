@@ -17,6 +17,7 @@ If you keep reports, notes and generated HTML pages in a few folders, LetsView g
 - **Live updates** — folders are watched; open documents reload when they change.
 - **Several document folders**, exclude patterns, size limits and list order — all in a Settings tab that applies changes immediately.
 - **Open with** VS Code, the default browser or the file manager.
+- **File actions** — right-click a document in the list to open, edit, copy its path, rename (F2), move it to the Trash (Delete) or create a new document next to it.
 - **Same look on every platform** — the title bar, menus, buttons and other controls are drawn by the app, with light and dark themes.
 - **Korean and English** UI (or follow the system language).
 - **Single instance** — opening a file again (e.g. from the file manager) adds a tab to the running window.

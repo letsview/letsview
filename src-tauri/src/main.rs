@@ -920,6 +920,41 @@ fn mem_usage() -> Vec<(String, u64)> {
     Vec::new()
 }
 
+/// 문서 이름 바꾸기 — 같은 폴더 안에서 파일 이름만. 확장자를 안 쓰면 원래 확장자를 붙인다. 반환: 새 경로
+#[tauri::command]
+fn rename_doc(path: String, name: String) -> Result<String, String> {
+    let p = in_reports(&path)?;
+    let name = name.trim();
+    if name.is_empty() || name.contains('/') || name.contains('\\') || name == "." || name == ".." || name.starts_with('.') {
+        return Err("파일 이름이 올바르지 않음".into());
+    }
+    let mut new_name = name.to_string();
+    if let Some(ext) = p.extension().map(|e| e.to_string_lossy().to_lowercase()) {
+        if !new_name.to_lowercase().ends_with(&format!(".{ext}")) {
+            new_name = format!("{new_name}.{ext}");
+        }
+    }
+    let np = p.with_file_name(&new_name);
+    if np == p {
+        return Ok(path);
+    }
+    if np.exists() {
+        return Err(format!("이미 있음: {}", np.display()));
+    }
+    fs::rename(&p, &np).map_err(|e| e.to_string())?;
+    Ok(np.to_string_lossy().into_owned())
+}
+
+/// 문서를 시스템 휴지통으로 — 영구 삭제하지 않아 휴지통에서 되살릴 수 있다
+#[tauri::command(async)]
+fn trash_doc(path: String) -> Result<(), String> {
+    let p = in_reports(&path)?;
+    if !p.is_file() {
+        return Err("문서 폴더 밖 파일".into());
+    }
+    trash::delete(&p).map_err(|e| format!("휴지통으로 옮기지 못함: {e}"))
+}
+
 /// 문서 안 링크(http/https)를 설정의 브라우저 명령으로 연다 — 본문 오른쪽 클릭 메뉴
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
@@ -1187,7 +1222,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             list_docs, search, render_md, find_js, render_md_text, open_with, initial_path, watch_status,
-            read_text, write_text, create_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage
+            read_text, write_text, create_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -1305,6 +1340,27 @@ mod tests {
         fs::write(tmp.join("data.bin"), b"x").unwrap();
         assert!(read_text(tmp.join("data.bin").to_string_lossy().into()).is_err());
         assert!(!fs::read_dir(tmp.join("a/b")).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().contains("letsview-tmp")));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn rename_and_trash() {
+        let tmp = std::env::temp_dir().join(format!("letsview-rn-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        fs::write(tmp.join("a.md"), "# a").unwrap();
+        fs::write(tmp.join("b.md"), "# b").unwrap();
+        let _g = use_root(&tmp);
+        let root = fs::canonicalize(&tmp).unwrap();
+        let a = root.join("a.md").to_string_lossy().into_owned();
+        // 확장자를 안 쓰면 붙이고, 있는 이름·빈 이름·경로는 거부
+        let n = rename_doc(a.clone(), "노트".into()).unwrap();
+        assert!(n.ends_with("/노트.md") && Path::new(&n).exists() && !Path::new(&a).exists());
+        assert!(rename_doc(n.clone(), "b".into()).is_err(), "이미 있음");
+        assert!(rename_doc(n.clone(), "x/y".into()).is_err(), "경로 거부");
+        assert!(rename_doc(n.clone(), " ".into()).is_err(), "빈 이름");
+        assert!(rename_doc("/etc/hostname".into(), "h".into()).is_err(), "폴더 밖");
+        assert!(trash_doc("/etc/hostname".into()).is_err(), "폴더 밖은 휴지통도 거부");
         let _ = fs::remove_dir_all(&tmp);
     }
 

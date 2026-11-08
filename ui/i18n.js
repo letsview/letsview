@@ -28,7 +28,11 @@
     "편집 / 보기 전환 (Ctrl+E)": "Toggle edit / view (Ctrl+E)", "저장 (Ctrl+S)": "Save (Ctrl+S)",
     "담긴 폴더를 파일 관리자로 (Ctrl+Shift+O)": "Open the containing folder (Ctrl+Shift+O)", "폴더 열기": "Open folder",
     "VS Code 로 열기 (Ctrl+Shift+E)": "Open in VS Code (Ctrl+Shift+E)", "기본 브라우저로 열기 (Ctrl+Shift+B)": "Open in default browser (Ctrl+Shift+B)",
-    "브라우저": "Browser", "다른 앱으로 열기": "Open with", "되돌리기": "Undo", "다시 하기": "Redo", "굵게": "Bold", "기울임": "Italic", "취소선": "Strikethrough", "인라인 코드": "Inline code", "링크": "Link",
+    "브라우저": "Browser", "다른 앱으로 열기": "Open with", "열기": "Open", "새 탭으로 열기": "Open in new tab", "이름 바꾸기…": "Rename…", "휴지통으로 옮기기…": "Move to Trash…",
+    "이 폴더에 새 문서…": "New document in this folder…", "이름 바꾸기": "Rename", "새 파일 이름": "New file name", "바꾸기": "Rename",
+    "이름을 바꿨습니다": "Renamed", "휴지통으로": "Move to Trash", "휴지통으로 옮기기": "Move to Trash", "휴지통으로 옮겼습니다": "Moved to Trash",
+    "'{title}' 을(를) 휴지통으로 옮길까요?": "Move '{title}' to the Trash?",
+    "'{title}' 에 저장하지 않은 변경이 있습니다. 변경을 버리고 휴지통으로 옮길까요?": "'{title}' has unsaved changes. Discard them and move it to the Trash?", "되돌리기": "Undo", "다시 하기": "Redo", "굵게": "Bold", "기울임": "Italic", "취소선": "Strikethrough", "인라인 코드": "Inline code", "링크": "Link",
     "제목 1": "Heading 1", "제목 2": "Heading 2", "제목 3": "Heading 3", "글머리 목록": "Bulleted list", "번호 목록": "Numbered list",
     "체크 목록": "Checklist", "인용": "Quote", "코드 블록": "Code block", "표": "Table", "구분선": "Divider",
     "굵은 글자": "bold text", "기울인 글자": "italic text", "지운 글자": "deleted text", "링크 글자": "link text", "항목": "Item", "내용": "Details", "비고": "Notes", "계속 열어 두기": "Keep open", " (미리보기 — 두 번 눌러 계속 열어 두기)": " (preview — double-click to keep open)", "기본 브라우저": "Default browser",
@@ -128,7 +132,7 @@
     "문서 폴더 밖 파일": "File outside the document folders", "편집할 수 있는 형식이 아님(.md·.html·.txt)": "Not an editable format (.md, .html, .txt)",
     "파일 이름이 올바르지 않음": "Invalid file name", "폴더 경로에 .. 나 절대 경로는 쓸 수 없음": "Folder paths cannot use .. or be absolute",
     "켜 둔 문서 폴더에 없음: {r}": "Not among the enabled document folders: {r}", "이미 있음: {p}": "Already exists: {p}", "문서 폴더 밖": "Outside the document folders",
-    "명령이 비어 있음": "Command is empty", "모르는 열기 방식: {h}": "Unknown open method: {h}", "http(s) 주소만 열 수 있음: {u}": "Only http(s) addresses can be opened: {u}",
+    "명령이 비어 있음": "Command is empty", "휴지통으로 옮기지 못함: {e}": "Could not move to Trash: {e}", "모르는 열기 방식: {h}": "Unknown open method: {h}", "http(s) 주소만 열 수 있음: {u}": "Only http(s) addresses can be opened: {u}",
   };
   const DICT = { en: EN };
   const MSGS = { en: MSG_EN };
