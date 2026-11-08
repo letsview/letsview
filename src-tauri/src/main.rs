@@ -308,14 +308,38 @@ fn initial_path() -> Option<String> {
     std::env::args().nth(1).map(|a| fs::canonicalize(&a).map(|p| p.to_string_lossy().into_owned()).unwrap_or(a))
 }
 
+/// 폴더 감시 상태(상태바 표시용): None = 시작 전, Some(Ok) = 감시 중, Some(Err(사유)) = 실패
+#[derive(Default)]
+struct WatchState(Mutex<Option<Result<(), String>>>);
+
+#[tauri::command]
+fn watch_status(state: State<WatchState>) -> String {
+    match &*state.0.lock().unwrap() {
+        None => "starting".into(),
+        Some(Ok(())) => "ok".into(),
+        Some(Err(e)) => format!("error: {e}"),
+    }
+}
+
+/// 화면 배율 — 메뉴 보기 › 확대·축소·원래 크기
+struct Zoom(Mutex<f64>);
+
 /// ~/reports 아래 HTML·MD 가 생기거나 바뀌거나 지워지면 화면에 "docs-changed" 를 알린다(1 s 로 묶음).
 fn start_watcher(app: tauri::AppHandle) {
     std::thread::spawn(move || {
+        let set = |r: Result<(), String>| {
+            *app.state::<WatchState>().0.lock().unwrap() = Some(r.clone());
+            let _ = app.emit("watch-status", r.is_ok());
+        };
         let (tx, rx) = mpsc::channel();
-        let Ok(mut watcher) = notify::recommended_watcher(tx) else { return };
-        if watcher.watch(&reports_root(), RecursiveMode::Recursive).is_err() {
-            return;
+        let mut watcher = match notify::recommended_watcher(tx) {
+            Ok(w) => w,
+            Err(e) => return set(Err(e.to_string())),
+        };
+        if let Err(e) = watcher.watch(&reports_root(), RecursiveMode::Recursive) {
+            return set(Err(e.to_string()));
         }
+        set(Ok(()));
         let mut pending: Option<Instant> = None;
         loop {
             match rx.recv_timeout(Duration::from_millis(300)) {
@@ -342,16 +366,91 @@ fn start_watcher(app: tauri::AppHandle) {
     });
 }
 
+/// 메뉴바. 항목 id 는 화면(app.js)의 "menu" 이벤트 처리와 짝이다. 끝내기·배율은 여기서 처리한다.
+fn build_menu(app: &tauri::App) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
+    let it = |id: &str, label: &str, accel: Option<&str>| {
+        let b = MenuItemBuilder::with_id(id, label);
+        match accel {
+            Some(a) => b.accelerator(a).build(app),
+            None => b.build(app),
+        }
+    };
+    let sep = || PredefinedMenuItem::separator(app);
+    let file = SubmenuBuilder::new(app, "파일")
+        .item(&it("reload", "목록 다시 읽기", Some("F5"))?)
+        .item(&sep()?)
+        .item(&it("close_tab", "탭 닫기", Some("CmdOrCtrl+W"))?)
+        .item(&it("close_others", "다른 탭 모두 닫기", None)?)
+        .item(&it("close_all", "모든 탭 닫기", Some("CmdOrCtrl+Shift+W"))?)
+        .item(&sep()?)
+        .item(&it("quit", "끝내기", Some("CmdOrCtrl+Q"))?)
+        .build()?;
+    let edit = SubmenuBuilder::new(app, "편집")
+        .item(&it("find", "검색", Some("CmdOrCtrl+K"))?)
+        .item(&it("copy_path", "문서 경로 복사", Some("CmdOrCtrl+Shift+C"))?)
+        .build()?;
+    let view = SubmenuBuilder::new(app, "보기")
+        .item(&it("toggle_side", "목록 보이기/숨기기", Some("CmdOrCtrl+B"))?)
+        .item(&sep()?)
+        .item(&it("next_tab", "다음 탭", Some("CmdOrCtrl+PageDown"))?)
+        .item(&it("prev_tab", "이전 탭", Some("CmdOrCtrl+PageUp"))?)
+        .item(&sep()?)
+        .item(&it("zoom_in", "확대", Some("CmdOrCtrl+="))?)
+        .item(&it("zoom_out", "축소", Some("CmdOrCtrl+-"))?)
+        .item(&it("zoom_reset", "원래 크기", Some("CmdOrCtrl+0"))?)
+        .build()?;
+    let doc = SubmenuBuilder::new(app, "문서")
+        .item(&it("open_folder", "담긴 폴더 열기", Some("CmdOrCtrl+Shift+O"))?)
+        .item(&it("open_code", "VS Code 로 열기", Some("CmdOrCtrl+Shift+E"))?)
+        .item(&it("open_browser", "기본 브라우저로 열기", Some("CmdOrCtrl+Shift+B"))?)
+        .item(&sep()?)
+        .item(&it("reload_tab", "문서 다시 불러오기", Some("CmdOrCtrl+R"))?)
+        .build()?;
+    let help = SubmenuBuilder::new(app, "도움말")
+        .item(&it("shortcuts", "단축키", Some("F1"))?)
+        .item(&it("about", "Reports 정보", None)?)
+        .build()?;
+    MenuBuilder::new(app).items(&[&file, &edit, &view, &doc, &help]).build()
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(Index::default())
+        .manage(WatchState::default())
+        .manage(Zoom(Mutex::new(1.0)))
         .register_uri_scheme_protocol("rdoc", |_ctx, request| serve_rdoc(&request))
         .setup(|app| {
+            let menu = build_menu(app)?;
+            app.set_menu(menu)?;
+            app.on_menu_event(|app, event| {
+                let id = event.id().as_ref().to_string();
+                let zoom = |f: &dyn Fn(f64) -> f64| {
+                    let z = {
+                        let st = app.state::<Zoom>();
+                        let mut z = st.0.lock().unwrap();
+                        *z = f(*z).clamp(0.5, 2.5);
+                        *z
+                    };
+                    if let Some(w) = app.get_webview_window("main") {
+                        let _ = w.set_zoom(z);
+                    }
+                    let _ = app.emit("zoom", z);
+                };
+                match id.as_str() {
+                    "quit" => app.exit(0),
+                    "zoom_in" => zoom(&|z| (z * 1.1 * 100.0).round() / 100.0),
+                    "zoom_out" => zoom(&|z| (z / 1.1 * 100.0).round() / 100.0),
+                    "zoom_reset" => zoom(&|_| 1.0),
+                    _ => {
+                        let _ = app.emit("menu", id);
+                    }
+                }
+            });
             start_watcher(app.handle().clone());
-            let _ = app.get_webview_window("main");
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![list_docs, search, render_md, open_with, initial_path])
+        .invoke_handler(tauri::generate_handler![list_docs, search, render_md, open_with, initial_path, watch_status])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
