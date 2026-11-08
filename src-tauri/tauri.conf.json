@@ -1,15 +1,19 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Reports",
+  "productName": "LetsView",
   "version": "0.1.0",
-  "identifier": "com.makers.reports-browser",
+  "identifier": "com.makers.letsview",
   "build": {
     "frontendDist": "../ui"
   },
   "app": {
     "withGlobalTauri": true,
     "windows": [
-      { "title": "Reports", "width": 1400, "height": 900 }
+      {
+        "title": "LetsView",
+        "width": 1400,
+        "height": 900
+      }
     ],
     "security": {
       "csp": null
@@ -17,6 +21,8 @@
   },
   "bundle": {
     "active": false,
-    "icon": ["icons/icon.png"]
+    "icon": [
+      "icons/icon.png"
+    ]
   }
 }

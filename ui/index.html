@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Reports</title>
+<title>LetsView</title>
 <style>
 :root{--bg:#fff;--fg:#1d232b;--mut:#5d6773;--line:#d9dee5;--card:#f6f8fa;--sel:#e7f0fb;--acc:#1d6fd1;--ok:#1a7f37;--bad:#cf222e;--bar:#eef1f5}
 @media (prefers-color-scheme:dark){:root{--bg:#0f1216;--fg:#e6e9ef;--mut:#8b95a5;--line:#2a313b;--card:#161b22;--sel:#1b2a3d;--acc:#58a6ff;--ok:#3fb950;--bad:#f85149;--bar:#12171d}}
@@ -45,11 +45,23 @@ mark{background:#fde68a;color:inherit;border-radius:2px}
 #status .sp{flex:1;overflow:hidden;text-overflow:ellipsis}
 #status .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--mut);margin-right:5px;vertical-align:middle}
 #status .dot.ok{background:var(--ok)} #status .dot.bad{background:var(--bad)}
-dialog{border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);padding:18px 22px;max-width:520px}
+dialog{border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);padding:18px 22px;width:min(560px,90vw)}
 dialog::backdrop{background:#0006}
 dialog h3{margin:0 0 10px} dialog table{border-collapse:collapse;font-size:13px} dialog td{padding:3px 12px 3px 0}
 dialog kbd{font-family:ui-monospace,monospace;font-size:12px;border:1px solid var(--line);border-radius:4px;padding:0 5px;background:var(--card)}
 dialog button{margin-top:12px;padding:4px 14px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);cursor:pointer}
+.ed{position:absolute;inset:0;display:flex;background:var(--bg)}
+.ed textarea{flex:1;min-width:0;border:0;border-right:1px solid var(--line);resize:none;padding:14px 16px;background:var(--bg);color:var(--fg);font:13px/1.6 'Noto Sans Mono CJK KR',ui-monospace,monospace;outline:none;tab-size:2}
+.ed iframe{position:static!important;flex:1;min-width:0;height:100%;border:0;background:#fff}
+#acts button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.tab .dirty{color:var(--acc);font-size:16px;line-height:1}
+dialog label{display:block;font-size:13px;color:var(--mut);margin:10px 0 3px}
+dialog input,dialog select{width:100%;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);font:inherit;font-size:13px}
+dialog .row{display:flex;gap:6px} dialog .row input{flex:1}
+dialog .btns{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
+dialog .btns button{margin:0} dialog .btns .pri{background:var(--acc);color:#fff;border-color:var(--acc)}
+dialog .err{color:var(--bad);font-size:12px;min-height:1em;margin-top:6px}
+dialog .note{color:var(--mut);font-size:12px;margin-top:6px}
 #toast{position:fixed;bottom:34px;left:50%;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:6px 14px;border-radius:6px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none}
 #toast.on{opacity:.92}
 </style></head><body>
@@ -62,11 +74,12 @@ dialog button{margin-top:12px;padding:4px 14px;border:1px solid var(--line);bord
   <div id="main">
     <div id="tabs"></div>
     <div id="head"><div id="ptitle">문서를 고르세요</div>
-      <div id="acts" hidden><button data-how="folder" title="담긴 폴더를 파일 관리자로 (Ctrl+Shift+O)">폴더 열기</button><button data-how="code" title="VS Code 로 열기 (Ctrl+Shift+E)">VS Code</button><button data-how="browser" title="기본 브라우저로 열기 (Ctrl+Shift+B)">브라우저</button></div></div>
-    <div id="frames"><div id="empty">왼쪽 목록에서 문서를 고르면 탭으로 열립니다</div></div>
+      <div id="acts" hidden><button id="btn-edit" title="편집 / 보기 전환 (Ctrl+E)">편집</button><button id="btn-save" title="저장 (Ctrl+S)" hidden>저장</button><button data-how="folder" title="담긴 폴더를 파일 관리자로 (Ctrl+Shift+O)">폴더 열기</button><button data-how="code" title="VS Code 로 열기 (Ctrl+Shift+E)">VS Code</button><button data-how="browser" title="기본 브라우저로 열기 (Ctrl+Shift+B)">브라우저</button></div></div>
+    <div id="frames"><div id="empty">왼쪽 목록에서 문서를 고르면 탭으로 열립니다 · 새 문서는 Ctrl+N</div></div>
   </div>
 </div>
 <div id="status">
+  <span id="st-root" title="문서 폴더 — 파일 › 설정에서 바꾼다"></span>
   <span id="st-watch"><span class="dot"></span>감시 확인 중</span>
   <span id="st-docs"></span>
   <span id="st-tabs"></span>
@@ -83,9 +96,26 @@ dialog button{margin-top:12px;padding:4px 14px;border:1px solid var(--line);bord
 <tr><td><kbd>Ctrl+Shift+O/E/B</kbd></td><td>폴더 · VS Code · 브라우저로 열기</td></tr>
 <tr><td><kbd>Ctrl+Shift+C</kbd></td><td>문서 경로 복사</td></tr>
 <tr><td><kbd>Ctrl+=</kbd> <kbd>Ctrl+-</kbd> <kbd>Ctrl+0</kbd></td><td>확대 · 축소 · 원래 크기</td></tr>
+<tr><td><kbd>Ctrl+N</kbd></td><td>새 문서</td></tr>
+<tr><td><kbd>Ctrl+E</kbd> · <kbd>Ctrl+S</kbd></td><td>편집 / 보기 전환 · 저장</td></tr>
+<tr><td><kbd>Ctrl+,</kbd></td><td>설정(문서 폴더)</td></tr>
 <tr><td>가운데 클릭</td><td>탭 닫기</td></tr>
 </table><form method="dialog"><button>닫기</button></form></dialog>
-<dialog id="dlg-about"><h3>Reports</h3><p>~/reports 의 HTML·Markdown 문서를 찾고 보는 앱.<br>Tauri v2 · WebKitGTK · 폴더 변화 실시간 반영</p><p id="about-path" style="color:var(--mut);font-size:12px"></p><form method="dialog"><button>닫기</button></form></dialog>
+<dialog id="dlg-about"><h3>LetsView</h3><p>Let's view — 문서 폴더의 HTML·Markdown 문서를 찾고 보고 고치는 앱.<br>Tauri v2 · WebKitGTK · 폴더 변화 실시간 반영</p><p id="about-path" style="color:var(--mut);font-size:12px"></p><form method="dialog"><button>닫기</button></form></dialog>
+<dialog id="dlg-new"><h3>새 문서</h3>
+  <label>폴더 (문서 폴더 기준, 비우면 맨 위 · 없으면 만든다)</label><input id="new-dir" list="new-dirs" placeholder="예: notes_2026-11"><datalist id="new-dirs"></datalist>
+  <label>파일 이름</label><input id="new-name" placeholder="예: NOTE_2026-11-08">
+  <div class="row"><div style="flex:0 0 170px"><label>종류</label><select id="new-kind"><option value="md">Markdown (.md)</option><option value="html">HTML (.html)</option></select></div>
+  <div style="flex:2"><label>제목 (첫 줄)</label><input id="new-title" placeholder="비우면 파일 이름"></div></div>
+  <div class="err" id="new-err"></div>
+  <div class="btns"><button id="new-cancel">취소</button><button class="pri" id="new-ok">만들고 편집</button></div></dialog>
+<dialog id="dlg-set"><h3>설정</h3>
+  <label>문서 폴더</label><div class="row"><input id="set-root"><button id="set-browse">찾아보기…</button></div>
+  <div class="note" id="set-note"></div>
+  <div class="err" id="set-err"></div>
+  <div class="btns"><button id="set-default">기본값</button><button id="set-cancel">취소</button><button class="pri" id="set-ok">적용</button></div></dialog>
+<dialog id="dlg-ask"><h3 id="ask-title">확인</h3><p id="ask-msg"></p>
+  <div class="btns"><button id="ask-no">취소</button><button class="pri" id="ask-yes">확인</button></div></dialog>
 <div id="toast"></div>
 <script src="app.js"></script>
 </body></html>
