@@ -475,6 +475,7 @@ function applyEditorStyle(t) {
 }
 
 async function save(t = activeTab(), auto = false) {
+  if (!t || !TABS.includes(t)) t = activeTab(); // 탭이 아닌 값(클릭 이벤트 등)이 오면 지금 탭
   if (!t || t.mode !== "edit") return;
   const args = { path: t.path, text: t.ed.ta.value, baseMtime: t.base, force: false };
   try {
@@ -1247,7 +1248,7 @@ $("btn-openwith").addEventListener("mousedown", (e) => {
   openCtx(r.left, r.bottom + 3, openWithItems(t, true));
 });
 $("btn-edit").onclick = toggleEdit;
-$("btn-save").onclick = save;
+$("btn-save").onclick = () => save(); // save(이벤트)로 부르면 이벤트가 탭 자리로 들어가 아무것도 안 했다
 
 function openWith(how, t = activeTab()) {
   if (!t || t.gone) return;
