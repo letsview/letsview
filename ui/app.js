@@ -166,9 +166,31 @@ async function load(tab, bust) {
   }
 }
 
-function openDoc(d) {
+// 미리보기 탭 — 목록에서 한 번 누르면 미리보기 탭 하나에 열고(다음 한 번 누름은 그 탭 내용을 바꿈),
+// 두 번 누르면(또는 탭을 두 번 누름·편집 시작·'계속 열어 두기') 일반 탭으로 확정한다. 제목은 기울임꼴.
+function pinTab(t) {
+  if (!t?.preview) return;
+  t.preview = false;
+  renderTabs();
+  persist();
+}
+function openDoc(d, preview = false) {
   let t = tabOf(d.path);
-  if (!t) {
+  if (t) {
+    if (!preview) pinTab(t);
+    activate(d.path);
+    return t;
+  }
+  const pv = preview && TABS.find((x) => x.preview);
+  if (pv && !pv.dirty && pv.mode === "view" && !pv.ed) {
+    // 지금 미리보기 탭의 내용을 바꾼다(같은 자리·같은 틀)
+    Object.assign(pv, { path: d.path, doc: d, gone: false, conflict: false, base: 0, imgDims: null, find: null });
+    load(pv);
+    activate(d.path);
+    return pv;
+  }
+  if (pv) pinTab(pv); // 고치는 중인 미리보기는 확정해 두고 새 미리보기를 연다
+  {
     const frame = document.createElement("iframe");
     frame.hidden = true;
     frame.addEventListener("load", () => {
@@ -177,7 +199,7 @@ function openDoc(d) {
       if (t && t.mode === "view") refindOnLoad(t); // 다시 불러오면 칠이 사라진다
     });
     $("frames").appendChild(frame);
-    t = { path: d.path, doc: d, frame, gone: false, mode: "view", ed: null, base: 0, dirty: false, conflict: false };
+    t = { path: d.path, doc: d, frame, gone: false, mode: "view", ed: null, base: 0, dirty: false, conflict: false, preview };
     TABS.push(t);
     load(t);
   }
@@ -277,7 +299,7 @@ function cycle(dir) {
 function renderTabs() {
   requestAnimationFrame(updateTabOverflow);
   if (!$("tablist").hidden) renderTabList();
-  $("tabs").innerHTML = TABS.map((t) => `<div class="tab${t.path === ACTIVE ? " on" : ""}${t.gone ? " gone" : ""}" data-p="${esc(t.path)}" title="${esc(t.special ? tx("설정") : docLabel(t.doc))}${t.gone ? tx(" (삭제됨)") : ""}">
+  $("tabs").innerHTML = TABS.map((t) => `<div class="tab${t.path === ACTIVE ? " on" : ""}${t.gone ? " gone" : ""}${t.preview ? " preview" : ""}" data-p="${esc(t.path)}" title="${esc(t.special ? tx("설정") : docLabel(t.doc))}${t.gone ? tx(" (삭제됨)") : ""}${t.preview ? esc(tx(" (미리보기 — 두 번 눌러 계속 열어 두기)")) : ""}">
     <span class="k ${t.special ? "set" : t.doc.kind}"></span><span class="tt">${t.mode === "edit" ? "✎ " : ""}${esc(t.special ? tx("설정") : t.doc.title)}</span>${t.dirty ? `<span class="dirty" title="${tx("저장 안 됨")}">●</span>` : ""}<span class="x" title="${tx("닫기 (Ctrl+W)")}">×</span></div>`).join("");
 }
 
@@ -369,6 +391,7 @@ function enforceTabLimit() {
 
 function persist() {
   store.set(LS.tabs, TABS.map((t) => t.path));
+  store.set("lv.preview", TABS.find((t) => t.preview)?.path || null);
   store.set(LS.active, ACTIVE);
 }
 
@@ -389,6 +412,7 @@ function preview(t) {
 }
 
 async function enterEdit(t) {
+  pinTab(t); // 편집하면 탭 확정
   if (!t.ed) {
     const box = document.createElement("div");
     box.className = "ed";
@@ -899,11 +923,20 @@ async function reload(fromWatch) {
 $("list").addEventListener("click", (e) => {
   const it = e.target.closest(".it");
   const d = it && DOCS.find((x) => x.path === it.dataset.p);
-  if (d) openFromList(d);
+  if (!d) return;
+  // 두 번 누름 = 탭 확정. 첫 누름에 목록을 다시 그려 항목 요소가 바뀌므로 dblclick 이벤트가 오지 않는다 —
+  // 같은 문서를 0.45 s 안에 다시 누르면(또는 브라우저가 센 누름 수 e.detail ≥ 2) 두 번 누름으로 본다
+  const now = performance.now();
+  const second = e.detail >= 2 || (listClick.path === d.path && now - listClick.at < 450);
+  listClick.path = second ? null : d.path;
+  listClick.at = now;
+  if (second) { const t = tabOf(d.path); if (t) return pinTab(t); }
+  openFromList(d, !second); // 한 번 누름 = 미리보기
 });
+const listClick = { path: null, at: 0 };
 // 목록에서 열기 — 본문 검색 결과에서 열었으면 그 검색어(첫 낱말)를 문서 안에서 바로 찾아 보여 준다
-function openFromList(d) {
-  const t = openDoc(d);
+function openFromList(d, preview = false) {
+  const t = openDoc(d, preview);
   const first = $("q").value.trim().split(/\s+/)[0]; // 입력한 그대로(대소문자 유지)
   if (!(HITS && HITS[d.path] && first)) return;
   if (d.kind === "pdf") {
@@ -916,9 +949,15 @@ function openFromList(d) {
 $("tabs").addEventListener("click", (e) => {
   const tab = e.target.closest(".tab");
   if (!tab) return;
-  if (e.target.classList.contains("x")) closeTab(tab.dataset.p);
-  else activate(tab.dataset.p);
+  if (e.target.classList.contains("x")) return closeTab(tab.dataset.p);
+  // 탭을 두 번 누르면 미리보기 탭 확정(누를 때 탭 막대를 다시 그려 dblclick 이 오지 않아 간격으로 판정)
+  const now = performance.now();
+  if (e.detail >= 2 || (tabClick.path === tab.dataset.p && now - tabClick.at < 450)) pinTab(tabOf(tab.dataset.p));
+  tabClick.path = tab.dataset.p;
+  tabClick.at = now;
+  activate(tab.dataset.p);
 });
+const tabClick = { path: null, at: 0 };
 $("tabs").addEventListener("auxclick", (e) => {
   const tab = e.target.closest(".tab");
   if (tab && e.button === 1) closeTab(tab.dataset.p);
@@ -931,6 +970,7 @@ function tabMenuItems(t) {
   const name = t.path.split("/").pop();
   const withTab = (fn) => () => { activate(t.path); fn(); };
   return [
+    ...(t.preview ? [[tx("계속 열어 두기"), "", () => pinTab(t)], "-"] : []),
     [tx("닫기"), "Ctrl+W", () => closeTab(t.path)],
     [tx("다른 탭 모두 닫기"), "", () => closeTabs(t.path), TABS.length < 2],
     [tx("왼쪽 탭 모두 닫기"), "", () => closeSet(TABS.slice(0, i)), i === 0],
@@ -1564,10 +1604,11 @@ function setTitle(t) {
   DOCS = await invoke("list_docs");
   const byPath = new Map(DOCS.map((d) => [d.path, d]));
   const prev = store.get(LS.active); // openDoc 가 저장값을 덮기 전에 읽는다
+  const prevPreview = store.get("lv.preview");
   for (const p of CONF.restore_tabs ? store.get(LS.tabs) || [] : []) {
     if (p === SETTINGS) { openSettings(); continue; }
     const d = byPath.get(p);
-    if (d) openDoc(d);
+    if (d) openDoc(d, p === prevPreview);
   }
   const first = await invoke("initial_path");
   const d0 = first && byPath.get(first);

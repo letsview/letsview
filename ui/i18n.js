@@ -28,7 +28,7 @@
     "편집 / 보기 전환 (Ctrl+E)": "Toggle edit / view (Ctrl+E)", "저장 (Ctrl+S)": "Save (Ctrl+S)",
     "담긴 폴더를 파일 관리자로 (Ctrl+Shift+O)": "Open the containing folder (Ctrl+Shift+O)", "폴더 열기": "Open folder",
     "VS Code 로 열기 (Ctrl+Shift+E)": "Open in VS Code (Ctrl+Shift+E)", "기본 브라우저로 열기 (Ctrl+Shift+B)": "Open in default browser (Ctrl+Shift+B)",
-    "브라우저": "Browser", "다른 앱으로 열기": "Open with", "기본 브라우저": "Default browser",
+    "브라우저": "Browser", "다른 앱으로 열기": "Open with", "계속 열어 두기": "Keep open", " (미리보기 — 두 번 눌러 계속 열어 두기)": " (preview — double-click to keep open)", "기본 브라우저": "Default browser",
     "VS Code·기본 브라우저로 열기 (Ctrl+Shift+E / Ctrl+Shift+B)": "Open in VS Code or the default browser (Ctrl+Shift+E / Ctrl+Shift+B)",
     "왼쪽 목록에서 문서를 고르면 탭으로 열립니다 · 새 문서는 Ctrl+N": "Pick a document on the left to open it in a tab · Ctrl+N for a new document",
     "다시 열 탭이 없습니다": "No closed tabs to reopen",

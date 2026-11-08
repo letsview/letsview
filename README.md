@@ -11,7 +11,7 @@ If you keep reports, notes and generated HTML pages in a few folders, LetsView g
 ## Features
 
 - **List and search** — every HTML, Markdown, PDF and image file in your document folders, searched by title, path and **full content** (all words must match).
-- **Tabs** — open documents in tabs; right-click a tab for close/reopen/move/copy-path, reopen closed tabs with Ctrl+Shift+T, and restore last session's tabs on startup.
+- **Tabs** — a single click opens a preview tab (italic, reused by the next single click), a double-click keeps it open; right-click a tab for close/reopen/move/copy-path, reopen closed tabs with Ctrl+Shift+T, and restore last session's tabs on startup.
 - **Find in document** — Ctrl+F with highlights; each tab keeps its own search.
 - **Edit** — edit Markdown and HTML with a live preview, create new documents, conflict check when the file changed on disk.
 - **Live updates** — folders are watched; open documents reload when they change.
