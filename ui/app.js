@@ -1226,6 +1226,43 @@ window.addEventListener("blur", () => setTimeout(() => {
 function takeFocus() {
   if (document.activeElement?.tagName === "IFRAME") $("focussink").focus({ preventScroll: true });
 }
+// ── 한글 조합 중 다른 곳을 눌렀을 때 마지막 글자 지키기 ──────────────────────────────
+// WebKitGTK + ibus-hangul: 누르는 순간 WebKit 이 조합 글자를 지우고 조합을 빈 값으로 끝낸 뒤 초점을 옮기고,
+// 그다음 입력기가 그 글자를 확정해 보낸다. 그래서 마지막 글자가 새로 누른 칸에 들어가거나(insertFromComposition),
+// 입력칸이 아닌 곳을 눌렀으면 그냥 사라졌다(11-08 확인 — 앱 없는 WebKitGTK 창도 같음).
+// 조합이 빈 값으로 끝나면 그 글자를 기억해 두었다가, 다른 칸에 들어오려 하면 막고 원래 칸 원래 자리에 넣는다.
+// 0.3 s 안에 아무 데도 안 들어오면 원래 칸에 되돌려 넣는다.
+const IME = { el: null, text: "", lost: null };
+const isField = (el) => el && (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && /^(text|search|)$/.test(el.type || "")));
+document.addEventListener("compositionstart", (e) => { IME.el = e.target; IME.text = ""; }, true);
+document.addEventListener("compositionupdate", (e) => { IME.text = e.data || ""; }, true);
+document.addEventListener("compositionend", (e) => {
+  const el = IME.el;
+  if (!e.data && IME.text && isField(el)) {
+    // 빈 값으로 끝남 = 조합 글자를 잃음. 지워진 자리(지금 커서)를 기억한다
+    const lost = { el, text: IME.text, at: el.selectionStart };
+    IME.lost = lost;
+    setTimeout(() => { if (IME.lost === lost) { IME.lost = null; putBack(lost); } }, 300);
+  }
+  IME.el = null;
+  IME.text = "";
+}, true);
+document.addEventListener("beforeinput", (e) => {
+  const lost = IME.lost;
+  if (!lost || e.inputType !== "insertFromComposition" || e.data !== lost.text) return;
+  IME.lost = null;
+  e.preventDefault(); // 누른 자리(다른 칸이든 같은 칸 다른 자리든)로 새는 것을 막고
+  putBack(lost); // 친 자리에
+}, true);
+function putBack({ el, text, at }) {
+  if (!el.isConnected) return;
+  const pos = Math.min(at ?? el.value.length, el.value.length);
+  // 커서가 친 자리에 그대로면 글자 뒤로, 같은 칸 다른 자리를 눌렀으면 그 커서를 지킨다(뒤쪽이면 글자 수만큼 밀림)
+  const stay = document.activeElement === el && el.selectionStart === pos && el.selectionEnd === pos;
+  el.setRangeText(text, pos, pos, stay ? "end" : "preserve");
+  el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: text }));
+}
+
 // 앱 화면(입력칸 밖)에서는 브라우저 기본 오른쪽 메뉴(Back·Reload…)를 띄우지 않는다
 document.addEventListener("contextmenu", (e) => {
   if (!e.target.closest("input,textarea,[contenteditable]")) e.preventDefault();

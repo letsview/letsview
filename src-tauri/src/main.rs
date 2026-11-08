@@ -1149,6 +1149,16 @@ fn main() {
         .setup(|app| {
             // 메뉴바·제목줄·창 버튼은 화면(HTML)이 그린다 — 모든 OS 에서 같은 모양(창 장식은 tauri.conf 에서 끔)
             if let Some(w) = app.get_webview_window("main") {
+                // 한글 등 입력기의 조합 중 글자(preedit)를 입력칸 안에 보이게 다시 켠다.
+                // wry 가 웹뷰를 만들며 끄는데(fcitx 후보창 위치용), 그러면 ibus-hangul 의 조합 글자가 입력칸 밖
+                // 떠 있는 작은 상자에 따로 나와 입력이 어색했다(11-08 확인 — 같은 WebKitGTK 기준 창은 입력칸 안에 보임).
+                #[cfg(target_os = "linux")]
+                let _ = w.with_webview(|wv| {
+                    use webkit2gtk::{InputMethodContextExt, WebViewExt};
+                    if let Some(ctx) = wv.inner().input_method_context() {
+                        ctx.set_enable_preedit(true);
+                    }
+                });
                 restore_window_pos(&w);
                 // 창이 뜨기 전 위치는 창 관리자가 '처음 놓기' 규칙으로 다시 조정한다(아래쪽 여유를 두고 끌어올림).
                 // 뜬 뒤 한 번 더 놓아 저장한 자리를 지킨다
