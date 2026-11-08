@@ -509,6 +509,7 @@ if(!(c||e.altKey||/^F[0-9]+$/.test(k)||k==='Escape'))return;
 if(c&&!e.shiftKey&&!e.altKey&&/^[acvxzy]$/i.test(k))return;
 if(k==='Control'||k==='Shift'||k==='Alt'||k==='Meta')return;
 e.preventDefault();parent.postMessage({lvKey:1,key:k,code:e.code,ctrl:c,shift:e.shiftKey,alt:e.altKey},'*');},true);
+document.addEventListener('mousedown',function(){parent.postMessage({lvClick:1},'*');},true);
 window.addEventListener('message',function(e){var d=e.data;if(!d||!d.lvFind)return;
 if(d.lvFind==='clear')clear();else if(d.q!==last){build(d.q);go(1);}else if(d.dir)go(d.dir);
 e.source.postMessage({lvFound:1,n:marks.length,i:cur+1,q:last},'*');});

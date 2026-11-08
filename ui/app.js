@@ -143,7 +143,8 @@ body.full{display:block}body.full img{max-width:none;max-height:none;cursor:zoom
 <body><img src="${url}" title="클릭: 화면 맞춤 ↔ 원본 크기"><script>var i=document.querySelector('img');
 i.onload=function(){parent.postMessage({lvImg:1,w:i.naturalWidth,h:i.naturalHeight},'*')};
 i.onerror=function(){document.body.innerHTML='<p style="color:#f85149;font-family:sans-serif">이미지를 열 수 없음</p>'};
-i.onclick=function(){document.body.classList.toggle('full')}<\/script></body>`;
+i.onclick=function(){document.body.classList.toggle('full')};
+document.addEventListener('contextmenu',function(e){e.preventDefault()})<\/script><script>${FIND_JS}<\/script></body>`;
 
 async function load(tab, bust) {
   if (tab.special) return;
@@ -862,6 +863,7 @@ let ctxItems = null;
 let ctxSel = -1;
 function openCtx(x, y, items) {
   closeMenu();
+  takeFocus();
   ctxItems = items;
   ctxSel = -1;
   const pop = $("ctxpop");
@@ -1057,6 +1059,7 @@ function renderMenubar() {
 }
 function openMenu(i, sel = -1) {
   closeCtx();
+  takeFocus();
   menuOpen = (i + MENUS.length) % MENUS.length;
   menuSel = sel;
   renderMenubar();
@@ -1115,7 +1118,26 @@ $("menupop").addEventListener("click", (e) => {
 document.addEventListener("mousedown", (e) => {
   if (menuOpen >= 0 && !e.target.closest("#menupop,#menubar")) closeMenu();
 });
-window.addEventListener("blur", () => setTimeout(() => { if (!document.hasFocus()) { closeMenu(); closeCtx(); } }, 0));
+// 떠 있는 메뉴(메뉴바·탭 메뉴·열린 탭 목록)는 그 밖을 누르면 닫는다.
+// 문서(iframe) 안 클릭은 이 문서의 mousedown 에 안 잡혀서 두 길로 받는다:
+//  ① 문서에 넣은 스크립트가 알려 줌(lvClick) ② 그 스크립트가 없는 PDF·이미지는 초점이 iframe 으로 옮겨 가는 blur
+function closePopups() {
+  closeMenu();
+  closeCtx();
+  if (!$("tablist").hidden) closeTabList();
+}
+window.addEventListener("blur", () => setTimeout(() => {
+  if (!document.hasFocus() || document.activeElement?.tagName === "IFRAME") closePopups();
+}, 0));
+// 메뉴를 열 때 초점이 문서(iframe)에 있으면 거둬 온다 — 그래야 다음 문서 클릭이 blur 로 잡힌다
+// (iframe.blur() 만으로는 WebKit 이 초점을 문서 안에 남겨 둘 때가 있어, 초점 받는 빈 요소로 옮긴다)
+function takeFocus() {
+  if (document.activeElement?.tagName === "IFRAME") $("focussink").focus({ preventScroll: true });
+}
+// 앱 화면(입력칸 밖)에서는 브라우저 기본 오른쪽 메뉴(Back·Reload…)를 띄우지 않는다
+document.addEventListener("contextmenu", (e) => {
+  if (!e.target.closest("input,textarea,[contenteditable]")) e.preventDefault();
+});
 
 // 메뉴가 열려 있을 때의 키(방향키·Enter·Esc)
 function menuKey(e) {
@@ -1156,6 +1178,7 @@ document.addEventListener("keyup", (e) => {
 // 문서(iframe) 안에서 누른 단축키 — 문서에 넣은 스크립트가 넘겨 준다(PDF 뷰어 안은 불가)
 window.addEventListener("message", (e) => {
   const d = e.data;
+  if (d && d.lvClick) return closePopups();
   if (!d || !d.lvKey) return;
   if (ctxKey(d) || menuKey(d)) return;
   if (d.key === "Escape") {
