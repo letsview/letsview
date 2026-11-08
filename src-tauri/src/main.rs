@@ -622,7 +622,8 @@ parent.postMessage({lvCtx:1,x:e.clientX,y:e.clientY,sel:String(getSelection()),l
 window.addEventListener('message',function(e){var d=e.data;if(!d||!d.lvDo)return;
 if(d.lvDo==='selectAll'&&document.body)getSelection().selectAllChildren(document.body);
 else if(d.lvDo==='imgToggle'&&document.body)document.body.classList.toggle('full');
-else if(d.lvDo==='back')history.back();});
+else if(d.lvDo==='back')history.back();
+else if(d.lvDo==='repaint'){var x=scrollX,y=scrollY,dy=y>0?-1:1;scrollTo(x,y+dy);scrollTo(x,y);var r=document.documentElement;r.style.opacity='0.999';requestAnimationFrame(function(){r.style.opacity='';});}});
 window.addEventListener('message',function(e){var d=e.data;if(!d||!d.lvFind)return;
 if(d.lvFind==='clear')clear();else if(d.q!==last){build(d.q);go(1);}else if(d.dir)go(d.dir);
 e.source.postMessage({lvFound:1,n:marks.length,i:cur+1,q:last},'*');});

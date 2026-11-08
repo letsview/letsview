@@ -249,8 +249,21 @@ function openDoc(d, preview = false) {
 }
 
 function showPane(t, on) {
-  t.frame.hidden = !(on && t.mode === "view");
+  const show = on && t.mode === "view";
+  const wasHidden = t.frame.hidden;
+  t.frame.hidden = !show;
   if (t.ed) t.ed.box.hidden = !(on && t.mode === "edit");
+  if (show && wasHidden) repaintFrame(t.frame);
+  if (on && t.mode === "edit" && t.ed) repaintFrame(t.ed.pv);
+}
+// 숨겨 두었던 문서를 다시 보일 때 다시 그리기를 재촉한다 — 오래 안 본 탭으로 오면 흰 화면으로 있다가
+// 스크롤 등 이벤트가 있어야 그려지던 것(사용자 보고, 11-08 시험 환경에선 재현 안 됨). 문서 안 1 px 스크롤 왕복 +
+// 틀 불투명도를 한 프레임 바꿨다 되돌림(스크립트를 못 넣는 PDF 도 다시 합성되게)
+function repaintFrame(f) {
+  if (!f) return;
+  try { f.contentWindow?.postMessage({ lvDo: "repaint" }, "*"); } catch {}
+  f.style.opacity = "0.999";
+  requestAnimationFrame(() => requestAnimationFrame(() => { f.style.opacity = ""; }));
 }
 
 function activate(p) {
