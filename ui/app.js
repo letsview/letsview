@@ -417,9 +417,16 @@ async function enterEdit(t) {
     const box = document.createElement("div");
     box.className = "ed";
     box.hidden = true;
-    box.innerHTML = `<textarea spellcheck="false"></textarea><iframe></iframe>`;
+    box.innerHTML = `<div class="edl"><div class="edbar" role="toolbar">${EditFormat.toolbarHtml()}</div><textarea spellcheck="false"></textarea></div><iframe></iframe>`;
     $("frames").appendChild(box);
-    t.ed = { box, ta: box.querySelector("textarea"), pv: box.querySelector("iframe") };
+    t.ed = { box, ta: box.querySelector("textarea"), pv: box.querySelector("iframe"), bar: box.querySelector(".edbar") };
+    t.ed.hist = EditFormat.history(t.ed.ta); // 되돌리기 기록(입력 처리기보다 먼저 붙인다)
+    // 서식 도구 — 누르는 동안 편집기 초점·선택을 잃지 않게(mousedown 기본 동작 막음)
+    t.ed.bar.addEventListener("mousedown", (e) => { if (e.target.closest(".edb")) e.preventDefault(); });
+    t.ed.bar.addEventListener("click", (e) => {
+      const b = e.target.closest(".edb");
+      if (b) EditFormat.apply(t.ed.ta, t.doc.kind, b.dataset.fmt);
+    });
     t.ed.pv.addEventListener("load", () => { if (t.mode === "edit") refindOnLoad(t); }); // 미리보기를 다시 그리면 다시 찾기
     applyEditorStyle(t);
     t.ed.ta.addEventListener("input", () => {
@@ -440,6 +447,7 @@ async function enterEdit(t) {
   if (!t.dirty) {
     try {
       t.ed.ta.value = await invoke("read_text", { path: t.path });
+      t.ed.hist.reset(); // 파일에서 새로 읽은 글이 되돌리기의 출발점
     } catch (e) {
       toast(String(e));
       return;
@@ -908,6 +916,7 @@ async function reload(fromWatch) {
       if (t.dirty) { t.conflict = true; t.doc = d; toast(tx("'{title}' 이(가) 디스크에서 바뀌었습니다 — 저장하면 덮어씁니다", { title: d.title })); continue; }
       t.doc = d;
       t.ed.ta.value = await invoke("read_text", { path: t.path }); // 고치지 않았으면 새 내용으로
+      t.ed.hist?.reset();
       t.base = d.mtime;
       preview(t);
     } else {
@@ -1536,6 +1545,20 @@ document.addEventListener("keydown", (e) => {
   altAlone = e.key === "Alt";
   if (e.key === "F10" && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); openMenu(0, 0); return; }
   const k = { key: e.key, ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey, alt: e.altKey };
+  // 편집기 안: Ctrl+B 굵게 · Ctrl+I 기울임 (앱 단축키 Ctrl+B 목록 보이기보다 먼저)
+  const ed = document.activeElement?.closest?.(".ed");
+  // 되돌리기·다시 하기 — WebKitGTK 가 Ctrl+Z 를 편집에 잇지 않아(앱 없는 WebKit 창도 같음) 편집기 기록(format.js)으로
+  if (ed && k.ctrl && !k.alt && (/^z$/i.test(e.key) || (!k.shift && /^y$/i.test(e.key)))) {
+    e.preventDefault();
+    e.stopPropagation();
+    const t = TABS.find((x) => x.ed?.box === ed);
+    if (t?.ed.hist) /^y$/i.test(e.key) || k.shift ? t.ed.hist.redo() : t.ed.hist.undo();
+    return;
+  }
+  if (ed && k.ctrl && !k.shift && !k.alt && /^[bi]$/i.test(e.key)) {
+    const t = TABS.find((x) => x.ed?.box === ed);
+    if (t) { e.preventDefault(); e.stopPropagation(); EditFormat.apply(t.ed.ta, t.doc.kind, e.key.toLowerCase() === "b" ? "bold" : "italic"); return; }
+  }
   if ((k.ctrl || k.alt || /^F\d+$/.test(e.key)) && runAccel(k)) { e.preventDefault(); e.stopPropagation(); return; }
   if (e.key === "/" && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {
     e.preventDefault();

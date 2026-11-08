@@ -1,0 +1,235 @@
+// LetsView 편집기 서식 도구 — textarea 에 Markdown 문법(또는 HTML 태그)을 넣는다.
+// 글자는 document.execCommand("insertText") 로 넣어 브라우저 입력 기록에 남긴다(Ctrl+Z 로 되돌리기 가능, input 이벤트도 남).
+(() => {
+  const I = (d) => `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  // [동작, 표시, 설명(원문), 단축키]  · "|" = 구분선
+  const TOOLS = [
+    ["undo", I('<path d="M5.5 3.5 2.5 6.5l3 3"/><path d="M2.5 6.5h7a3.5 3.5 0 0 1 0 7H7"/>'), "되돌리기", "Ctrl+Z"],
+    ["redo", I('<path d="m10.5 3.5 3 3-3 3"/><path d="M13.5 6.5h-7a3.5 3.5 0 0 0 0 7H9"/>'), "다시 하기", "Ctrl+Shift+Z"],
+    "|",
+    ["bold", "<b>B</b>", "굵게", "Ctrl+B"],
+    ["italic", "<i>I</i>", "기울임", "Ctrl+I"],
+    ["strike", "<s>S</s>", "취소선"],
+    ["code", I('<path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5"/>'), "인라인 코드"],
+    ["link", I('<path d="M6.5 9.5a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8M9.5 6.5a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.8-.8"/>'), "링크"],
+    "|",
+    ["h1", "H1", "제목 1"],
+    ["h2", "H2", "제목 2"],
+    ["h3", "H3", "제목 3"],
+    "|",
+    ["ul", I('<circle cx="3" cy="4" r=".9" fill="currentColor"/><circle cx="3" cy="8" r=".9" fill="currentColor"/><circle cx="3" cy="12" r=".9" fill="currentColor"/><path d="M6.5 4H14M6.5 8H14M6.5 12H14"/>'), "글머리 목록"],
+    ["ol", I('<path d="M2 3h1.2v3M2 6h2.2M2 9.6c.3-.5 1.8-.6 1.8.3 0 .8-1.8 1.2-1.8 2.1h2M6.5 4.5H14M6.5 10.5H14"/>'), "번호 목록"],
+    ["task", I('<rect x="1.8" y="2.8" width="4" height="4" rx=".8"/><path d="m2.6 4.8.9.9 1.6-1.7"/><rect x="1.8" y="9.2" width="4" height="4" rx=".8"/><path d="M8 4.8h6M8 11.2h6"/>'), "체크 목록"],
+    ["quote", I('<path d="M3 3.5v9M6.5 5H14M6.5 8H14M6.5 11h5"/>'), "인용"],
+    "|",
+    ["codeblock", I('<rect x="1.8" y="2.5" width="12.4" height="11" rx="1.6"/><path d="m5.5 6.5-1.8 1.5 1.8 1.5M10.5 6.5l1.8 1.5-1.8 1.5"/>'), "코드 블록"],
+    ["table", I('<rect x="1.8" y="2.5" width="12.4" height="11" rx="1.2"/><path d="M1.8 6.2h12.4M1.8 9.8h12.4M6 6.2v7.3M10 6.2v7.3"/>'), "표"],
+    ["hr", I('<path d="M2 8h12"/>'), "구분선"],
+  ];
+
+  // ── 선택 영역 다루기 ──
+  function replace(ta, start, end, text, selStart, selEnd) {
+    ta.focus();
+    ta.setSelectionRange(start, end);
+    if (!document.execCommand("insertText", false, text)) {
+      ta.setRangeText(text, start, end, "end"); // execCommand 가 안 되는 환경 — 되돌리기 기록은 없음
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    ta.setSelectionRange(start + selStart, start + selEnd);
+    ta._hist?.keepSelection(); // 되돌리기 기록의 선택 위치도 맞춘다
+  }
+  // 선택을 앞뒤 표시로 감싼다. 이미 감싸져 있으면 벗긴다. 선택이 없으면 자리표시 글자를 넣고 그것을 선택
+  function wrap(ta, pre, post, placeholder) {
+    const { selectionStart: s, selectionEnd: e, value: v } = ta;
+    if (v.slice(s - pre.length, s) === pre && v.slice(e, e + post.length) === post) {
+      return replace(ta, s - pre.length, e + post.length, v.slice(s, e), 0, e - s);
+    }
+    const sel = v.slice(s, e) || placeholder;
+    replace(ta, s, e, pre + sel + post, pre.length, pre.length + sel.length);
+  }
+  // 선택이 걸친 줄 전체 [시작, 끝]
+  function lineRange(ta) {
+    const v = ta.value;
+    const a = v.lastIndexOf("\n", ta.selectionStart - 1) + 1;
+    let b = v.indexOf("\n", Math.max(ta.selectionEnd - (ta.selectionEnd > ta.selectionStart && v[ta.selectionEnd - 1] === "\n" ? 1 : 0), ta.selectionStart));
+    if (b < 0) b = v.length;
+    return [a, b];
+  }
+  // 줄마다 앞머리를 붙이거나(모든 줄에 이미 있으면) 뗀다. strip = 바꾸기 전에 지울 기존 앞머리
+  function prefixLines(ta, make, strip, has) {
+    const [a, b] = lineRange(ta);
+    const lines = ta.value.slice(a, b).split("\n");
+    const all = lines.every((l) => !l.trim() || has.test(l));
+    const out = lines.map((l, i) => (!l.trim() && lines.length > 1 ? l : all ? l.replace(has, "") : make(i) + l.replace(strip, ""))).join("\n");
+    replace(ta, a, b, out, 0, out.length);
+  }
+  // 빈 줄로 둘러싼 블록을 넣는다(앞뒤 줄이 비어 있지 않으면 빈 줄을 더함). caret = 넣은 글 안에서 선택할 [시작, 끝]
+  function block(ta, text, caret) {
+    const { selectionStart: s, selectionEnd: e, value: v } = ta;
+    const before = s === 0 || v.slice(0, s).endsWith("\n\n") ? "" : v.slice(0, s).endsWith("\n") ? "\n" : "\n\n";
+    const after = e >= v.length || v.slice(e).startsWith("\n\n") ? "" : v.slice(e).startsWith("\n") ? "\n" : "\n\n";
+    const sel = caret || [text.length, text.length];
+    replace(ta, s, e, before + text + after, before.length + sel[0], before.length + sel[1]);
+  }
+
+  const MD = {
+    bold: (ta) => wrap(ta, "**", "**", tx("굵은 글자")),
+    italic: (ta) => wrap(ta, "*", "*", tx("기울인 글자")),
+    strike: (ta) => wrap(ta, "~~", "~~", tx("지운 글자")),
+    code: (ta) => wrap(ta, "`", "`", "code"),
+    link: (ta) => {
+      const { selectionStart: s, selectionEnd: e, value: v } = ta;
+      const text = v.slice(s, e) || tx("링크 글자");
+      const url = /^https?:\/\//.test(text) ? text : "https://";
+      const out = `[${text}](${url})`;
+      replace(ta, s, e, out, text.length + 3, text.length + 3 + url.length); // 주소를 선택해 바로 고치게
+    },
+    h1: (ta) => heading(ta, 1), h2: (ta) => heading(ta, 2), h3: (ta) => heading(ta, 3),
+    ul: (ta) => prefixLines(ta, () => "- ", /^\s*(?:[-*+]|\d+\.)\s+(?:\[[ xX]\]\s+)?/, /^- (?!\[[ xX]\])/),
+    ol: (ta) => prefixLines(ta, (i) => `${i + 1}. `, /^\s*(?:[-*+]|\d+\.)\s+(?:\[[ xX]\]\s+)?/, /^\d+\. /),
+    task: (ta) => prefixLines(ta, () => "- [ ] ", /^\s*(?:[-*+]|\d+\.)\s+(?:\[[ xX]\]\s+)?/, /^- \[[ xX]\] /),
+    quote: (ta) => prefixLines(ta, () => "> ", /^/, /^> ?/),
+    codeblock: (ta) => {
+      const sel = ta.value.slice(ta.selectionStart, ta.selectionEnd) || "code";
+      block(ta, "```\n" + sel + "\n```", [4, 4 + sel.length]);
+    },
+    table: (ta) => {
+      const h = [tx("항목"), tx("내용"), tx("비고")];
+      const t = `| ${h.join(" | ")} |\n|---|---|---|\n|  |  |  |\n|  |  |  |`;
+      block(ta, t, [2, 2 + h[0].length]);
+    },
+    hr: (ta) => block(ta, "---"),
+  };
+  // 제목: 같은 단계면 떼고, 다른 단계면 바꾼다
+  function heading(ta, n) {
+    const [a, b] = lineRange(ta);
+    const line = ta.value.slice(a, b);
+    const m = /^(#{1,6})\s+/.exec(line);
+    const body = m ? line.slice(m[0].length) : line;
+    const out = m && m[1].length === n ? body : "#".repeat(n) + " " + body;
+    replace(ta, a, b, out, out.length - body.length, out.length);
+  }
+
+  // HTML 문서용 — 같은 동작을 태그로
+  const tag = (name, attrs = "") => [`<${name}${attrs}>`, `</${name}>`];
+  const HTML = {
+    bold: (ta) => wrap(ta, ...tag("strong"), tx("굵은 글자")),
+    italic: (ta) => wrap(ta, ...tag("em"), tx("기울인 글자")),
+    strike: (ta) => wrap(ta, ...tag("del"), tx("지운 글자")),
+    code: (ta) => wrap(ta, ...tag("code"), "code"),
+    link: (ta) => {
+      const { selectionStart: s, selectionEnd: e, value: v } = ta;
+      const text = v.slice(s, e) || tx("링크 글자");
+      const out = `<a href="https://">${text}</a>`;
+      replace(ta, s, e, out, 9, 17);
+    },
+    h1: (ta) => wrapLine(ta, "h1"), h2: (ta) => wrapLine(ta, "h2"), h3: (ta) => wrapLine(ta, "h3"),
+    ul: (ta) => list(ta, "ul"), ol: (ta) => list(ta, "ol"),
+    task: (ta) => list(ta, "ul", '<input type="checkbox"> '),
+    quote: (ta) => blockWrap(ta, "blockquote"),
+    codeblock: (ta) => {
+      const sel = ta.value.slice(ta.selectionStart, ta.selectionEnd) || "code";
+      block(ta, `<pre><code>${sel}</code></pre>`, [11, 11 + sel.length]);
+    },
+    table: (ta) => {
+      const h = [tx("항목"), tx("내용"), tx("비고")];
+      const t = `<table>\n  <tr>${h.map((x) => `<th>${x}</th>`).join("")}</tr>\n  <tr><td></td><td></td><td></td></tr>\n</table>`;
+      block(ta, t, [18, 18 + h[0].length]);
+    },
+    hr: (ta) => block(ta, "<hr>"),
+  };
+  function wrapLine(ta, name) {
+    const [a, b] = lineRange(ta);
+    const line = ta.value.slice(a, b);
+    const m = /^\s*<(h[1-6])>([\s\S]*)<\/\1>\s*$/.exec(line);
+    const body = m ? m[2] : line;
+    const out = m && m[1] === name ? body : `<${name}>${body}</${name}>`;
+    replace(ta, a, b, out, out === body ? 0 : name.length + 2, out === body ? body.length : name.length + 2 + body.length);
+  }
+  function blockWrap(ta, name) {
+    const [a, b] = lineRange(ta);
+    const body = ta.value.slice(a, b);
+    const out = `<${name}>\n${body}\n</${name}>`;
+    replace(ta, a, b, out, name.length + 3, name.length + 3 + body.length);
+  }
+  function list(ta, name, before = "") {
+    const [a, b] = lineRange(ta);
+    const lines = ta.value.slice(a, b).split("\n").filter((l) => l.trim());
+    const items = (lines.length ? lines : [""]).map((l) => `  <li>${before}${l.trim()}</li>`).join("\n");
+    const out = `<${name}>\n${items}\n</${name}>`;
+    replace(ta, a, b, out, 0, out.length);
+  }
+
+  // 도구 막대 HTML — 설명은 화면 언어로
+  function toolbarHtml() {
+    return TOOLS.map((x) => x === "|" ? `<span class="edsep"></span>` :
+      `<button type="button" class="bare edb" data-fmt="${x[0]}" tabindex="-1" title="${esc2(tx(x[2]) + (x[3] ? ` (${x[3]})` : ""))}">${x[1]}</button>`).join("");
+  }
+  const esc2 = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  function apply(ta, kind, action) {
+    if (action === "undo" || action === "redo") return ta._hist?.[action]();
+    const set = kind === "html" ? HTML : MD;
+    if (ta._hist) ta._hist.nextKind = "fmt"; // 서식 한 번 = 되돌리기 한 단계
+    set[action]?.(ta);
+  }
+
+  // ── 되돌리기·다시 하기 기록 ──
+  // WebKitGTK 는 textarea 의 Ctrl+Z 를 편집 명령에 잇지 않고 execCommand("undo") 도 false 라(11-08 확인, 앱 없는 WebKit 창도 같음)
+  // 편집기 상태(글·선택)를 직접 쌓는다. 연속 타이핑·지우기는 1 s 안이면 한 단계로 묶고, 한글 조합 중에는 기록하지 않는다.
+  function history(ta) {
+    const H = { stack: [], i: -1, at: 0, kind: "", busy: false, nextKind: null };
+    const snap = () => ({ v: ta.value, s: ta.selectionStart, e: ta.selectionEnd });
+    H.reset = () => { H.stack = [snap()]; H.i = 0; H.kind = ""; H.nextKind = null; };
+    H.keepSelection = () => { const x = H.stack[H.i]; if (x && x.v === ta.value) { x.s = ta.selectionStart; x.e = ta.selectionEnd; } };
+    H.record = (kind) => {
+      if (H.busy) return;
+      const now = performance.now();
+      const cur = snap();
+      if (H.stack[H.i]?.v === cur.v) { H.keepSelection(); return; }
+      H.stack.length = H.i + 1; // 되돌린 뒤 새로 고치면 다시 하기 기록은 버린다
+      const near = now - H.at < 1000 || (kind === "type" && H.join); // 한글 음절은 치기 시작한 때로 판정
+      if (kind === H.kind && (kind === "type" || kind === "del") && near && H.i > 0) H.stack[H.i] = cur;
+      else {
+        H.stack.push(cur);
+        H.i++;
+        if (H.stack.length > 500) { H.stack.shift(); H.i--; }
+      }
+      H.kind = kind;
+      // 확정이 늦게 온 한글 음절은 친 때를 묶음 시각으로 — 지금으로 하면 쉬었다 친 다음 글자까지 한 묶음이 된다
+      H.at = kind === "type" && H.join ? H.compAt : now;
+      H.join = false;
+    };
+    const go = (j) => {
+      if (j < 0 || j >= H.stack.length) return false;
+      H.i = j;
+      const x = H.stack[j];
+      H.busy = true;
+      ta.value = x.v;
+      ta.setSelectionRange(x.s, x.e);
+      ta.dispatchEvent(new Event("input", { bubbles: true })); // 미리보기·저장 안 됨 표시 갱신(기록은 안 함)
+      H.busy = false;
+      H.kind = "";
+      return true;
+    };
+    H.undo = () => go(H.i - 1);
+    H.redo = () => go(H.i + 1);
+    ta.addEventListener("input", (e) => {
+      const t = e.inputType || "";
+      if (e.isComposing || t === "deleteCompositionText" || t === "insertCompositionText") return; // 한글 조합 중간 상태는 기록 안 함
+      // 한글 확정(insertFromComposition)도 타이핑 — 음절마다 따로 쌓이지 않게 같은 묶음으로
+      H.record(H.nextKind || (t.startsWith("delete") ? "del" : t === "insertText" || t === "insertFromComposition" ? "type" : "other"));
+      H.nextKind = null;
+    });
+    ta.addEventListener("compositionend", () => setTimeout(() => H.record("type"), 0));
+    // 한글 음절은 다음 키(또는 Ctrl+Z)를 누를 때 확정되므로, 확정 시각으로 묶으면 치기를 멈춘 뒤의 Ctrl+Z 가
+    // 마지막 음절만 따로 지웠다 — 음절을 치기 시작한 때(compositionstart) 앞 묶음과 가까웠으면 같은 묶음으로 본다
+    ta.addEventListener("compositionstart", () => {
+      H.compAt = performance.now();
+      H.join = H.kind === "type" && H.compAt - H.at < 1000;
+    });
+    ta._hist = H;
+    H.reset();
+    return H;
+  }
+  window.EditFormat = { toolbarHtml, apply, history };
+})();

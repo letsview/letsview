@@ -117,7 +117,14 @@ dialog h3{margin:0 0 10px} dialog table{border-collapse:collapse;font-size:13px}
 dialog kbd{font-family:ui-monospace,monospace;font-size:12px;border:1px solid var(--line);border-radius:4px;padding:0 5px;background:var(--card)}
 dialog form button{margin-top:12px}
 .ed{position:absolute;inset:0;display:flex;background:var(--bg)}
-.ed textarea{flex:1;min-width:0;border:0;border-right:1px solid var(--line);resize:none;padding:14px 16px;background:var(--bg);color:var(--fg);font:13px/1.6 'Noto Sans Mono CJK KR',ui-monospace,monospace;outline:none;tab-size:2}
+.ed .edl{flex:1;min-width:0;display:flex;flex-direction:column;border-right:1px solid var(--line)}
+/* 서식 도구 막대 */
+.edbar{flex:none;display:flex;align-items:center;gap:1px;flex-wrap:wrap;padding:4px 6px;border-bottom:1px solid var(--line);background:var(--bar)}
+.edb{width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:5px;background:transparent;color:var(--fg);cursor:pointer;font:13px/1 system-ui,sans-serif;padding:0}
+.edb:hover{background:var(--line)} .edb:active{background:color-mix(in srgb,var(--acc) 20%,var(--line))}
+.edb b,.edb i,.edb s{font-family:Georgia,serif;font-size:14px} .edb[data-fmt^=h]{font-size:11.5px;font-weight:600;letter-spacing:-.3px}
+.edsep{width:1px;height:16px;background:var(--line);margin:0 3px}
+.ed textarea{flex:1;min-width:0;border:0;resize:none;padding:14px 16px;background:var(--bg);color:var(--fg);font:13px/1.6 'Noto Sans Mono CJK KR',ui-monospace,monospace;outline:none;tab-size:2}
 .ed iframe{position:static!important;flex:1;min-width:0;height:100%;border:0;background:#fff}
 .tab .dirty{color:var(--acc);font-size:16px;line-height:1}
 dialog label{display:block;font-size:13px;color:var(--mut);margin:10px 0 3px}
@@ -252,5 +259,6 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 <div id="toast"></div>
 <script src="i18n.js"></script>
 <script src="controls.js"></script>
+<script src="format.js"></script>
 <script src="app.js"></script>
 </body></html>
