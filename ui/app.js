@@ -754,6 +754,27 @@ function renderStatus() {
   $("st-doc").title = t ? t.path : "";
   $("st-zoom").textContent = ZOOM !== 1 ? `배율 ${Math.round(ZOOM * 100)}%` : "";
 }
+// 상태바 오른쪽 — 앱 메모리(본체 + WebKit 화면·네트워크 프로세스 PSS 합), 5 초마다
+const fmtMB = (kb) => (kb >= 1024 * 1024 ? (kb / 1024 / 1024).toFixed(2) + " GB" : Math.round(kb / 1024) + " MB");
+async function updateMem() {
+  let parts;
+  try { parts = await invoke("mem_usage"); } catch { parts = []; }
+  const el = $("st-mem");
+  if (!parts.length) { el.hidden = true; return; }
+  // 같은 이름(화면 프로세스가 여럿일 때)은 합친다
+  const by = new Map();
+  for (const [n, kb] of parts) by.set(n, (by.get(n) || 0) + kb);
+  const total = [...by.values()].reduce((a, b) => a + b, 0);
+  el.hidden = false;
+  el.textContent = "메모리 " + fmtMB(total);
+  el.classList.toggle("warn", total > 1536 * 1024);
+  el.title = "앱 메모리 (PSS — 공유 메모리를 나눠 센 값, 5 초마다)\n" +
+    [...by].map(([n, kb]) => `${n}  ${fmtMB(kb)}`).join("\n") + "\n클릭: 지금 다시 재기";
+}
+$("st-mem").onclick = updateMem;
+updateMem();
+setInterval(updateMem, 5000);
+
 function setWatch(state) {
   const el = $("st-watch");
   const [cls, txt] = state === "ok" ? ["ok", "실시간 감시 중"] : state === "starting" ? ["", "감시 시작 중"] : ["bad", "감시 안 됨"];

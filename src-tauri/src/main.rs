@@ -852,6 +852,61 @@ fn open_with(path: String, how: String) -> Result<(), String> {
     }
 }
 
+/// 앱 메모리 사용량 — 본체 + WebKit 하위 프로세스(화면·네트워크)의 PSS 합(공유 라이브러리를 나눠 센 값).
+/// RSS 를 더하면 공유 부분이 겹쳐 세어진다. 반환: [(이름, kB)], 리눅스 밖에서는 빈 목록
+#[tauri::command(async)]
+fn mem_usage() -> Vec<(String, u64)> {
+    #[cfg(target_os = "linux")]
+    {
+        let me = std::process::id();
+        // /proc 를 훑어 부모→자식 표를 만들고 내 자손을 모은다
+        let mut kids: HashMap<u32, Vec<u32>> = HashMap::new();
+        for e in fs::read_dir("/proc").into_iter().flatten().flatten() {
+            let Ok(pid) = e.file_name().to_string_lossy().parse::<u32>() else { continue };
+            let Ok(stat) = fs::read_to_string(format!("/proc/{pid}/stat")) else { continue };
+            // "pid (comm) state ppid …" — comm 에 공백·괄호가 있을 수 있어 마지막 ')' 뒤를 쓴다
+            let ppid = stat.rfind(')').and_then(|i| stat[i + 1..].split_whitespace().nth(1)).and_then(|x| x.parse::<u32>().ok());
+            if let Some(pp) = ppid {
+                kids.entry(pp).or_default().push(pid);
+            }
+        }
+        let mut all = vec![me];
+        let mut i = 0;
+        while i < all.len() {
+            if let Some(c) = kids.get(&all[i]) {
+                all.extend(c);
+            }
+            i += 1;
+        }
+        let kb = |pid: u32| -> u64 {
+            let field = |file: &str, key: &str| {
+                fs::read_to_string(format!("/proc/{pid}/{file}")).ok().and_then(|t| {
+                    t.lines().find(|l| l.starts_with(key)).and_then(|l| l.split_whitespace().nth(1)).and_then(|v| v.parse().ok())
+                })
+            };
+            field("smaps_rollup", "Pss:").or_else(|| field("status", "VmRSS:")).unwrap_or(0)
+        };
+        return all
+            .into_iter()
+            .map(|pid| {
+                let comm = fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default().trim().to_string();
+                let name = if pid == me {
+                    "앱".to_string()
+                } else if comm.starts_with("WebKitWebProces") {
+                    "화면(문서)".to_string()
+                } else if comm.starts_with("WebKitNetwork") {
+                    "네트워크".to_string()
+                } else {
+                    comm
+                };
+                (name, kb(pid))
+            })
+            .collect();
+    }
+    #[allow(unreachable_code)]
+    Vec::new()
+}
+
 /// 문서 안 링크(http/https)를 설정의 브라우저 명령으로 연다 — 본문 오른쪽 클릭 메뉴
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
@@ -1066,7 +1121,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             list_docs, search, render_md, find_js, render_md_text, open_with, initial_path, watch_status,
-            read_text, write_text, create_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url
+            read_text, write_text, create_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

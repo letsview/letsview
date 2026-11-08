@@ -107,6 +107,7 @@ mark{background:#fde68a;color:inherit;border-radius:2px}
 #status .sp{flex:1;overflow:hidden;text-overflow:ellipsis}
 #status .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--mut);margin-right:5px;vertical-align:middle}
 #status .dot.ok{background:var(--ok)} #status .dot.bad{background:var(--bad)}
+#st-mem{cursor:default;font-variant-numeric:tabular-nums} #st-mem.warn{color:#c2410c}
 dialog{border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);padding:18px 22px;width:min(560px,90vw)}
 dialog::backdrop{background:#0006}
 dialog h3{margin:0 0 10px} dialog table{border-collapse:collapse;font-size:13px} dialog td{padding:3px 12px 3px 0}
@@ -230,6 +231,7 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
   <span id="st-tabs"></span>
   <span class="sp" id="st-doc"></span>
   <span id="st-zoom"></span>
+  <span id="st-mem" title="앱 메모리"></span>
 </div>
 <dialog id="dlg-keys"><h3>단축키</h3><table>
 <tr><td><kbd>Ctrl+K</kbd> <kbd>/</kbd></td><td>문서 목록 검색(제목·경로·본문) · <kbd>Esc</kbd> 지우기</td></tr>
