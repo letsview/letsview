@@ -464,6 +464,11 @@ fn scan() -> Vec<Doc> {
         }
     }
     out.sort_by(|a, b| b.mtime.cmp(&a.mtime));
+    // PDF 정보 캐시에서 목록에 없는 항목(지운·옮긴 PDF)을 뺀다 — 안 빼면 앱이 켜져 있는 동안 계속 쌓인다
+    if let Some(cache) = PDF_INFO.get() {
+        let live: std::collections::HashSet<&str> = out.iter().filter(|d| d.kind == "pdf").map(|d| d.path.as_str()).collect();
+        cache.lock().unwrap().retain(|k, _| live.contains(k.as_str()));
+    }
     out
 }
 
@@ -833,11 +838,12 @@ fn run_cmd(cmdline: &str, arg: &Path) -> Result<(), String> {
     } else {
         parts.push(a);
     }
-    std::process::Command::new(&parts[0])
-        .args(&parts[1..])
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| format!("{}: {e}", parts[0]))
+    let mut child = std::process::Command::new(&parts[0]).args(&parts[1..]).spawn().map_err(|e| format!("{}: {e}", parts[0]))?;
+    // 끝나기를 기다려 거둔다 — 안 거두면 끝난 자식이 앱이 끝날 때까지 좀비로 남아 열 때마다 쌓였다
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
 }
 
 /// how: "browser"(기본 앱) · "folder"(파일 관리자로 담긴 폴더) · "code"(VS Code)
