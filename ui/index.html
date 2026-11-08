@@ -8,8 +8,32 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{height:100%;margin:0}
+html.framed body{border:1px solid var(--line)}
 body{display:flex;flex-direction:column;background:var(--bg);color:var(--fg);font:14px/1.5 'Noto Sans CJK KR','Malgun Gothic',system-ui,sans-serif}
 #wrap{flex:1;display:flex;min-height:0}
+/* ── 제목줄(메뉴바 + 제목 + 창 버튼) — 창 장식을 끄고 모든 OS 에서 같은 모양으로 그린다 ── */
+#titlebar{flex:none;display:flex;align-items:stretch;height:34px;background:var(--bar);border-bottom:1px solid var(--line);user-select:none}
+#appicon{display:flex;align-items:center;padding:0 8px 0 10px}
+#appicon svg{width:16px;height:16px}
+#menubar{display:flex;align-items:stretch}
+#menubar .mi{display:flex;align-items:center;padding:0 9px;font-size:13px;color:var(--fg);cursor:default;border-radius:4px;margin:4px 0}
+#menubar .mi:hover,#menubar .mi.open{background:var(--line)}
+#ttl{flex:1;display:flex;align-items:center;justify-content:center;font-size:12.5px;color:var(--mut);overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:0 12px;min-width:0}
+#winbtns{display:flex}
+#winbtns button{width:46px;border:0;background:transparent;color:var(--fg);cursor:default;display:flex;align-items:center;justify-content:center}
+#winbtns button:hover{background:var(--line)} #winbtns #wclose:hover{background:#e81123;color:#fff}
+#winbtns svg{width:10px;height:10px;stroke:currentColor;fill:none;stroke-width:1.1}
+#menupop{position:fixed;z-index:50;min-width:250px;padding:4px 0;background:var(--bg);border:1px solid var(--line);border-radius:6px;box-shadow:0 8px 24px #0004;font-size:13px}
+#menupop .it2{display:flex;gap:24px;align-items:center;padding:5px 14px 5px 22px;cursor:default;white-space:nowrap}
+#menupop .it2 .ac{margin-left:auto;color:var(--mut);font-size:12px}
+#menupop .it2.sel{background:var(--acc);color:#fff} #menupop .it2.sel .ac{color:#ffffffcc}
+#menupop .sep{height:1px;background:var(--line);margin:4px 0}
+/* 창 가장자리 크기 조절 손잡이(장식을 끈 창) */
+.rz{position:fixed;z-index:100} html:not(.framed) .rz{display:none}
+.rz.n{top:0;left:6px;right:6px;height:4px;cursor:n-resize} .rz.s{bottom:0;left:6px;right:6px;height:4px;cursor:s-resize}
+.rz.w{left:0;top:6px;bottom:6px;width:4px;cursor:w-resize} .rz.e{right:0;top:6px;bottom:6px;width:4px;cursor:e-resize}
+.rz.nw{left:0;top:0;width:6px;height:6px;cursor:nw-resize} .rz.ne{right:0;top:0;width:6px;height:6px;cursor:ne-resize}
+.rz.sw{left:0;bottom:0;width:6px;height:6px;cursor:sw-resize} .rz.se{right:0;bottom:0;width:6px;height:6px;cursor:se-resize}
 #side{width:380px;min-width:260px;display:flex;flex-direction:column;border-right:1px solid var(--line)}
 #bar{padding:10px;border-bottom:1px solid var(--line);display:flex;gap:6px;align-items:center}
 #q{flex:1;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);font:inherit}
@@ -121,6 +145,19 @@ dialog .note{color:var(--mut);font-size:12px;margin-top:6px}
 #toast{position:fixed;bottom:34px;left:50%;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:6px 14px;border-radius:6px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none}
 #toast.on{opacity:.92}
 </style></head><body>
+<div id="titlebar">
+  <div id="appicon" data-tauri-drag-region><svg viewBox="0 0 16 16"><rect x="1" y="1" width="14" height="14" rx="3" fill="#1d6fd1"/><rect x="4" y="4.5" width="8" height="1.6" rx=".8" fill="#fff"/><rect x="4" y="7.3" width="6" height="1.6" rx=".8" fill="#fff"/><rect x="4" y="10.1" width="4" height="1.6" rx=".8" fill="#fff"/></svg></div>
+  <nav id="menubar"></nav>
+  <div id="ttl" data-tauri-drag-region>LetsView</div>
+  <div id="winbtns">
+    <button id="wmin" title="최소화"><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></button>
+    <button id="wmax" title="최대화"><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9"/></svg></button>
+    <button id="wclose" title="닫기 (Ctrl+Q)"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10"/></svg></button>
+  </div>
+</div>
+<div id="menupop" hidden></div>
+<div class="rz n" data-d="North"></div><div class="rz s" data-d="South"></div><div class="rz w" data-d="West"></div><div class="rz e" data-d="East"></div>
+<div class="rz nw" data-d="NorthWest"></div><div class="rz ne" data-d="NorthEast"></div><div class="rz sw" data-d="SouthWest"></div><div class="rz se" data-d="SouthEast"></div>
 <div id="wrap">
   <div id="side">
     <div id="bar"><input id="q" placeholder="검색 — 제목·경로·본문 (Ctrl+K)" autocomplete="off"><select id="kind"><option value="">전체</option><option value="html">HTML</option><option value="md">MD</option><option value="pdf">PDF</option><option value="image">이미지</option></select></div>
@@ -160,6 +197,7 @@ dialog .note{color:var(--mut);font-size:12px;margin-top:6px}
 <tr><td><kbd>Ctrl+N</kbd></td><td>새 문서</td></tr>
 <tr><td><kbd>Ctrl+E</kbd> · <kbd>Ctrl+S</kbd></td><td>편집 / 보기 전환 · 저장</td></tr>
 <tr><td><kbd>Ctrl+,</kbd></td><td>설정 탭</td></tr>
+<tr><td><kbd>Alt</kbd> · <kbd>F10</kbd></td><td>메뉴바 열기(방향키로 이동)</td></tr>
 <tr><td>가운데 클릭</td><td>탭 닫기</td></tr>
 </table><form method="dialog"><button>닫기</button></form></dialog>
 <dialog id="dlg-about"><h3>LetsView</h3><p>Let's view — 문서 폴더의 HTML·Markdown 문서를 찾고 보고 고치는 앱.<br>Tauri v2 · WebKitGTK · 폴더 변화 실시간 반영</p><p id="about-path" style="color:var(--mut);font-size:12px"></p><form method="dialog"><button>닫기</button></form></dialog>

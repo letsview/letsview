@@ -2,6 +2,11 @@
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 const $ = (id) => document.getElementById(id);
+const win = window.__TAURI__.window.getCurrentWindow();
+// 화면 오류는 터미널로(개발·진단용)
+const uiLog = (m) => window.__TAURI__.core.invoke("ui_log", { msg: String(m) }).catch(() => {});
+window.addEventListener("error", (e) => uiLog(`오류 ${e.message} @${e.lineno}:${e.colno}`));
+window.addEventListener("unhandledrejection", (e) => uiLog(`거부 ${e.reason}`));
 
 // 문서 URL — 앱의 rdoc 프로토콜(문자셋 보장, 상대 링크 유지). v 는 다시 불러오기용(서버는 무시)
 const enc = (p) => p.split("/").map(encodeURIComponent).join("/");
@@ -193,6 +198,7 @@ function activate(p) {
   $("btn-edit").classList.toggle("on", !!t && t.mode === "edit");
   $("btn-save").hidden = !t || t.mode !== "edit";
   $("ptitle").textContent = t ? t.doc.title : "문서를 고르세요";
+  setTitle(t);
   $("ptitle").title = t ? t.path : "";
   renderTabs();
   renderList();
@@ -826,6 +832,10 @@ const MENU = {
   find_prev: () => findStep(-1),
   copy_path: copyPath,
   toggle_side: toggleSide,
+  zoom_in: () => doZoom("in"),
+  zoom_out: () => doZoom("out"),
+  zoom_reset: () => doZoom("reset"),
+  quit: () => win.close(), // 저장 안 된 문서가 있으면 onCloseRequested 가 묻는다
   tab_list: () => ($("tablist").hidden ? openTabList() : closeTabList()),
   next_tab: () => cycle(1),
   prev_tab: () => cycle(-1),
@@ -836,13 +846,15 @@ const MENU = {
   shortcuts: () => $("dlg-keys").showModal(),
   about: () => { $("about-path").textContent = "문서 폴더: " + enabledRoots().map((r) => `${r.name}(${tilde(r.path)})`).join(", "); $("dlg-about").showModal(); },
 };
-listen("menu", (e) => MENU[e.payload]?.());
-listen("zoom", (e) => { ZOOM = e.payload; renderStatus(); });
+async function doZoom(action) {
+  ZOOM = await invoke("zoom", { action });
+  renderStatus();
+  toast(`배율 ${Math.round(ZOOM * 100)}%`);
+}
 listen("docs-changed", () => reload(true));
 listen("watch-status", (e) => setWatch(e.payload ? "ok" : "error"));
 
 // 창 닫기 — 저장 안 된 문서가 있으면 묻는다
-const win = window.__TAURI__.window.getCurrentWindow();
 win.onCloseRequested(async (e) => {
   const n = TABS.filter((t) => t.dirty).length;
   if (!n) return;
@@ -850,19 +862,181 @@ win.onCloseRequested(async (e) => {
   if (await ask(`저장하지 않은 문서 ${n}개가 있습니다. 변경을 버리고 끝낼까요?`, "버리고 끝내기", "저장 안 됨")) win.destroy();
 });
 
-// 앱 창에 초점이 있을 때의 보조 단축키(메뉴 가속기와 겹치지 않는 것만)
+// ── 메뉴바(HTML) · 단축키 ─────────────────────────────────────────────────────
+// 메뉴와 단축키를 이 표 하나로 정의한다. 문서(iframe) 안에서 누른 키는 문서에 넣은 스크립트가 넘겨 준다.
+const MENUS = [
+  ["파일", [["new_doc", "새 문서…", "Ctrl+N"], ["save", "저장", "Ctrl+S"], "-", ["settings", "설정…", "Ctrl+,"], ["reload", "목록 다시 읽기", "F5"], "-",
+    ["close_tab", "탭 닫기", "Ctrl+W"], ["close_others", "다른 탭 모두 닫기"], ["close_all", "모든 탭 닫기", "Ctrl+Shift+W"], "-", ["quit", "끝내기", "Ctrl+Q"]]],
+  ["편집", [["find", "목록 검색", "Ctrl+K"], ["find_in_doc", "문서에서 찾기", "Ctrl+F"], ["find_next", "다음 찾기", "F3"], ["find_prev", "이전 찾기", "Shift+F3"], "-",
+    ["copy_path", "문서 경로 복사", "Ctrl+Shift+C"]]],
+  ["보기", [["toggle_side", "목록 보이기/숨기기", "Ctrl+B"], "-", ["tab_list", "열린 탭 목록…", "Ctrl+Shift+A"], ["next_tab", "다음 탭", "Ctrl+PageDown"], ["prev_tab", "이전 탭", "Ctrl+PageUp"], "-",
+    ["zoom_in", "확대", "Ctrl+="], ["zoom_out", "축소", "Ctrl+-"], ["zoom_reset", "원래 크기", "Ctrl+0"]]],
+  ["문서", [["toggle_edit", "편집 / 보기 전환", "Ctrl+E"], "-", ["open_folder", "담긴 폴더 열기", "Ctrl+Shift+O"], ["open_code", "VS Code 로 열기", "Ctrl+Shift+E"],
+    ["open_browser", "기본 브라우저로 열기", "Ctrl+Shift+B"], "-", ["reload_tab", "문서 다시 불러오기", "Ctrl+R"]]],
+  ["도움말", [["shortcuts", "단축키", "F1"], ["about", "LetsView 정보"]]],
+];
+const ACCEL = new Map();
+for (const [, items] of MENUS) for (const it of items) if (it !== "-" && it[2]) ACCEL.set(it[2], it[0]);
+ACCEL.set("Ctrl+Tab", "next_tab");
+ACCEL.set("Ctrl+Shift+Tab", "prev_tab");
+ACCEL.set("Ctrl+Shift+=", "zoom_in"); // Ctrl++ 로 누른 경우
+
+// 키 이벤트 → "Ctrl+Shift+W" 같은 문자열
+function accelOf(k) {
+  let key = k.key;
+  if (key.length === 1) key = key.toUpperCase();
+  if (key === "+") key = "=";
+  if (key === "_") key = "-";
+  if (key === "<") key = ",";
+  return [k.ctrl && "Ctrl", k.alt && "Alt", k.shift && "Shift", key].filter(Boolean).join("+");
+}
+function runAccel(k) {
+  const id = ACCEL.get(accelOf(k));
+  if (!id || !MENU[id]) return false;
+  closeMenu();
+  MENU[id]();
+  return true;
+}
+
+let menuOpen = -1;
+let menuSel = -1;
+function renderMenubar() {
+  $("menubar").innerHTML = MENUS.map(([t], i) => `<div class="mi${i === menuOpen ? " open" : ""}" data-i="${i}">${t}</div>`).join("");
+}
+function openMenu(i, sel = -1) {
+  menuOpen = (i + MENUS.length) % MENUS.length;
+  menuSel = sel;
+  renderMenubar();
+  const items = MENUS[menuOpen][1];
+  const pop = $("menupop");
+  pop.innerHTML = items.map((it, j) => it === "-" ? `<div class="sep"></div>` :
+    `<div class="it2${j === menuSel ? " sel" : ""}" data-j="${j}"><span>${it[1]}</span><span class="ac">${it[2] || ""}</span></div>`).join("");
+  const r = $("menubar").children[menuOpen].getBoundingClientRect();
+  pop.style.left = r.left + "px";
+  pop.style.top = r.bottom + 2 + "px";
+  pop.hidden = false;
+}
+function closeMenu() {
+  if (menuOpen < 0) return;
+  menuOpen = -1;
+  $("menupop").hidden = true;
+  renderMenubar();
+}
+function moveSel(dir) {
+  const items = MENUS[menuOpen][1];
+  let j = menuSel;
+  for (let n = 0; n < items.length; n++) {
+    j = (j + dir + items.length) % items.length;
+    if (items[j] !== "-") break;
+  }
+  openMenu(menuOpen, j);
+}
+$("menubar").addEventListener("mousedown", (e) => {
+  const mi = e.target.closest(".mi");
+  if (!mi) return;
+  e.preventDefault();
+  // 메뉴바를 다시 그리면 눌린 요소가 문서에서 떨어져, 아래 '바깥 클릭 닫기'가 바깥으로 오인해 바로 닫았다 — 전파를 끊는다
+  e.stopPropagation();
+  const i = Number(mi.dataset.i);
+  if (menuOpen === i) closeMenu();
+  else openMenu(i);
+});
+$("menubar").addEventListener("mouseover", (e) => {
+  const mi = e.target.closest(".mi");
+  if (mi && menuOpen >= 0 && Number(mi.dataset.i) !== menuOpen) openMenu(Number(mi.dataset.i));
+});
+$("menupop").addEventListener("mouseover", (e) => {
+  const it = e.target.closest(".it2");
+  if (it && Number(it.dataset.j) !== menuSel) {
+    menuSel = Number(it.dataset.j);
+    $("menupop").querySelectorAll(".it2").forEach((x) => x.classList.toggle("sel", x === it));
+  }
+});
+$("menupop").addEventListener("click", (e) => {
+  const it = e.target.closest(".it2");
+  if (!it) return;
+  const id = MENUS[menuOpen][1][Number(it.dataset.j)][0];
+  closeMenu();
+  MENU[id]?.();
+});
+document.addEventListener("mousedown", (e) => {
+  if (menuOpen >= 0 && !e.target.closest("#menupop,#menubar")) closeMenu();
+});
+window.addEventListener("blur", () => setTimeout(() => { if (!document.hasFocus()) closeMenu(); }, 0));
+
+// 메뉴가 열려 있을 때의 키(방향키·Enter·Esc)
+function menuKey(e) {
+  if (menuOpen < 0) return false;
+  const k = e.key;
+  if (k === "Escape") closeMenu();
+  else if (k === "ArrowDown") moveSel(1);
+  else if (k === "ArrowUp") moveSel(-1);
+  else if (k === "ArrowRight") openMenu(menuOpen + 1, 0);
+  else if (k === "ArrowLeft") openMenu(menuOpen - 1, 0);
+  else if (k === "Enter" && menuSel >= 0) {
+    const id = MENUS[menuOpen][1][menuSel][0];
+    closeMenu();
+    MENU[id]?.();
+  } else return false;
+  return true;
+}
+
+let altAlone = false;
 document.addEventListener("keydown", (e) => {
+  if (menuKey(e)) { e.preventDefault(); return; }
+  altAlone = e.key === "Alt";
+  if (e.key === "F10" && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); openMenu(0, 0); return; }
+  const k = { key: e.key, ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey, alt: e.altKey };
+  if ((k.ctrl || k.alt || /^F\d+$/.test(e.key)) && runAccel(k)) { e.preventDefault(); e.stopPropagation(); return; }
   if (e.key === "/" && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {
     e.preventDefault();
     focusSearch();
   } else if (e.key === "Escape" && document.activeElement === $("q")) {
     $("q").value = "";
     onQuery();
-  } else if (e.ctrlKey && e.key === "Tab") {
-    e.preventDefault();
-    cycle(e.shiftKey ? -1 : 1);
   }
+}, true);
+// Alt 만 눌렀다 떼면 메뉴바(Windows·VS Code 와 같은 동작)
+document.addEventListener("keyup", (e) => {
+  if (e.key === "Alt" && altAlone) { altAlone = false; menuOpen >= 0 ? closeMenu() : openMenu(0, 0); }
 });
+// 문서(iframe) 안에서 누른 단축키 — 문서에 넣은 스크립트가 넘겨 준다(PDF 뷰어 안은 불가)
+window.addEventListener("message", (e) => {
+  const d = e.data;
+  if (!d || !d.lvKey) return;
+  if (menuKey(d)) return;
+  if (d.key === "Escape") {
+    if (!$("findbar").hidden) closeFind();
+    else if (!$("tablist").hidden) closeTabList();
+    return;
+  }
+  if (d.key === "F10") return openMenu(0, 0);
+  runAccel(d);
+});
+renderMenubar();
+
+// ── 창 버튼·크기 조절·제목 ──────────────────────────────────────────────────
+$("wmin").onclick = () => win.minimize().catch(uiLog);
+$("wmax").onclick = () => win.toggleMaximize().catch(uiLog);
+$("wclose").onclick = () => win.close().catch(uiLog);
+document.querySelectorAll(".rz").forEach((el) => el.addEventListener("mousedown", (e) => {
+  if (e.button === 0) { e.preventDefault(); win.startResizeDragging(el.dataset.d); }
+}));
+const MAX_ICON = '<svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9"/></svg>';
+const RESTORE_ICON = '<svg viewBox="0 0 10 10"><rect x=".5" y="2.5" width="7" height="7"/><path d="M2.5 2.5V.5h7v7h-2"/></svg>';
+async function syncMax() {
+  const m = await win.isMaximized();
+  document.documentElement.classList.toggle("framed", !m);
+  $("wmax").innerHTML = m ? RESTORE_ICON : MAX_ICON;
+  $("wmax").title = m ? "이전 크기로" : "최대화";
+}
+win.onResized(() => syncMax());
+syncMax();
+function setTitle(t) {
+  const title = t ? `${t.doc.title} — LetsView` : "LetsView";
+  $("ttl").textContent = title;
+  win.setTitle(title).catch(() => {});
+}
 
 // ── 시작: 지난번 열어 둔 탭을 되살리고, 실행 인자로 받은 문서가 있으면 그것을 연다 ────────
 (async () => {

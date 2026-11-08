@@ -12,7 +12,10 @@
       {
         "title": "LetsView",
         "width": 1400,
-        "height": 900
+        "height": 900,
+        "decorations": false,
+        "minWidth": 760,
+        "minHeight": 480
       }
     ],
     "security": {

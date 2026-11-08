@@ -485,7 +485,8 @@ fn pct_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// 문서 안 찾기(Ctrl+F) 보조 스크립트 — 앱이 다른 출처(rdoc://)의 문서를 직접 만질 수 없어, 문서에 넣어 두고
+/// 문서 안 보조 스크립트 ① 단축키 전달: 문서(iframe) 안에 초점이 있어도 앱 단축키가 먹도록 Ctrl/Alt/F키·Esc 를 부모에 넘긴다
+/// (복사·붙여넣기 등 Ctrl+A/C/V/X/Z/Y 는 그대로 둔다). ② 문서 안 찾기(Ctrl+F) — 앱이 다른 출처(rdoc://)의 문서를 직접 만질 수 없어, 문서에 넣어 두고
 /// postMessage({lvFind, q, dir}) 로 부린다. 일치를 <mark> 로 감싸고 현재 위치로 스크롤, {lvFound, n, i} 로 답한다.
 const FIND_JS: &str = r#"(function(){
 if(window.__lvFind)return;window.__lvFind=1;
@@ -503,6 +504,11 @@ nodes.forEach(function(n){var s=n.nodeValue,l=s.toLowerCase(),i=0,j,f=document.c
 while((j=l.indexOf(ql,i))>=0){f.appendChild(document.createTextNode(s.slice(i,j)));var m=document.createElement('mark');m.className='__lvf';m.textContent=s.slice(j,j+q.length);f.appendChild(m);marks.push(m);i=j+q.length;}
 f.appendChild(document.createTextNode(s.slice(i)));n.parentNode.replaceChild(f,n);});}
 function go(d){if(!marks.length)return;if(cur>=0)marks[cur].classList.remove('__cur');cur=(cur+d+marks.length)%marks.length;var m=marks[cur];m.classList.add('__cur');m.scrollIntoView({block:'center'});}
+document.addEventListener('keydown',function(e){var k=e.key,c=e.ctrlKey||e.metaKey;
+if(!(c||e.altKey||/^F[0-9]+$/.test(k)||k==='Escape'))return;
+if(c&&!e.shiftKey&&!e.altKey&&/^[acvxzy]$/i.test(k))return;
+if(k==='Control'||k==='Shift'||k==='Alt'||k==='Meta')return;
+e.preventDefault();parent.postMessage({lvKey:1,key:k,code:e.code,ctrl:c,shift:e.shiftKey,alt:e.altKey},'*');},true);
 window.addEventListener('message',function(e){var d=e.data;if(!d||!d.lvFind)return;
 if(d.lvFind==='clear')clear();else if(d.q!==last){build(d.q);go(1);}else if(d.dir)go(d.dir);
 e.source.postMessage({lvFound:1,n:marks.length,i:cur+1,q:last},'*');});
@@ -932,63 +938,29 @@ fn start_watch_loop(app: tauri::AppHandle, rx: mpsc::Receiver<notify::Result<not
     });
 }
 
-/// 메뉴바. 항목 id 는 화면(app.js)의 "menu" 이벤트 처리와 짝이다. 끝내기·배율은 여기서 처리한다.
-fn build_menu(app: &tauri::App) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
-    use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
-    let it = |id: &str, label: &str, accel: Option<&str>| {
-        let b = MenuItemBuilder::with_id(id, label);
-        match accel {
-            Some(a) => b.accelerator(a).build(app),
-            None => b.build(app),
+/// 화면 쪽 오류·진단을 터미널(stderr)로 — 개발용
+#[tauri::command]
+fn ui_log(msg: String) {
+    eprintln!("[ui] {msg}");
+}
+
+/// 화면 배율 바꾸기 — 메뉴(HTML)·단축키에서 부른다. action: "in" | "out" | "reset". 반환: 새 배율
+#[tauri::command]
+fn zoom(action: String, app: tauri::AppHandle, z: State<Zoom>) -> f64 {
+    let v = {
+        let mut cur = z.0.lock().unwrap();
+        *cur = match action.as_str() {
+            "in" => (*cur * 1.1 * 100.0).round() / 100.0,
+            "out" => (*cur / 1.1 * 100.0).round() / 100.0,
+            _ => 1.0,
         }
+        .clamp(0.5, 2.5);
+        *cur
     };
-    let sep = || PredefinedMenuItem::separator(app);
-    let file = SubmenuBuilder::new(app, "파일")
-        .item(&it("new_doc", "새 문서…", Some("CmdOrCtrl+N"))?)
-        .item(&it("save", "저장", Some("CmdOrCtrl+S"))?)
-        .item(&sep()?)
-        .item(&it("settings", "설정…", Some("CmdOrCtrl+,"))?)
-        .item(&it("reload", "목록 다시 읽기", Some("F5"))?)
-        .item(&sep()?)
-        .item(&it("close_tab", "탭 닫기", Some("CmdOrCtrl+W"))?)
-        .item(&it("close_others", "다른 탭 모두 닫기", None)?)
-        .item(&it("close_all", "모든 탭 닫기", Some("CmdOrCtrl+Shift+W"))?)
-        .item(&sep()?)
-        .item(&it("quit", "끝내기", Some("CmdOrCtrl+Q"))?)
-        .build()?;
-    let edit = SubmenuBuilder::new(app, "편집")
-        .item(&it("find", "검색", Some("CmdOrCtrl+K"))?)
-        .item(&it("copy_path", "문서 경로 복사", Some("CmdOrCtrl+Shift+C"))?)
-        .item(&sep()?)
-        .item(&it("find_in_doc", "문서에서 찾기", Some("CmdOrCtrl+F"))?)
-        .item(&it("find_next", "다음 찾기", Some("F3"))?)
-        .item(&it("find_prev", "이전 찾기", Some("Shift+F3"))?)
-        .build()?;
-    let view = SubmenuBuilder::new(app, "보기")
-        .item(&it("toggle_side", "목록 보이기/숨기기", Some("CmdOrCtrl+B"))?)
-        .item(&sep()?)
-        .item(&it("tab_list", "열린 탭 목록…", Some("CmdOrCtrl+Shift+A"))?)
-        .item(&it("next_tab", "다음 탭", Some("CmdOrCtrl+PageDown"))?)
-        .item(&it("prev_tab", "이전 탭", Some("CmdOrCtrl+PageUp"))?)
-        .item(&sep()?)
-        .item(&it("zoom_in", "확대", Some("CmdOrCtrl+="))?)
-        .item(&it("zoom_out", "축소", Some("CmdOrCtrl+-"))?)
-        .item(&it("zoom_reset", "원래 크기", Some("CmdOrCtrl+0"))?)
-        .build()?;
-    let doc = SubmenuBuilder::new(app, "문서")
-        .item(&it("toggle_edit", "편집 / 보기 전환", Some("CmdOrCtrl+E"))?)
-        .item(&sep()?)
-        .item(&it("open_folder", "담긴 폴더 열기", Some("CmdOrCtrl+Shift+O"))?)
-        .item(&it("open_code", "VS Code 로 열기", Some("CmdOrCtrl+Shift+E"))?)
-        .item(&it("open_browser", "기본 브라우저로 열기", Some("CmdOrCtrl+Shift+B"))?)
-        .item(&sep()?)
-        .item(&it("reload_tab", "문서 다시 불러오기", Some("CmdOrCtrl+R"))?)
-        .build()?;
-    let help = SubmenuBuilder::new(app, "도움말")
-        .item(&it("shortcuts", "단축키", Some("F1"))?)
-        .item(&it("about", "LetsView 정보", None)?)
-        .build()?;
-    MenuBuilder::new(app).items(&[&file, &edit, &view, &doc, &help]).build()
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.set_zoom(v);
+    }
+    v
 }
 
 fn main() {
@@ -1001,39 +973,14 @@ fn main() {
         .manage(Zoom(Mutex::new(1.0)))
         .register_uri_scheme_protocol("rdoc", |_ctx, request| serve_rdoc(&request))
         .setup(|app| {
-            let menu = build_menu(app)?;
-            app.set_menu(menu)?;
-            app.on_menu_event(|app, event| {
-                let id = event.id().as_ref().to_string();
-                let zoom = |f: &dyn Fn(f64) -> f64| {
-                    let z = {
-                        let st = app.state::<Zoom>();
-                        let mut z = st.0.lock().unwrap();
-                        *z = f(*z).clamp(0.5, 2.5);
-                        *z
-                    };
-                    if let Some(w) = app.get_webview_window("main") {
-                        let _ = w.set_zoom(z);
-                    }
-                    let _ = app.emit("zoom", z);
-                };
-                match id.as_str() {
-                    "quit" => app.exit(0),
-                    "zoom_in" => zoom(&|z| (z * 1.1 * 100.0).round() / 100.0),
-                    "zoom_out" => zoom(&|z| (z / 1.1 * 100.0).round() / 100.0),
-                    "zoom_reset" => zoom(&|_| 1.0),
-                    _ => {
-                        let _ = app.emit("menu", id);
-                    }
-                }
-            });
+            // 메뉴바·제목줄·창 버튼은 화면(HTML)이 그린다 — 모든 OS 에서 같은 모양(창 장식은 tauri.conf 에서 끔)
             start_watch_loop(app.handle().clone(), rx);
             arm_watcher(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             list_docs, search, render_md, find_js, render_md_text, open_with, initial_path, watch_status,
-            read_text, write_text, create_doc, list_dirs, get_config, set_config
+            read_text, write_text, create_doc, list_dirs, get_config, set_config, zoom, ui_log
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
