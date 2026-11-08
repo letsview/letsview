@@ -17,6 +17,10 @@ let TABS = [];
 let ACTIVE = null;
 let ZOOM = 1.0;
 let lastChange = null;
+let CONF = null; // 현재 설정(get_config/set_config)
+let DEFAULTS = null;
+let CONF_INFO = {};
+const SETTINGS = "lv:settings"; // 설정 탭의 경로 자리 표시
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const day = (t) => new Date(t * 1000).toLocaleString("ko-KR", { year: "2-digit", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
@@ -80,6 +84,7 @@ function renderList() {
   const metaHit = (d) => ws.every((w) => (d.title + " " + d.rel).toLowerCase().includes(w));
   ROWS = DOCS.filter((d) => (!k || d.kind === k) && (!ws.length || metaHit(d) || (HITS && HITS[d.path])));
   if (ws.length) ROWS.sort((a, b) => (metaHit(b) - metaHit(a)) || ((HITS?.[b.path]?.count || 0) - (HITS?.[a.path]?.count || 0)) || (b.mtime - a.mtime));
+  else if (CONF?.sort === "name") ROWS.sort((a, b) => a.title.localeCompare(b.title, "ko"));
   const pending = ws.length && HITS === null ? " · 본문 검색 중…" : "";
   $("count").textContent = `${ROWS.length} / ${DOCS.length}개${pending}`;
   const open = new Set(TABS.map((t) => t.path));
@@ -112,6 +117,7 @@ const tabOf = (p) => TABS.find((t) => t.path === p);
 const activeTab = () => tabOf(ACTIVE);
 
 async function load(tab, bust) {
+  if (tab.special) return;
   const d = tab.doc;
   if (d.kind === "html") {
     tab.frame.removeAttribute("srcdoc");
@@ -149,7 +155,7 @@ function activate(p) {
   for (const t of TABS) showPane(t, t.path === ACTIVE);
   const t = activeTab();
   $("empty").hidden = !!t;
-  $("acts").hidden = !t || t.gone;
+  $("acts").hidden = !t || t.gone || !!t.special;
   $("btn-edit").textContent = t && t.mode === "edit" ? "보기" : "편집";
   $("btn-edit").classList.toggle("on", !!t && t.mode === "edit");
   $("btn-save").hidden = !t || t.mode !== "edit";
@@ -190,7 +196,7 @@ function cycle(dir) {
 
 function renderTabs() {
   $("tabs").innerHTML = TABS.map((t) => `<div class="tab${t.path === ACTIVE ? " on" : ""}${t.gone ? " gone" : ""}" data-p="${esc(t.path)}" title="${esc(t.doc.rel)}${t.gone ? " (삭제됨)" : ""}">
-    <span class="k ${t.doc.kind}"></span><span class="tt">${t.mode === "edit" ? "✎ " : ""}${esc(t.doc.title)}</span>${t.dirty ? '<span class="dirty" title="저장 안 됨">●</span>' : ""}<span class="x" title="닫기 (Ctrl+W)">×</span></div>`).join("");
+    <span class="k ${t.special ? "set" : t.doc.kind}"></span><span class="tt">${t.mode === "edit" ? "✎ " : ""}${esc(t.doc.title)}</span>${t.dirty ? '<span class="dirty" title="저장 안 됨">●</span>' : ""}<span class="x" title="닫기 (Ctrl+W)">×</span></div>`).join("");
 }
 
 function persist() {
@@ -221,14 +227,19 @@ async function enterEdit(t) {
     box.innerHTML = `<textarea spellcheck="false"></textarea><iframe></iframe>`;
     $("frames").appendChild(box);
     t.ed = { box, ta: box.querySelector("textarea"), pv: box.querySelector("iframe") };
+    applyEditorStyle(t);
     t.ed.ta.addEventListener("input", () => {
       if (!t.dirty) { t.dirty = true; renderTabs(); renderStatus(); }
       preview(t);
+      if (CONF?.autosave) {
+        clearTimeout(t.autosave);
+        t.autosave = setTimeout(() => t.dirty && save(t, true), 1500);
+      }
     });
     t.ed.ta.addEventListener("keydown", (e) => {
       if (e.key === "Tab" && !e.ctrlKey) {
         e.preventDefault();
-        document.execCommand("insertText", false, "  ");
+        document.execCommand("insertText", false, " ".repeat(CONF?.tab_size || 2));
       }
     });
   }
@@ -262,8 +273,13 @@ async function toggleEdit() {
   }
 }
 
-async function save() {
-  const t = activeTab();
+function applyEditorStyle(t) {
+  if (!t.ed || !CONF) return;
+  t.ed.ta.style.fontSize = CONF.editor_font_size + "px";
+  t.ed.ta.style.tabSize = CONF.tab_size;
+}
+
+async function save(t = activeTab(), auto = false) {
   if (!t || t.mode !== "edit") return;
   const args = { path: t.path, text: t.ed.ta.value, baseMtime: t.base, force: false };
   try {
@@ -276,7 +292,7 @@ async function save() {
   t.dirty = false;
   t.conflict = false;
   t.doc = { ...t.doc, mtime: t.base };
-  toast("저장됨");
+  if (!auto) toast("저장됨");
   renderTabs();
   renderStatus();
 }
@@ -308,33 +324,119 @@ $("new-ok").onclick = async () => {
 };
 $("new-name").addEventListener("keydown", (e) => { if (e.key === "Enter") $("new-ok").click(); });
 
-async function openSettings() {
-  const s = await invoke("get_settings");
-  $("set-root").value = s.root;
-  $("set-root").dataset.def = s.default_root;
-  $("set-note").textContent = `설정 파일: ${tilde(s.config_path)} · 기본값: ${tilde(s.default_root)}`;
-  $("set-err").textContent = "";
-  $("dlg-set").showModal();
+// 설정 탭 — 항목을 바꾸면 바로 저장·적용된다(set_config). 바꾼 키 하나만 보낸다.
+const FIELDS = [
+  ["일반", [
+    { k: "root", t: "dir", l: "문서 폴더", h: "목록·검색·감시 대상. ~ 를 쓸 수 있다" },
+    { k: "restore_tabs", t: "bool", l: "지난 탭 복원", h: "시작할 때 지난번 열어 둔 탭을 다시 연다" },
+  ]],
+  ["목록·검색", [
+    { k: "exclude", t: "lines", l: "제외 패턴", h: "한 줄에 하나. 파일·폴더 이름에 맞춘다(* ? 와일드카드, 대소문자 무시)" },
+    { k: "max_size_mb", t: "num", l: "최대 크기 (MB)", h: "이보다 큰 파일은 문서로 보지 않는다(1–500)", min: 1, max: 500 },
+    { k: "sort", t: "sel", l: "목록 정렬", h: "검색어가 없을 때", o: [["mtime", "최신순"], ["name", "제목순"]] },
+  ]],
+  ["편집", [
+    { k: "editor_font_size", t: "num", l: "글꼴 크기 (px)", min: 9, max: 32 },
+    { k: "tab_size", t: "num", l: "탭 크기 (칸)", h: "Tab 키로 넣는 공백 수", min: 1, max: 8 },
+    { k: "autosave", t: "bool", l: "자동 저장", h: "입력이 멈추고 1.5 초 뒤 저장. 디스크에서 바뀐 파일은 확인을 받는다" },
+  ]],
+  ["외부 프로그램", [
+    { k: "code_cmd", t: "text", l: "편집기 명령", h: "'VS Code' 버튼. {path} 자리에 경로, 없으면 맨 뒤" },
+    { k: "browser_cmd", t: "text", l: "브라우저 명령", h: "'브라우저' 버튼. 예: google-chrome --new-window" },
+    { k: "folder_cmd", t: "text", l: "폴더 열기 명령", h: "'폴더 열기' 버튼. 예: nautilus" },
+  ]],
+  ["화면", [
+    { k: "theme", t: "sel", l: "테마", o: [["system", "시스템 설정 따르기"], ["light", "밝게"], ["dark", "어둡게"]] },
+  ]],
+];
+
+function fieldHtml(f) {
+  const v = CONF[f.k];
+  let input;
+  if (f.t === "bool") input = `<label><input type="checkbox" data-k="${f.k}" ${v ? "checked" : ""}> 사용</label>`;
+  else if (f.t === "num") input = `<input type="number" data-k="${f.k}" value="${v}" min="${f.min}" max="${f.max}">`;
+  else if (f.t === "sel") input = `<select data-k="${f.k}">${f.o.map(([x, y]) => `<option value="${x}" ${x === v ? "selected" : ""}>${y}</option>`).join("")}</select>`;
+  else if (f.t === "lines") input = `<textarea data-k="${f.k}" spellcheck="false">${esc(v.join("\n"))}</textarea>`;
+  else if (f.t === "dir") input = `<div class="row"><input type="text" data-k="${f.k}" value="${esc(v)}" spellcheck="false"><button data-act="browse">찾아보기…</button><button data-act="default-root">기본값</button></div>`;
+  else input = `<input type="text" data-k="${f.k}" value="${esc(v)}" spellcheck="false">`;
+  return `<div class="f"><div class="lb">${f.l}${f.h ? `<small>${f.h}</small>` : ""}</div><div>${input}</div><div class="msg" data-m="${f.k}"></div></div>`;
 }
-$("set-cancel").onclick = () => $("dlg-set").close();
-$("set-default").onclick = () => { $("set-root").value = $("set-root").dataset.def; };
-$("set-browse").onclick = async () => {
-  const p = await window.__TAURI__.dialog.open({ directory: true, defaultPath: $("set-root").value });
-  if (p) $("set-root").value = p;
-};
-$("set-ok").onclick = async () => {
+
+function renderSettings(pane) {
+  pane.innerHTML = `<div class="in"><h2>설정</h2><p class="lead">바꾸면 바로 저장되고 적용됩니다.</p>
+    ${FIELDS.map(([title, fs]) => `<section><h3>${title}</h3>${fs.map(fieldHtml).join("")}</section>`).join("")}
+    <div class="foot"><span>설정 파일: ${esc(tilde(CONF_INFO.config_path || ""))}</span><button data-act="reset">모두 기본값으로</button></div></div>`;
+}
+
+async function setConf(patch, key, pane) {
+  const m = key && pane.querySelector(`[data-m="${key}"]`);
   try {
-    const root = await invoke("set_root", { root: $("set-root").value });
-    $("dlg-set").close();
-    // 새 폴더 밖 탭은 닫는다(저장 안 된 것은 남긴다)
-    for (const t of [...TABS]) if (!t.path.startsWith(root + "/") && !t.dirty) dropTab(t);
-    ROOT = root;
-    await reload(false);
-    toast(`문서 폴더: ${tilde(root)}`);
+    const prevRoot = CONF.root;
+    CONF = await invoke("set_config", { patch });
+    applyConf();
+    if (CONF.root !== prevRoot) {
+      for (const t of [...TABS]) if (!t.special && !t.path.startsWith(CONF.root + "/") && !t.dirty) dropTab(t);
+      await reload(false);
+    } else renderList();
+    if (m) { m.className = "msg ok"; m.textContent = "저장됨"; setTimeout(() => { if (m.textContent === "저장됨") m.textContent = ""; }, 1500); }
+    return true;
   } catch (e) {
-    $("set-err").textContent = String(e);
+    if (m) { m.className = "msg err"; m.textContent = String(e); }
+    else toast(String(e));
+    return false;
   }
-};
+}
+
+function bindSettings(pane) {
+  pane.addEventListener("change", async (e) => {
+    const el = e.target.closest("[data-k]");
+    if (!el) return;
+    const k = el.dataset.k;
+    const v = el.type === "checkbox" ? el.checked : el.type === "number" ? Number(el.value) : el.tagName === "TEXTAREA" ? el.value.split("\n") : el.value;
+    const ok = await setConf({ [k]: v }, k, pane);
+    if (ok && (k === "root" || k === "exclude")) {
+      const f = pane.querySelector(`[data-k="${k}"]`);
+      f.value = k === "root" ? CONF.root : CONF.exclude.join("\n"); // 정리된 값으로(~ 풀기·빈 줄 제거)
+    }
+  });
+  pane.addEventListener("click", async (e) => {
+    const act = e.target.closest("[data-act]")?.dataset.act;
+    if (act === "browse") {
+      const p = await window.__TAURI__.dialog.open({ directory: true, defaultPath: CONF.root });
+      if (p) { pane.querySelector('[data-k="root"]').value = p; await setConf({ root: p }, "root", pane); }
+    } else if (act === "default-root") {
+      pane.querySelector('[data-k="root"]').value = CONF_INFO.default_root;
+      await setConf({ root: CONF_INFO.default_root }, "root", pane);
+    } else if (act === "reset") {
+      if (!(await ask("모든 설정을 기본값으로 되돌릴까요?", "되돌리기"))) return;
+      if (await setConf({ ...DEFAULTS }, null, pane)) { renderSettings(pane); toast("기본값으로 되돌렸습니다"); }
+    }
+  });
+}
+
+function openSettings() {
+  let t = tabOf(SETTINGS);
+  if (!t) {
+    const pane = document.createElement("div");
+    pane.className = "settings";
+    pane.hidden = true;
+    $("frames").appendChild(pane);
+    renderSettings(pane);
+    bindSettings(pane);
+    t = { path: SETTINGS, special: true, doc: { title: "설정", kind: "set", rel: "설정", size: 0, mtime: 0 }, frame: pane, gone: false, mode: "view", ed: null, dirty: false };
+    TABS.push(t);
+  }
+  activate(SETTINGS);
+}
+
+// 설정을 화면에 반영(테마·편집기)
+function applyConf() {
+  if (!CONF) return;
+  if (CONF.theme === "system") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = CONF.theme;
+  ROOT = CONF.root;
+  for (const t of TABS) applyEditorStyle(t);
+}
 
 // ── 상태바 ─────────────────────────────────────────────────────────────────
 function renderStatus() {
@@ -345,6 +447,11 @@ function renderStatus() {
   const nDirty = TABS.filter((t) => t.dirty).length;
   $("st-tabs").textContent = TABS.length ? `탭 ${TABS.length}${nDirty ? ` · 저장 안 됨 ${nDirty}` : ""}` : "";
   const t = activeTab();
+  if (t?.special) {
+    $("st-doc").textContent = "설정 — 바꾸면 바로 저장됩니다";
+    $("st-zoom").textContent = ZOOM !== 1 ? `배율 ${Math.round(ZOOM * 100)}%` : "";
+    return;
+  }
   const st = t ? (t.mode === "edit" ? (t.dirty ? " · 편집 중(수정됨)" : " · 편집 중") : "") + (t.conflict ? " · 디스크에서 바뀜" : "") + (t.gone ? " · 삭제됨" : "") : "";
   $("st-doc").textContent = t ? `${t.doc.rel} · ${size(t.doc.size)} · 수정 ${day(t.doc.mtime)}${st}` : "";
   $("st-doc").title = t ? t.path : "";
@@ -362,6 +469,7 @@ async function reload(fromWatch) {
   DOCS = await invoke("list_docs");
   const byPath = new Map(DOCS.map((d) => [d.path, d]));
   for (const t of TABS) {
+    if (t.special) continue;
     const d = byPath.get(t.path);
     if (!d) { t.gone = true; continue; }
     const changed = d.mtime !== t.doc.mtime;
@@ -489,17 +597,21 @@ document.addEventListener("keydown", (e) => {
 // ── 시작: 지난번 열어 둔 탭을 되살리고, 실행 인자로 받은 문서가 있으면 그것을 연다 ────────
 (async () => {
   if (store.get(LS.side) === false) $("side").hidden = true;
-  ROOT = (await invoke("get_settings")).root;
+  CONF_INFO = await invoke("get_config");
+  CONF = CONF_INFO.config;
+  DEFAULTS = CONF_INFO.defaults;
+  applyConf();
   setWatch(await invoke("watch_status"));
   DOCS = await invoke("list_docs");
   const byPath = new Map(DOCS.map((d) => [d.path, d]));
   const prev = store.get(LS.active); // openDoc 가 저장값을 덮기 전에 읽는다
-  for (const p of store.get(LS.tabs) || []) {
+  for (const p of CONF.restore_tabs ? store.get(LS.tabs) || [] : []) {
+    if (p === SETTINGS) { openSettings(); continue; }
     const d = byPath.get(p);
     if (d) openDoc(d);
   }
   const first = await invoke("initial_path");
   const d0 = first && byPath.get(first);
   if (d0) openDoc(d0);
-  else activate(prev && tabOf(prev) ? prev : TABS.length ? TABS[TABS.length - 1].path : null);
+  else activate(CONF.restore_tabs && prev && tabOf(prev) ? prev : TABS.length ? TABS[TABS.length - 1].path : null);
 })();

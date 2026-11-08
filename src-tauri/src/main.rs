@@ -34,11 +34,54 @@ struct Hit {
 #[derive(Default)]
 struct Index(Mutex<HashMap<String, (u64, String)>>);
 
-const MAX_SIZE: u64 = 20 * 1024 * 1024; // 이보다 큰 파일은 문서가 아니라 데이터로 본다
+// ── 설정 ────────────────────────────────────────────────────────────────────
+// 설정 파일: $XDG_CONFIG_HOME/letsview/config.json (없으면 ~/.config/…). 빠진 키는 기본값으로 채운다.
+// 화면의 설정 탭에서 항목을 바꾸는 즉시 set_config 로 저장·적용된다.
+#[derive(Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+struct Config {
+    /// 문서 폴더
+    root: PathBuf,
+    /// 목록에서 뺄 파일·폴더 이름 패턴(* ? 와일드카드, 대소문자 무시)
+    exclude: Vec<String>,
+    /// 이보다 큰 파일은 문서가 아니라 데이터로 본다(MB)
+    max_size_mb: u64,
+    /// 목록 기본 정렬: "mtime"(최신순) | "name"(이름순)
+    sort: String,
+    editor_font_size: u32,
+    tab_size: u32,
+    /// 편집 중 입력이 멈추고 1.5 s 뒤 자동 저장
+    autosave: bool,
+    /// 외부 프로그램 — {path} 가 있으면 그 자리에, 없으면 맨 뒤에 경로를 붙인다
+    code_cmd: String,
+    browser_cmd: String,
+    folder_cmd: String,
+    /// "system" | "light" | "dark"
+    theme: String,
+    /// 시작할 때 지난번 탭 복원
+    restore_tabs: bool,
+}
 
-// ── 문서 폴더(설정) ─────────────────────────────────────────────────────────
-// 설정 파일: $XDG_CONFIG_HOME/letsview/config.json (없으면 ~/.config/…) — {"root": "/home/…/reports"}
-static ROOT: OnceLock<RwLock<PathBuf>> = OnceLock::new();
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            root: default_root(),
+            exclude: vec![".*".into(), "node_modules".into(), "__pycache__".into(), "*.bak*".into()],
+            max_size_mb: 20,
+            sort: "mtime".into(),
+            editor_font_size: 13,
+            tab_size: 2,
+            autosave: false,
+            code_cmd: "code".into(),
+            browser_cmd: "xdg-open".into(),
+            folder_cmd: "xdg-open".into(),
+            theme: "system".into(),
+            restore_tabs: true,
+        }
+    }
+}
+
+static CONFIG: OnceLock<RwLock<Config>> = OnceLock::new();
 
 fn home() -> PathBuf {
     PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/".into()))
@@ -53,17 +96,110 @@ fn config_path() -> PathBuf {
     base.join("letsview").join("config.json")
 }
 
-fn load_root() -> PathBuf {
-    fs::read_to_string(config_path())
+fn load_config() -> Config {
+    let mut c: Config = fs::read_to_string(config_path())
         .ok()
-        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-        .and_then(|v| v.get("root").and_then(|r| r.as_str()).map(PathBuf::from))
-        .filter(|p| p.is_dir())
-        .unwrap_or_else(default_root)
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
+    if !c.root.is_dir() {
+        c.root = default_root();
+    }
+    c
+}
+
+fn config_lock() -> &'static RwLock<Config> {
+    CONFIG.get_or_init(|| RwLock::new(load_config()))
+}
+
+fn cfg() -> Config {
+    config_lock().read().unwrap().clone()
 }
 
 fn reports_root() -> PathBuf {
-    ROOT.get_or_init(|| RwLock::new(load_root())).read().unwrap().clone()
+    cfg().root
+}
+
+fn expand_home(raw: &str) -> PathBuf {
+    let raw = raw.trim();
+    if raw == "~" {
+        home()
+    } else if let Some(rest) = raw.strip_prefix("~/") {
+        home().join(rest)
+    } else {
+        PathBuf::from(raw)
+    }
+}
+
+/// 현재 설정에 부분 변경(patch)을 덮어 검증한 새 설정. 화면은 바꾼 키 하나만 보낸다.
+fn apply_patch(cur: &Config, patch: &serde_json::Value) -> Result<Config, String> {
+    let mut v = serde_json::to_value(cur).map_err(|e| e.to_string())?;
+    let (Some(obj), Some(p)) = (v.as_object_mut(), patch.as_object()) else { return Err("설정 형식 오류".into()) };
+    for (k, val) in p {
+        if !obj.contains_key(k) {
+            return Err(format!("모르는 설정: {k}"));
+        }
+        obj.insert(k.clone(), val.clone());
+    }
+    let mut c: Config = serde_json::from_value(v).map_err(|e| format!("값 형식 오류: {e}"))?;
+    let root = expand_home(&c.root.to_string_lossy());
+    c.root = fs::canonicalize(&root).map_err(|e| format!("문서 폴더 {}: {e}", root.display()))?;
+    if !c.root.is_dir() {
+        return Err(format!("폴더가 아님: {}", c.root.display()));
+    }
+    c.exclude = c.exclude.iter().map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect();
+    let bad = |what: &str| Err(format!("{what} 값이 범위를 벗어남"));
+    if !(1..=500).contains(&c.max_size_mb) {
+        return bad("최대 크기(1–500 MB)");
+    }
+    if !["mtime", "name"].contains(&c.sort.as_str()) {
+        return bad("정렬");
+    }
+    if !["system", "light", "dark"].contains(&c.theme.as_str()) {
+        return bad("화면 테마");
+    }
+    if !(9..=32).contains(&c.editor_font_size) {
+        return bad("편집기 글꼴 크기(9–32)");
+    }
+    if !(1..=8).contains(&c.tab_size) {
+        return bad("탭 크기(1–8)");
+    }
+    for (name, cmd) in [("VS Code", &c.code_cmd), ("브라우저", &c.browser_cmd), ("폴더", &c.folder_cmd)] {
+        if cmd.trim().is_empty() {
+            return Err(format!("{name} 명령이 비어 있음"));
+        }
+    }
+    Ok(c)
+}
+
+/// 와일드카드(* ?) 이름 비교, 대소문자 무시
+fn glob_match(pat: &str, name: &str) -> bool {
+    let p: Vec<char> = pat.to_lowercase().chars().collect();
+    let n: Vec<char> = name.to_lowercase().chars().collect();
+    let (mut i, mut j, mut star, mut mark) = (0usize, 0usize, None::<usize>, 0usize);
+    while j < n.len() {
+        if i < p.len() && (p[i] == '?' || p[i] == n[j]) {
+            i += 1;
+            j += 1;
+        } else if i < p.len() && p[i] == '*' {
+            star = Some(i);
+            mark = j;
+            i += 1;
+        } else if let Some(s) = star {
+            i = s + 1;
+            mark += 1;
+            j = mark;
+        } else {
+            return false;
+        }
+    }
+    while i < p.len() && p[i] == '*' {
+        i += 1;
+    }
+    i == p.len()
+}
+
+fn excluded(name: &str, c: &Config) -> bool {
+    c.exclude.iter().any(|pat| glob_match(pat, name))
 }
 
 /// 경로가 문서 폴더 안인가 — 심볼릭 링크를 풀어 비교한다. 아직 없는 파일은 상위 폴더로 판단.
@@ -73,15 +209,8 @@ fn within_root(p: &Path) -> bool {
     real.map(|r| r.starts_with(&root)).unwrap_or(false)
 }
 
-fn skip_dir(name: &str) -> bool {
-    name.starts_with('.') || name == "node_modules" || name == "__pycache__"
-}
-
 fn doc_kind(name: &str) -> Option<&'static str> {
     let l = name.to_lowercase();
-    if l.contains(".bak") {
-        return None;
-    }
     if l.ends_with(".html") || l.ends_with(".htm") {
         Some("html")
     } else if l.ends_with(".md") {
@@ -157,20 +286,25 @@ fn html_to_text(html: &str) -> String {
 }
 
 fn scan() -> Vec<Doc> {
-    let root = reports_root();
+    let conf = cfg();
+    let root = conf.root.clone();
+    let max_size = conf.max_size_mb * 1024 * 1024;
     let mut out = Vec::new();
     let walker = WalkDir::new(&root)
         .follow_links(false)
         .into_iter()
-        .filter_entry(|e| !(e.file_type().is_dir() && e.depth() > 0 && skip_dir(&e.file_name().to_string_lossy())));
+        .filter_entry(|e| !(e.file_type().is_dir() && e.depth() > 0 && excluded(&e.file_name().to_string_lossy(), &conf)));
     for e in walker.flatten() {
         if !e.file_type().is_file() {
             continue;
         }
         let name = e.file_name().to_string_lossy().to_string();
         let Some(kind) = doc_kind(&name) else { continue };
+        if excluded(&name, &conf) {
+            continue;
+        }
         let Ok(meta) = e.metadata() else { continue };
-        if meta.len() > MAX_SIZE {
+        if meta.len() > max_size {
             continue;
         }
         let text = head(e.path(), 64 * 1024);
@@ -402,11 +536,12 @@ fn create_doc(dir: String, name: String, kind: String, title: String) -> Result<
 /// 새 문서 대화상자의 폴더 후보(문서 폴더 기준, 깊이 3까지)
 #[tauri::command]
 fn list_dirs() -> Vec<String> {
-    let root = reports_root();
+    let conf = cfg();
+    let root = conf.root.clone();
     let mut out: Vec<String> = WalkDir::new(&root)
         .max_depth(3)
         .into_iter()
-        .filter_entry(|e| !(e.depth() > 0 && skip_dir(&e.file_name().to_string_lossy())))
+        .filter_entry(|e| !(e.depth() > 0 && excluded(&e.file_name().to_string_lossy(), &conf)))
         .flatten()
         .filter(|e| e.file_type().is_dir() && e.depth() > 0)
         .map(|e| e.path().strip_prefix(&root).unwrap_or(e.path()).to_string_lossy().into_owned())
@@ -422,42 +557,65 @@ fn render_md_text(text: String) -> String {
 }
 
 #[derive(Serialize)]
-struct Settings {
-    root: String,
+struct ConfigView {
+    config: Config,
     default_root: String,
     config_path: String,
+    defaults: Config,
 }
 
 #[tauri::command]
-fn get_settings() -> Settings {
-    Settings {
-        root: reports_root().to_string_lossy().into_owned(),
+fn get_config() -> ConfigView {
+    ConfigView {
+        config: cfg(),
         default_root: default_root().to_string_lossy().into_owned(),
         config_path: config_path().to_string_lossy().into_owned(),
+        defaults: Config::default(),
     }
 }
 
-/// 문서 폴더 바꾸기 — 설정 파일에 저장하고, 색인을 비우고, 감시를 새 폴더로 옮긴다.
+/// 설정 바꾸기 — 바꾼 키만 받아 검증·저장하고 바로 적용한다.
+/// 문서 폴더·제외 패턴·최대 크기가 바뀌면 색인을 비우고 목록을 다시 읽게 한다(폴더면 감시도 옮긴다).
 #[tauri::command]
-fn set_root(root: String, app: tauri::AppHandle, index: State<Index>) -> Result<String, String> {
-    let raw = root.trim();
-    let expanded = if let Some(rest) = raw.strip_prefix("~/") { home().join(rest) } else { PathBuf::from(raw) };
-    let p = fs::canonicalize(&expanded).map_err(|e| format!("{}: {e}", expanded.display()))?;
-    if !p.is_dir() {
-        return Err(format!("폴더가 아님: {}", p.display()));
+fn set_config(patch: serde_json::Value, app: tauri::AppHandle, index: State<Index>) -> Result<Config, String> {
+    let cur = cfg();
+    let next = apply_patch(&cur, &patch)?;
+    let path = config_path();
+    fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+    fs::write(&path, serde_json::to_string_pretty(&next).unwrap()).map_err(|e| e.to_string())?;
+    *config_lock().write().unwrap() = next.clone();
+    let list_changed = cur.root != next.root || cur.exclude != next.exclude || cur.max_size_mb != next.max_size_mb;
+    if list_changed {
+        index.0.lock().unwrap().clear();
     }
-    let cfg = config_path();
-    fs::create_dir_all(cfg.parent().unwrap()).map_err(|e| e.to_string())?;
-    fs::write(&cfg, serde_json::json!({ "root": p }).to_string()).map_err(|e| e.to_string())?;
-    *ROOT.get_or_init(|| RwLock::new(load_root())).write().unwrap() = p.clone();
-    index.0.lock().unwrap().clear();
-    arm_watcher(&app);
-    let _ = app.emit("docs-changed", ());
-    Ok(p.to_string_lossy().into_owned())
+    if cur.root != next.root {
+        arm_watcher(&app);
+    }
+    if list_changed {
+        let _ = app.emit("docs-changed", ());
+    }
+    Ok(next)
 }
 
-fn spawn(cmd: &str, arg: &Path) -> Result<(), String> {
-    std::process::Command::new(cmd).arg(arg).spawn().map(|_| ()).map_err(|e| format!("{cmd}: {e}"))
+/// 명령 문자열 실행 — {path} 가 있으면 그 자리에, 없으면 맨 뒤에 경로
+fn run_cmd(cmdline: &str, arg: &Path) -> Result<(), String> {
+    let mut parts: Vec<String> = cmdline.split_whitespace().map(String::from).collect();
+    if parts.is_empty() {
+        return Err("명령이 비어 있음".into());
+    }
+    let a = arg.to_string_lossy().into_owned();
+    if parts.iter().any(|x| x.contains("{path}")) {
+        for x in parts.iter_mut() {
+            *x = x.replace("{path}", &a);
+        }
+    } else {
+        parts.push(a);
+    }
+    std::process::Command::new(&parts[0])
+        .args(&parts[1..])
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("{}: {e}", parts[0]))
 }
 
 /// how: "browser"(기본 앱) · "folder"(파일 관리자로 담긴 폴더) · "code"(VS Code)
@@ -465,9 +623,9 @@ fn spawn(cmd: &str, arg: &Path) -> Result<(), String> {
 fn open_with(path: String, how: String) -> Result<(), String> {
     let p = in_reports(&path)?;
     match how.as_str() {
-        "browser" => spawn("xdg-open", &p),
-        "folder" => spawn("xdg-open", p.parent().unwrap_or(&p)),
-        "code" => spawn("code", &p),
+        "browser" => run_cmd(&cfg().browser_cmd, &p),
+        "folder" => run_cmd(&cfg().folder_cmd, p.parent().unwrap_or(&p)),
+        "code" => run_cmd(&cfg().code_cmd, &p),
         _ => Err(format!("모르는 열기 방식: {how}")),
     }
 }
@@ -648,7 +806,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             list_docs, search, render_md, render_md_text, open_with, initial_path, watch_status,
-            read_text, write_text, create_doc, list_dirs, get_settings, set_root
+            read_text, write_text, create_doc, list_dirs, get_config, set_config
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -669,13 +827,33 @@ mod tests {
         assert_eq!(html_title("<head><TITLE> 보고서 </TITLE>").as_deref(), Some("보고서"));
         assert_eq!(html_title("<body><h1 class=\"x\">제목 <b>굵게</b></h1>").as_deref(), Some("제목 굵게"));
         assert_eq!(md_title("앞\n# 제목 하나\n## 둘").as_deref(), Some("제목 하나"));
-        assert_eq!(doc_kind("a.html.bak-1"), None);
+        assert!(excluded("a.html.bak-1", &Config::default()));
         assert_eq!(doc_kind("README.md"), Some("md"));
     }
 
     /// 시험 동안 문서 폴더를 바꾼다(전역) — 시험은 --test-threads=1 로 돈다
     fn use_root(p: &Path) {
-        *ROOT.get_or_init(|| RwLock::new(load_root())).write().unwrap() = fs::canonicalize(p).unwrap();
+        config_lock().write().unwrap().root = fs::canonicalize(p).unwrap();
+    }
+
+    #[test]
+    fn glob_and_patch() {
+        assert!(glob_match(".*", ".git") && !glob_match(".*", "a.git"));
+        assert!(glob_match("*.bak*", "x.html.bak-20261008") && glob_match("NODE_modules", "node_modules"));
+        assert!(glob_match("run_??", "run_01") && !glob_match("run_??", "run_1"));
+        let cur = Config::default();
+        let c = apply_patch(&cur, &serde_json::json!({"max_size_mb": 50, "theme": "dark", "root": "~"})).unwrap();
+        assert_eq!((c.max_size_mb, c.theme.as_str(), c.root.clone()), (50, "dark", fs::canonicalize(home()).unwrap()));
+        assert!(apply_patch(&cur, &serde_json::json!({"max_size_mb": 0})).is_err());
+        assert!(apply_patch(&cur, &serde_json::json!({"sort": "size"})).is_err());
+        assert!(apply_patch(&cur, &serde_json::json!({"nope": 1})).is_err());
+        assert!(apply_patch(&cur, &serde_json::json!({"root": "/no/such/dir"})).is_err());
+        assert!(apply_patch(&cur, &serde_json::json!({"code_cmd": "  "})).is_err());
+        let c = apply_patch(&cur, &serde_json::json!({"exclude": [" a ", "", "b*"]})).unwrap();
+        assert_eq!(c.exclude, vec!["a", "b*"]);
+        // 빠진 키는 기본값
+        let partial: Config = serde_json::from_str(r#"{"theme":"light"}"#).unwrap();
+        assert_eq!(partial.max_size_mb, 20);
     }
 
     #[test]
