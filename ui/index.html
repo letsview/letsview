@@ -2,14 +2,16 @@
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>LetsView</title>
 <style>
-:root{--bg:#fff;--fg:#1d232b;--mut:#5d6773;--line:#d9dee5;--card:#f6f8fa;--sel:#e7f0fb;--acc:#1d6fd1;--ok:#1a7f37;--bad:#cf222e;--bar:#eef1f5}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1216;--fg:#e6e9ef;--mut:#8b95a5;--line:#2a313b;--card:#161b22;--sel:#1b2a3d;--acc:#58a6ff;--ok:#3fb950;--bad:#f85149;--bar:#12171d}}
-:root[data-theme="dark"]{--bg:#0f1216;--fg:#e6e9ef;--mut:#8b95a5;--line:#2a313b;--card:#161b22;--sel:#1b2a3d;--acc:#58a6ff;--ok:#3fb950;--bad:#f85149;--bar:#12171d}
+:root{--accf:#1d6fd1;--bg:#fff;--fg:#1d232b;--mut:#5d6773;--line:#d9dee5;--card:#f6f8fa;--sel:#e7f0fb;--acc:#1d6fd1;--ok:#1a7f37;--bad:#cf222e;--bar:#eef1f5}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1216;--fg:#e6e9ef;--mut:#8b95a5;--line:#2a313b;--card:#161b22;--sel:#1b2a3d;--acc:#58a6ff;--accf:#1f6feb;--ok:#3fb950;--bad:#f85149;--bar:#12171d}}
+:root[data-theme="dark"]{--bg:#0f1216;--fg:#e6e9ef;--mut:#8b95a5;--line:#2a313b;--card:#161b22;--sel:#1b2a3d;--acc:#58a6ff;--accf:#1f6feb;--ok:#3fb950;--bad:#f85149;--bar:#12171d}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{height:100%;margin:0}
 html.framed body{border:1px solid var(--line)}
 body{display:flex;flex-direction:column;background:var(--bg);color:var(--fg);font:14px/1.5 'Noto Sans CJK KR','Malgun Gothic',system-ui,sans-serif}
+/* 글자 다듬기를 한 방식(회색조)으로 고정 — 스크롤로 새로 그린 부분만 서브픽셀로 그려져 굵어 보이던 것 */
+html{-webkit-font-smoothing:antialiased}
 #wrap{flex:1;display:flex;min-height:0}
 /* ── 제목줄(메뉴바 + 제목 + 창 버튼) — 창 장식을 끄고 모든 OS 에서 같은 모양으로 그린다 ── */
 #titlebar{flex:none;display:flex;align-items:stretch;height:34px;background:var(--bar);border-bottom:1px solid var(--line);user-select:none}
@@ -26,7 +28,7 @@ body{display:flex;flex-direction:column;background:var(--bg);color:var(--fg);fon
 #menupop,#ctxpop{position:fixed;z-index:50;min-width:250px;padding:4px 0;background:var(--bg);border:1px solid var(--line);border-radius:6px;box-shadow:0 8px 24px #0004;font-size:13px}
 #menupop .it2,#ctxpop .it2{display:flex;gap:24px;align-items:center;padding:5px 14px 5px 22px;cursor:default;white-space:nowrap}
 #menupop .it2 .ac,#ctxpop .it2 .ac{margin-left:auto;color:var(--mut);font-size:12px}
-#menupop .it2.sel,#ctxpop .it2.sel{background:var(--acc);color:#fff} #menupop .it2.sel .ac,#ctxpop .it2.sel .ac{color:#ffffffcc}
+#menupop .it2.sel,#ctxpop .it2.sel{background:var(--accf);color:#fff} #menupop .it2.sel .ac,#ctxpop .it2.sel .ac{color:#ffffffcc}
 #ctxpop{min-width:230px} #ctxpop .it2.dis{opacity:.4}
 #menupop .sep,#ctxpop .sep{height:1px;background:var(--line);margin:4px 0}
 /* 창 가장자리 크기 조절 손잡이(장식을 끈 창) */
@@ -37,16 +39,16 @@ body{display:flex;flex-direction:column;background:var(--bg);color:var(--fg);fon
 .rz.sw{left:0;bottom:0;width:6px;height:6px;cursor:sw-resize} .rz.se{right:0;bottom:0;width:6px;height:6px;cursor:se-resize}
 #side{width:380px;min-width:260px;display:flex;flex-direction:column;border-right:1px solid var(--line)}
 #bar{padding:10px;border-bottom:1px solid var(--line);display:flex;gap:6px;align-items:center}
-#q{flex:1;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);font:inherit}
-#kind{padding:5px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg)}
-#rootbar{padding:0 10px 8px;border-bottom:1px solid var(--line)} #rootf{width:100%;padding:4px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);font:inherit;font-size:13px}
+#q{flex:1;min-width:0}
+#kind-dd{flex:none;width:96px}
+#rootbar{padding:0 10px 8px;border-bottom:1px solid var(--line)} #rootf-dd{width:100%}
 .it .rt{color:var(--acc);font-weight:500}
 .settings table.roots{width:100%;border-collapse:collapse;font-size:13px}
 .settings table.roots th{font-weight:500;color:var(--mut);text-align:left;padding:2px 4px}
 .settings table.roots td{padding:3px 4px;vertical-align:middle}
 .settings table.roots td.c{width:28px;text-align:center} .settings table.roots td.n{width:130px}
 .settings table.roots td.b{width:1%;white-space:nowrap}
-.settings table.roots button{padding:2px 7px}
+.settings table.roots td.c .sw{vertical-align:middle}
 .settings .addrow{display:flex;gap:6px;margin-top:6px}
 #count{font-size:12px;color:var(--mut);padding:4px 12px}
 #list{flex:1;overflow:auto}
@@ -75,7 +77,7 @@ mark{background:#fde68a;color:inherit;border-radius:2px}
 #tabmore{flex:none;border:0;border-left:1px solid var(--line);background:var(--bar);color:var(--fg);padding:0 10px;cursor:pointer;font:inherit;font-size:12.5px;white-space:nowrap}
 #tabmore:hover{color:var(--acc)}
 #tablist{position:absolute;right:6px;top:36px;z-index:20;width:min(560px,80vw);max-height:60vh;display:flex;flex-direction:column;background:var(--bg);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 28px #0004}
-#tlq{margin:8px;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);font:inherit;font-size:13px}
+#tlq{margin:8px}
 #tlitems{overflow:auto;padding-bottom:6px}
 .tli{display:flex;align-items:center;gap:8px;padding:5px 12px;cursor:pointer;font-size:13px}
 .tli:hover,.tli.sel{background:var(--sel)} .tli.on .tt{font-weight:600}
@@ -93,13 +95,11 @@ mark{background:#fde68a;color:inherit;border-radius:2px}
 #head{padding:6px 12px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center;min-height:40px}
 #ptitle{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #acts{display:flex;gap:6px}
-#acts button{padding:3px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);cursor:pointer;font:inherit;font-size:13px}
-#acts button:hover{border-color:var(--acc)}
 #findbar{display:flex;gap:6px;align-items:center;padding:5px 12px;border-bottom:1px solid var(--line);background:var(--card)}
-#fq{flex:0 1 420px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);font:inherit;font-size:13px}
+#fq{flex:0 1 420px;background:var(--bg)}
 #fq.none{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 8%,var(--bg))}
 #fcount{font-size:12px;color:var(--mut);min-width:64px}
-#findbar button{padding:2px 9px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);cursor:pointer;font:inherit;font-size:13px}
+#findbar button{background:var(--bg)}
 #frames{flex:1;position:relative;min-height:0}
 #frames iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff}
 #empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--mut)}
@@ -111,17 +111,16 @@ dialog{border:1px solid var(--line);border-radius:10px;background:var(--bg);colo
 dialog::backdrop{background:#0006}
 dialog h3{margin:0 0 10px} dialog table{border-collapse:collapse;font-size:13px} dialog td{padding:3px 12px 3px 0}
 dialog kbd{font-family:ui-monospace,monospace;font-size:12px;border:1px solid var(--line);border-radius:4px;padding:0 5px;background:var(--card)}
-dialog button{margin-top:12px;padding:4px 14px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);cursor:pointer}
+dialog form button{margin-top:12px}
 .ed{position:absolute;inset:0;display:flex;background:var(--bg)}
 .ed textarea{flex:1;min-width:0;border:0;border-right:1px solid var(--line);resize:none;padding:14px 16px;background:var(--bg);color:var(--fg);font:13px/1.6 'Noto Sans Mono CJK KR',ui-monospace,monospace;outline:none;tab-size:2}
 .ed iframe{position:static!important;flex:1;min-width:0;height:100%;border:0;background:#fff}
-#acts button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
 .tab .dirty{color:var(--acc);font-size:16px;line-height:1}
 dialog label{display:block;font-size:13px;color:var(--mut);margin:10px 0 3px}
-dialog input,dialog select{width:100%;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);font:inherit;font-size:13px}
+dialog input[type=text],dialog input:not([type]),dialog .dd{width:100%}
 dialog .row{display:flex;gap:6px} dialog .row input{flex:1}
 dialog .btns{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
-dialog .btns button{margin:0} dialog .btns .pri{background:var(--acc);color:#fff;border-color:var(--acc)}
+
 dialog .err{color:var(--bad);font-size:12px;min-height:1em;margin-top:6px}
 dialog .note{color:var(--mut);font-size:12px;margin-top:6px}
 .settings{position:absolute;inset:0;overflow:auto;background:var(--bg)}
@@ -132,17 +131,64 @@ dialog .note{color:var(--mut);font-size:12px;margin-top:6px}
 .settings .f{display:grid;grid-template-columns:200px 1fr;gap:4px 16px;padding:12px 14px;border-bottom:1px solid var(--line);align-items:start}
 .settings .f:last-child{border-bottom:0}
 .settings .f .lb{font-size:13.5px;font-weight:500;padding-top:5px} .settings .f .lb small{display:block;font-weight:400;color:var(--mut);font-size:12px;margin-top:2px}
-.settings input[type=text],.settings input[type=number],.settings select,.settings textarea{width:100%;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);font:inherit;font-size:13px}
-.settings textarea{font-family:ui-monospace,monospace;min-height:84px;resize:vertical}
-.settings input[type=number]{width:110px}
-.settings .checks{display:flex;gap:14px;flex-wrap:wrap;padding-top:4px} .settings .checks label{font-size:13px}
+.settings input[type=text]{width:100%} .settings .dd{width:min(100%,300px)}
+.settings textarea{width:100%;height:auto;min-height:84px;padding:6px 8px;font-family:ui-monospace,monospace;line-height:1.5;resize:vertical}
+.settings .checks{display:flex;gap:16px;flex-wrap:wrap;padding-top:6px}
+.settings .f .sw{margin-top:6px}
 .settings .row{display:flex;gap:6px} .settings .row input{flex:1}
-.settings button{padding:4px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);cursor:pointer;font:inherit;font-size:13px;white-space:nowrap}
-.settings button:hover{border-color:var(--acc)} .settings button:disabled{opacity:.35;cursor:default;border-color:var(--line)}
 .settings .msg{font-size:12px;grid-column:2} .settings .msg:empty{display:none}
 .settings .msg.ok{color:var(--ok)} .settings .msg.err{color:var(--bad)}
 .settings .foot{display:flex;justify-content:space-between;align-items:center;color:var(--mut);font-size:12px;margin-top:16px}
 .tab .k.set{background:var(--ok)}
+/* ── 공통 컨트롤 — 버튼·입력칸·콤보박스·체크박스·스위치·숫자 입력. 모든 화면이 이 정의 한 벌을 쓴다 ──
+   전환 효과(transition)는 넣지 않는다: 도는 동안 WebKit 이 그 뒤 내용을 다른 레이어로 그려 그 부분 글자만 굵어 보였다 */
+:root{--ctl-h:30px;--ctl-r:6px;--ring:color-mix(in srgb,var(--acc) 30%,transparent)}
+button:not(.bare){display:inline-flex;align-items:center;justify-content:center;gap:6px;height:var(--ctl-h);padding:0 12px;border:1px solid var(--line);border-radius:var(--ctl-r);background:var(--card);color:var(--fg);font:inherit;font-size:13px;line-height:1;white-space:nowrap;cursor:pointer;outline:none}
+button:not(.bare):hover{border-color:var(--acc)}
+button:not(.bare):active{background:color-mix(in srgb,var(--acc) 10%,var(--card))}
+button:not(.bare):disabled{opacity:.4;cursor:default;border-color:var(--line);background:var(--card)}
+button.pri:not(.bare),button.on:not(.bare){background:var(--accf);border-color:var(--accf);color:#fff}
+button.pri:not(.bare):hover,button.on:not(.bare):hover{background:color-mix(in srgb,var(--accf) 88%,#000);border-color:var(--accf)}
+button.sm:not(.bare){height:26px;padding:0 8px;font-size:12.5px} button.sm.ic:not(.bare){width:26px;padding:0}
+button.ic:not(.bare){width:var(--ctl-h);padding:0}
+button.bare{font:inherit}
+input:is([type=text],[type=number],[type=search],:not([type])),textarea.ctl,.settings textarea,button.dd{height:var(--ctl-h);padding:0 9px;border:1px solid var(--line);border-radius:var(--ctl-r);background:var(--card);color:var(--fg);font:inherit;font-size:13px;outline:none}
+input:is([type=text],[type=number],[type=search],:not([type])):hover,.settings textarea:hover{border-color:color-mix(in srgb,var(--acc) 45%,var(--line))}
+input:is([type=text],[type=number],[type=search],:not([type])):focus,.settings textarea:focus,button.dd:focus-visible,button.dd[aria-expanded=true]{border-color:var(--acc);box-shadow:0 0 0 3px var(--ring)}
+::placeholder{color:var(--mut);opacity:.85}
+button:not(.bare):focus-visible,input[type=checkbox]:focus-visible,.tab:focus-visible{box-shadow:0 0 0 3px var(--ring);border-color:var(--acc)}
+/* 콤보박스(controls.js 가 <select> 를 숨기고 이 버튼을 단다) */
+select.dd-src{display:none!important}
+button.dd{justify-content:space-between;gap:8px;text-align:left;cursor:pointer;min-width:0}
+button.dd .v{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+button.dd .chev{flex:none;color:var(--mut)} button.dd[aria-expanded=true] .chev{transform:rotate(180deg)}
+button.dd:hover{border-color:var(--acc)} button.dd:disabled{opacity:.4;cursor:default}
+.ddpop{position:fixed;z-index:70;max-height:min(320px,60vh);overflow:auto;padding:4px;background:var(--bg);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px #0004;font-size:13px;margin:0}
+.ddpop .opt{position:relative;padding:5px 12px 5px 28px;border-radius:5px;cursor:default;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ddpop .opt.cur::before{content:"";position:absolute;left:10px;top:50%;width:10px;height:6px;margin-top:-5px;border:solid currentColor;border-width:0 0 2px 2px;transform:rotate(-45deg)}
+.ddpop .opt.sel{background:var(--accf);color:#fff} .ddpop .opt.dis{opacity:.4} .ddpop .opt.empty{color:var(--mut);padding-left:12px}
+/* 체크박스 */
+input[type=checkbox]{-webkit-appearance:none;appearance:none;flex:none;width:16px;height:16px;margin:0;border:1.5px solid color-mix(in srgb,var(--mut) 75%,transparent);border-radius:4px;background:var(--bg) center/12px 12px no-repeat;vertical-align:-3px;cursor:pointer;outline:none}
+input[type=checkbox]:hover{border-color:var(--acc)}
+input[type=checkbox]:checked{background-color:var(--accf);border-color:var(--accf);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.6 6.3l2.3 2.3 4.6-4.9' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+input[type=checkbox]:disabled{opacity:.4;cursor:default}
+/* 슬라이드 스위치 — 켜고 끄면 바로 적용되는 설정에 쓴다 */
+input[type=checkbox].sw{width:34px;height:20px;border:0;border-radius:10px;background:color-mix(in srgb,var(--mut) 40%,transparent) radial-gradient(circle,#fff 0 7px,transparent 7.5px) 0 0/20px 20px no-repeat}
+input[type=checkbox].sw:checked{background-color:var(--accf);background-image:radial-gradient(circle,#fff 0 7px,transparent 7.5px);background-position:14px 0}
+label.ck{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--fg);cursor:pointer;user-select:none}
+/* 숫자 입력 — 기본 증감 단추를 숨기고 − / + 버튼을 붙인다 */
+input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.num{display:inline-flex}
+.num input[type=number]{width:72px;text-align:center;border-radius:0;border-left:0;border-right:0;position:relative;z-index:1}
+.num input[type=number]:focus{border-left:1px solid var(--acc);border-right:1px solid var(--acc);margin:0 -1px}
+.num button:not(.bare){width:var(--ctl-h);padding:0;font-size:15px;color:var(--mut)}
+.num button:first-child{border-radius:var(--ctl-r) 0 0 var(--ctl-r)} .num button:last-child{border-radius:0 var(--ctl-r) var(--ctl-r) 0}
+.num button:hover{color:var(--fg)}
+/* 스크롤 막대(앱 화면) */
+::-webkit-scrollbar{width:10px;height:10px} ::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--mut) 35%,transparent);border-radius:6px;border:2px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-thumb:hover{background-color:color-mix(in srgb,var(--mut) 60%,transparent)}
+::-webkit-scrollbar-corner{background:transparent}
 #toast{position:fixed;bottom:34px;left:50%;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:6px 14px;border-radius:6px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none}
 #toast.on{opacity:.92}
 </style></head><body>
@@ -151,9 +197,9 @@ dialog .note{color:var(--mut);font-size:12px;margin-top:6px}
   <nav id="menubar"></nav>
   <div id="ttl" data-tauri-drag-region>LetsView</div>
   <div id="winbtns">
-    <button id="wmin" title="최소화"><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></button>
-    <button id="wmax" title="최대화"><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9"/></svg></button>
-    <button id="wclose" title="닫기 (Ctrl+Q)"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10"/></svg></button>
+    <button class="bare" id="wmin" title="최소화"><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></button>
+    <button class="bare" id="wmax" title="최대화"><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9"/></svg></button>
+    <button class="bare" id="wclose" title="닫기 (Ctrl+Q)"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10"/></svg></button>
   </div>
 </div>
 <div id="menupop" hidden></div>
@@ -169,11 +215,11 @@ dialog .note{color:var(--mut);font-size:12px;margin-top:6px}
     <div id="list"></div>
   </div>
   <div id="main">
-    <div id="tabwrap"><div id="tabin"><div class="tfade l" id="tfl" hidden title="왼쪽 탭">‹</div><div id="tabs"></div><div class="tfade r" id="tfr" hidden title="오른쪽 탭">›</div></div><button id="tabmore" hidden title="열린 탭 목록 (Ctrl+Shift+A)"></button>
+    <div id="tabwrap"><div id="tabin"><div class="tfade l" id="tfl" hidden title="왼쪽 탭">‹</div><div id="tabs"></div><div class="tfade r" id="tfr" hidden title="오른쪽 탭">›</div></div><button class="bare" id="tabmore" hidden title="열린 탭 목록 (Ctrl+Shift+A)"></button>
       <div id="tablist" hidden><input id="tlq" placeholder="열린 탭에서 찾기 — Enter 열기 · Esc 닫기" autocomplete="off"><div id="tlitems"></div></div></div>
     <div id="head"><div id="ptitle">문서를 고르세요</div>
       <div id="acts" hidden><button id="btn-edit" title="편집 / 보기 전환 (Ctrl+E)">편집</button><button id="btn-save" title="저장 (Ctrl+S)" hidden>저장</button><button data-how="folder" title="담긴 폴더를 파일 관리자로 (Ctrl+Shift+O)">폴더 열기</button><button data-how="code" title="VS Code 로 열기 (Ctrl+Shift+E)">VS Code</button><button data-how="browser" title="기본 브라우저로 열기 (Ctrl+Shift+B)">브라우저</button></div></div>
-    <div id="findbar" hidden><input id="fq" placeholder="문서에서 찾기 (Enter 다음 · Shift+Enter 이전 · Esc 닫기)" autocomplete="off" spellcheck="false"><span id="fcount"></span><button id="fprev" title="이전 (Shift+F3)">↑</button><button id="fnext" title="다음 (F3)">↓</button><button id="fclose" title="닫기 (Esc)">×</button></div>
+    <div id="findbar" hidden><input id="fq" placeholder="문서에서 찾기 (Enter 다음 · Shift+Enter 이전 · Esc 닫기)" autocomplete="off" spellcheck="false"><span id="fcount"></span><button class="ic" id="fprev" title="이전 (Shift+F3)">↑</button><button class="ic" id="fnext" title="다음 (F3)">↓</button><button class="ic" id="fclose" title="닫기 (Esc)">×</button></div>
     <div id="frames"><div id="empty">왼쪽 목록에서 문서를 고르면 탭으로 열립니다 · 새 문서는 Ctrl+N</div></div>
   </div>
 </div>
@@ -206,7 +252,7 @@ dialog .note{color:var(--mut);font-size:12px;margin-top:6px}
 <dialog id="dlg-about"><h3>LetsView</h3><p>Let's view — 문서 폴더의 HTML·Markdown 문서를 찾고 보고 고치는 앱.<br>Tauri v2 · WebKitGTK · 폴더 변화 실시간 반영</p><p id="about-path" style="color:var(--mut);font-size:12px"></p><form method="dialog"><button>닫기</button></form></dialog>
 <dialog id="dlg-new"><h3>새 문서</h3>
   <label>문서 폴더</label><select id="new-root"></select>
-  <label>하위 폴더 (비우면 맨 위 · 없으면 만든다)</label><input id="new-dir" list="new-dirs" placeholder="예: notes_2026-11"><datalist id="new-dirs"></datalist>
+  <label>하위 폴더 (비우면 맨 위 · 없으면 만든다)</label><input id="new-dir" placeholder="예: notes_2026-11 — ↓ 로 기존 폴더 고르기">
   <label>파일 이름</label><input id="new-name" placeholder="예: NOTE_2026-11-08">
   <div class="row"><div style="flex:0 0 170px"><label>종류</label><select id="new-kind"><option value="md">Markdown (.md)</option><option value="html">HTML (.html)</option></select></div>
   <div style="flex:2"><label>제목 (첫 줄)</label><input id="new-title" placeholder="비우면 파일 이름"></div></div>
@@ -215,5 +261,6 @@ dialog .note{color:var(--mut);font-size:12px;margin-top:6px}
 <dialog id="dlg-ask"><h3 id="ask-title">확인</h3><p id="ask-msg"></p>
   <div class="btns"><button id="ask-no">취소</button><button class="pri" id="ask-yes">확인</button></div></dialog>
 <div id="toast"></div>
+<script src="controls.js"></script>
 <script src="app.js"></script>
 </body></html>

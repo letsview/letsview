@@ -470,8 +470,10 @@ async function save(t = activeTab(), auto = false) {
 // ── 새 문서·설정 ───────────────────────────────────────────────────────────
 async function fillDirs() {
   const dirs = await invoke("list_dirs", { root: $("new-root").value });
-  $("new-dirs").innerHTML = dirs.map((d) => `<option value="${esc(d)}">`).join("");
+  NEW_DIRS = dirs;
 }
+let NEW_DIRS = [];
+LVControls.attachSuggest($("new-dir"), () => NEW_DIRS);
 $("new-root").addEventListener("change", fillDirs);
 async function newDoc() {
   const rs = enabledRoots();
@@ -535,10 +537,10 @@ const FIELDS = [
 function fieldHtml(f) {
   const v = CONF[f.k];
   let input;
-  if (f.t === "bool") input = `<label><input type="checkbox" data-k="${f.k}" ${v ? "checked" : ""}> 사용</label>`;
-  else if (f.t === "num") input = `<input type="number" data-k="${f.k}" value="${v}" min="${f.min}" max="${f.max}">`;
+  if (f.t === "bool") input = `<input type="checkbox" class="sw" role="switch" data-k="${f.k}" ${v ? "checked" : ""} title="켜기/끄기">`;
+  else if (f.t === "num") input = `<span class="num"><button type="button" data-step="-1" tabindex="-1" title="줄이기">−</button><input type="number" data-k="${f.k}" value="${v}" min="${f.min}" max="${f.max}"><button type="button" data-step="1" tabindex="-1" title="늘리기">+</button></span>`;
   else if (f.t === "sel") input = `<select data-k="${f.k}">${f.o.map(([x, y]) => `<option value="${x}" ${x === v ? "selected" : ""}>${y}</option>`).join("")}</select>`;
-  else if (f.t === "checks") input = `<div class="checks" data-k="${f.k}">${f.o.map(([x, y]) => `<label><input type="checkbox" value="${x}" ${v.includes(x) ? "checked" : ""}> ${y}</label>`).join("")}</div>`;
+  else if (f.t === "checks") input = `<div class="checks" data-k="${f.k}">${f.o.map(([x, y]) => `<label class="ck"><input type="checkbox" value="${x}" ${v.includes(x) ? "checked" : ""}>${y}</label>`).join("")}</div>`;
   else if (f.t === "lines") input = `<textarea data-k="${f.k}" spellcheck="false">${esc(v.join("\n"))}</textarea>`;
   else if (f.t === "roots") input = rootsHtml(v);
   else input = `<input type="text" data-k="${f.k}" value="${esc(v)}" spellcheck="false">`;
@@ -547,10 +549,10 @@ function fieldHtml(f) {
 
 function rootsHtml(rs) {
   const rows = rs.map((r, i) => `<tr data-i="${i}">
-    <td class="c"><input type="checkbox" data-r="enabled" ${r.enabled ? "checked" : ""} title="켜기/끄기"></td>
+    <td class="c"><input type="checkbox" class="sw" role="switch" data-r="enabled" ${r.enabled ? "checked" : ""} title="켜기/끄기"></td>
     <td class="n"><input type="text" data-r="name" value="${esc(r.name)}" spellcheck="false" placeholder="이름"></td>
     <td><input type="text" data-r="path" value="${esc(r.path)}" spellcheck="false"></td>
-    <td class="b"><button data-act="r-up" title="위로" ${i ? "" : "disabled"}>↑</button> <button data-act="r-down" title="아래로" ${i < rs.length - 1 ? "" : "disabled"}>↓</button> <button data-act="r-del" title="빼기" ${rs.length > 1 ? "" : "disabled"}>빼기</button></td></tr>`).join("");
+    <td class="b"><button class="sm ic" data-act="r-up" title="위로" ${i ? "" : "disabled"}>↑</button> <button class="sm ic" data-act="r-down" title="아래로" ${i < rs.length - 1 ? "" : "disabled"}>↓</button> <button class="sm" data-act="r-del" title="빼기" ${rs.length > 1 ? "" : "disabled"}>빼기</button></td></tr>`).join("");
   return `<div data-k="roots"><table class="roots"><thead><tr><th>켬</th><th>이름</th><th>경로</th><th></th></tr></thead><tbody>${rows}</tbody></table>
     <div class="addrow"><button data-act="r-add">폴더 추가…</button><button data-act="r-add-default">기본(~/reports) 추가</button></div></div>`;
 }
@@ -862,6 +864,7 @@ function revealInList(t) {
 let ctxItems = null;
 let ctxSel = -1;
 function openCtx(x, y, items) {
+  LVControls.closeDrop();
   closeMenu();
   takeFocus();
   ctxItems = items;
@@ -1058,6 +1061,7 @@ function renderMenubar() {
   $("menubar").innerHTML = MENUS.map(([t], i) => `<div class="mi${i === menuOpen ? " open" : ""}" data-i="${i}">${t}</div>`).join("");
 }
 function openMenu(i, sel = -1) {
+  LVControls.closeDrop();
   closeCtx();
   takeFocus();
   menuOpen = (i + MENUS.length) % MENUS.length;
@@ -1122,6 +1126,7 @@ document.addEventListener("mousedown", (e) => {
 // 문서(iframe) 안 클릭은 이 문서의 mousedown 에 안 잡혀서 두 길로 받는다:
 //  ① 문서에 넣은 스크립트가 알려 줌(lvClick) ② 그 스크립트가 없는 PDF·이미지는 초점이 iframe 으로 옮겨 가는 blur
 function closePopups() {
+  LVControls.closeDrop();
   closeMenu();
   closeCtx();
   if (!$("tablist").hidden) closeTabList();
