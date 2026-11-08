@@ -171,7 +171,11 @@ function openDoc(d) {
   if (!t) {
     const frame = document.createElement("iframe");
     frame.hidden = true;
-    frame.addEventListener("load", () => { frame.dataset.loaded = "1"; });
+    frame.addEventListener("load", () => {
+      frame.dataset.loaded = "1";
+      const t = TABS.find((x) => x.frame === frame);
+      if (t && t.mode === "view") refindOnLoad(t); // 다시 불러오면 칠이 사라진다
+    });
     $("frames").appendChild(frame);
     t = { path: d.path, doc: d, frame, gone: false, mode: "view", ed: null, base: 0, dirty: false, conflict: false };
     TABS.push(t);
@@ -202,10 +206,7 @@ function activate(p) {
   $("ptitle").title = t ? t.path : "";
   renderTabs();
   renderList();
-  if (!$("findbar").hidden) {
-    if (!t || t.special || viewOnly(t.doc)) $("findbar").hidden = true;
-    else if ($("fq").value) { $("fcount").textContent = ""; findSend(0); }
-  }
+  showFindFor(t);
   document.querySelector("#list .it.on")?.scrollIntoView({ block: "nearest" });
   document.querySelector("#tabs .tab.on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   persist();
@@ -395,6 +396,7 @@ async function enterEdit(t) {
     box.innerHTML = `<textarea spellcheck="false"></textarea><iframe></iframe>`;
     $("frames").appendChild(box);
     t.ed = { box, ta: box.querySelector("textarea"), pv: box.querySelector("iframe") };
+    t.ed.pv.addEventListener("load", () => { if (t.mode === "edit") refindOnLoad(t); }); // 미리보기를 다시 그리면 다시 찾기
     applyEditorStyle(t);
     t.ed.ta.addEventListener("input", () => {
       if (!t.dirty) { t.dirty = true; renderTabs(); renderStatus(); }
@@ -664,35 +666,69 @@ function applyConf() {
 // ── 문서 안 찾기(Ctrl+F) ─────────────────────────────────────────────────────
 // 미리보기 iframe 안의 찾기 스크립트(서버가 HTML 에 넣고, MD 는 mdPage 가 넣는다)에 postMessage 로 부탁한다.
 // 편집 중이면 오른쪽 미리보기에서 찾는다.
+// 탭마다 따로: t.find = { open, q, count, none } — 탭을 바꾸면 그 탭의 찾기 막대·검색어·결과가 돌아온다.
+// 표시(노란 칠)는 각 탭 문서 안에 남아 있으므로 바꿀 때 다시 찾지 않고 개수만 다시 물어본다(dir 0).
 const findTarget = (t) => (!t || t.special ? null : t.mode === "edit" ? t.ed?.pv : t.frame);
+const findState = (t) => (t.find ||= { open: false, q: "", count: "", none: false });
+const canFind = (t) => t && !t.special && !viewOnly(t.doc);
 let fTimer = null;
-function findSend(dir) {
-  const f = findTarget(activeTab());
-  const q = $("fq").value;
+function findSend(dir, t = activeTab()) {
+  const f = findTarget(t);
   if (!f?.contentWindow) return;
-  if (!q) { f.contentWindow.postMessage({ lvFind: "clear" }, "*"); $("fcount").textContent = ""; $("fq").classList.remove("none"); return; }
+  const q = findState(t).q;
+  if (!q) { f.contentWindow.postMessage({ lvFind: "clear" }, "*"); setFindResult(t, "", false); return; }
   f.contentWindow.postMessage({ lvFind: "find", q, dir }, "*");
+}
+function setFindResult(t, count, none) {
+  const st = findState(t);
+  st.count = count;
+  st.none = none;
+  if (t === activeTab()) { $("fcount").textContent = count; $("fq").classList.toggle("none", none); }
+}
+// 지금 탭의 찾기 상태를 막대에 그린다(탭 전환·열기·닫기 때)
+function showFindFor(t) {
+  const st = t && canFind(t) ? findState(t) : null;
+  const on = !!st?.open;
+  if (!on && document.activeElement === $("fq")) $("fq").blur();
+  $("findbar").hidden = !on;
+  if (!on) return;
+  $("fq").value = st.q;
+  $("fcount").textContent = st.count;
+  $("fq").classList.toggle("none", st.none);
+  if (st.q) findSend(0, t); // 개수·현재 위치 다시 받기(문서가 다시 불러와졌으면 다시 칠함)
 }
 function openFind(q) {
   const t = activeTab();
   if (!t || t.special) return;
   if (t.doc.kind === "pdf") return toast("PDF 는 뷰어 왼쪽 위 돋보기(찾기)를 쓰세요");
   if (t.doc.kind === "image") return;
-  $("findbar").hidden = false;
-  if (q != null) $("fq").value = q;
+  const st = findState(t);
+  st.open = true;
+  if (q != null) st.q = q;
+  showFindFor(t);
   $("fq").focus();
   $("fq").select();
-  if ($("fq").value) findSend(0);
 }
+// 지금 탭의 찾기만 닫는다(다른 탭의 찾기는 그대로)
 function closeFind() {
-  $("findbar").hidden = true;
-  for (const t of TABS) findTarget(t)?.contentWindow?.postMessage({ lvFind: "clear" }, "*");
-  $("fcount").textContent = "";
-  $("fq").classList.remove("none");
+  const t = activeTab();
+  if (t && !t.special) {
+    const st = findState(t);
+    st.open = false;
+    st.count = "";
+    st.none = false;
+    findTarget(t)?.contentWindow?.postMessage({ lvFind: "clear" }, "*");
+  }
+  showFindFor(t);
 }
 function findStep(dir) {
   if ($("findbar").hidden) return openFind();
   findSend(dir);
+}
+// 문서(또는 편집 미리보기)를 다시 불러오면 칠이 사라진다 — 그 탭 찾기가 열려 있으면 다시 찾는다
+function refindOnLoad(t) {
+  const st = t.find;
+  if (st?.open && st.q && canFind(t)) findSend(0, t);
 }
 window.addEventListener("message", (e) => {
   const d = e.data;
@@ -702,14 +738,19 @@ window.addEventListener("message", (e) => {
     return;
   }
   if (!d || !d.lvFound) return;
-  if (e.source !== findTarget(activeTab())?.contentWindow) return; // 다른 탭의 답은 무시
-  if (d.q !== $("fq").value) return; // 그 사이 검색어가 바뀌었다
-  clearInterval(findRetry); // 답이 왔다 — 다시 보내기 멈춤
-  $("fcount").textContent = d.n ? `${d.i} / ${d.n}` : "없음";
-  $("fq").classList.toggle("none", !d.n);
+  // 답한 문서의 탭에 기록한다(다른 탭의 답도 그 탭 상태로)
+  const t = TABS.find((x) => findTarget(x)?.contentWindow === e.source);
+  if (!t || d.q !== findState(t).q) return; // 그 사이 검색어가 바뀌었다
+  if (t === activeTab()) clearInterval(findRetry); // 답이 왔다 — 다시 보내기 멈춤
+  setFindResult(t, d.n ? `${d.i} / ${d.n}` : "없음", !d.n);
 });
 // 검색어가 바뀌면 첫 일치로(dir 0 = 같은 검색어면 움직이지 않음 — 입력 이벤트가 겹쳐 와도 건너뛰지 않게)
-$("fq").addEventListener("input", () => { clearTimeout(fTimer); fTimer = setTimeout(() => findSend(0), 200); });
+$("fq").addEventListener("input", () => {
+  const t = activeTab();
+  if (t && !t.special) findState(t).q = $("fq").value;
+  clearTimeout(fTimer);
+  fTimer = setTimeout(() => findSend(0, t), 200);
+});
 $("fq").addEventListener("keydown", (e) => {
   if (e.key === "Enter") { e.preventDefault(); findSend(e.shiftKey ? -1 : 1); }
   else if (e.key === "Escape") { e.preventDefault(); closeFind(); }
@@ -725,8 +766,9 @@ function findWhenLoaded(t, q) {
   let n = 0;
   findRetry = setInterval(() => {
     if (ACTIVE !== t.path || ++n > 20) return clearInterval(findRetry);
-    if ($("findbar").hidden || $("fq").value !== q) { $("findbar").hidden = false; $("fq").value = q; }
-    findSend(0);
+    const st = findState(t);
+    if (!st.open || st.q !== q) { st.open = true; st.q = q; showFindFor(t); }
+    findSend(0, t);
   }, 300);
 }
 
@@ -1302,6 +1344,8 @@ document.addEventListener("keydown", (e) => {
   } else if (e.key === "Escape" && document.activeElement === $("q")) {
     $("q").value = "";
     onQuery();
+  } else if (e.key === "Escape" && !$("findbar").hidden && !document.querySelector("dialog[open]") && $("tablist").hidden && !LVControls.isOpen()) {
+    closeFind(); // 초점이 어디 있든 지금 탭의 찾기를 닫는다
   }
 }, true);
 // Alt 만 눌렀다 떼면 메뉴바(Windows·VS Code 와 같은 동작)
