@@ -143,8 +143,7 @@ body.full{display:block}body.full img{max-width:none;max-height:none;cursor:zoom
 <body><img src="${url}" title="클릭: 화면 맞춤 ↔ 원본 크기"><script>var i=document.querySelector('img');
 i.onload=function(){parent.postMessage({lvImg:1,w:i.naturalWidth,h:i.naturalHeight},'*')};
 i.onerror=function(){document.body.innerHTML='<p style="color:#f85149;font-family:sans-serif">이미지를 열 수 없음</p>'};
-i.onclick=function(){document.body.classList.toggle('full')};
-document.addEventListener('contextmenu',function(e){e.preventDefault()})<\/script><script>${FIND_JS}<\/script></body>`;
+i.onclick=function(){document.body.classList.toggle('full')}<\/script><script>${FIND_JS}<\/script></body>`;
 
 async function load(tab, bust) {
   if (tab.special) return;
@@ -849,6 +848,65 @@ function tabMenuItems(t) {
     ["오른쪽으로 옮기기", "", () => moveTab(t, 1), i === TABS.length - 1],
   ];
 }
+// ── 본문(문서) 오른쪽 클릭 메뉴 — 문서에 넣은 스크립트가 누른 자리·선택 글자·링크·그림을 알려 준다 ──
+// (PDF 는 내장 뷰어라 스크립트를 넣을 수 없어 뷰어 자체 메뉴가 뜬다)
+const rdocPath = (u) => (u.startsWith("rdoc://") ? decodeURIComponent(new URL(u).pathname) : null);
+function openDocCtx(src, d) {
+  const fr = [...document.querySelectorAll("iframe")].find((f) => f.contentWindow === src);
+  const t = fr && TABS.find((x) => x.frame === fr || x.ed?.pv === fr);
+  if (!t) return;
+  const r = fr.getBoundingClientRect();
+  openCtx(r.left + d.x, r.top + d.y, docMenuItems(t, fr, d));
+}
+function docMenuItems(t, fr, d) {
+  const live = !t.gone, img = t.doc.kind === "image", inEdit = t.mode === "edit";
+  const sel = d.sel.trim().replace(/\s+/g, " ");
+  const short = sel.length > 18 ? sel.slice(0, 18) + "…" : sel;
+  const items = [];
+  // 링크·그림 위에서 누른 경우
+  if (d.link) {
+    const lp = rdocPath(d.link.split("#")[0].split("?")[0]);
+    const ld = lp && DOCS.find((x) => x.path === lp);
+    if (ld) items.push(["링크 문서를 새 탭으로 열기", "", () => openDoc(ld)]);
+    if (/^https?:/.test(d.link)) items.push(["링크를 브라우저로 열기", "", () => invoke("open_url", { url: d.link }).catch((e) => toast(String(e)))]);
+    items.push(["링크 주소 복사", "", () => copyText(lp || d.link, "링크 주소 복사됨")]);
+    items.push("-");
+  }
+  if (d.img && !img) {
+    const ip = rdocPath(d.img.split("?")[0]);
+    const idoc = ip && DOCS.find((x) => x.path === ip);
+    if (idoc) items.push(["그림을 새 탭으로 열기", "", () => openDoc(idoc)]);
+    items.push(["그림 경로 복사", "", () => copyText(ip || d.img, "그림 경로 복사됨")]);
+    items.push("-");
+  }
+  if (img) {
+    items.push(["원본 크기 / 화면 맞춤", "", () => fr.contentWindow.postMessage({ lvDo: "imgToggle" }, "*")]);
+    items.push("-");
+  } else {
+    items.push(["복사", "Ctrl+C", () => copyText(d.sel, "복사됨"), !sel]);
+    items.push(["모두 선택", "Ctrl+A", () => fr.contentWindow.postMessage({ lvDo: "selectAll" }, "*")]);
+    items.push("-");
+    if (sel && sel.length <= 200) {
+      items.push([`'${short}' 문서에서 찾기`, "", () => openFind(sel), inEdit]);
+      items.push([`'${short}' 목록에서 검색`, "", () => { if ($("side").hidden) toggleSide(); $("q").value = sel; onQuery(); }]);
+    } else items.push(["문서에서 찾기", "Ctrl+F", () => openFind(), inEdit]);
+    items.push("-");
+  }
+  items.push(
+    ["다시 불러오기", "Ctrl+R", () => load(t, true), !live || inEdit],
+    [inEdit ? "보기로 전환" : "편집", "Ctrl+E", toggleEdit, !live || viewOnly(t.doc)],
+    "-",
+    ["경로 복사", "Ctrl+Shift+C", () => copyText(t.path, "경로 복사됨")],
+    ["담긴 폴더 열기", "Ctrl+Shift+O", () => openWith("folder", t), !live],
+    ["VS Code 로 열기", "Ctrl+Shift+E", () => openWith("code", t), !live],
+    ["기본 브라우저로 열기", "Ctrl+Shift+B", () => openWith("browser", t), !live],
+    "-",
+    ["확대", "Ctrl+=", () => doZoom("in")],
+    ["축소", "Ctrl+-", () => doZoom("out")],
+    ["원래 크기", "Ctrl+0", () => doZoom("reset")],
+  );
+  return items;
+}
 // 옆 목록에서 그 문서를 보이게 — 검색·종류·폴더 거름을 풀고 그 줄로 굴린다
 function revealInList(t) {
   if ($("side").hidden) toggleSide();
@@ -1184,6 +1242,7 @@ document.addEventListener("keyup", (e) => {
 window.addEventListener("message", (e) => {
   const d = e.data;
   if (d && d.lvClick) return closePopups();
+  if (d && d.lvCtx) return openDocCtx(e.source, d);
   if (!d || !d.lvKey) return;
   if (ctxKey(d) || menuKey(d)) return;
   if (d.key === "Escape") {

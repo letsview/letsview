@@ -510,6 +510,13 @@ if(c&&!e.shiftKey&&!e.altKey&&/^[acvxzy]$/i.test(k))return;
 if(k==='Control'||k==='Shift'||k==='Alt'||k==='Meta')return;
 e.preventDefault();parent.postMessage({lvKey:1,key:k,code:e.code,ctrl:c,shift:e.shiftKey,alt:e.altKey},'*');},true);
 document.addEventListener('mousedown',function(){parent.postMessage({lvClick:1},'*');},true);
+document.addEventListener('contextmenu',function(e){var t=e.target;if(t.closest&&t.closest('input,textarea,select,[contenteditable]'))return;e.preventDefault();
+var a=t.closest&&t.closest('a[href]'),im=t.closest&&t.closest('img');
+parent.postMessage({lvCtx:1,x:e.clientX,y:e.clientY,sel:String(getSelection()),link:a?a.href:'',img:im?im.src:''},'*');},true);
+window.addEventListener('message',function(e){var d=e.data;if(!d||!d.lvDo)return;
+if(d.lvDo==='selectAll'&&document.body)getSelection().selectAllChildren(document.body);
+else if(d.lvDo==='imgToggle'&&document.body)document.body.classList.toggle('full');
+else if(d.lvDo==='back')history.back();});
 window.addEventListener('message',function(e){var d=e.data;if(!d||!d.lvFind)return;
 if(d.lvFind==='clear')clear();else if(d.q!==last){build(d.q);go(1);}else if(d.dir)go(d.dir);
 e.source.postMessage({lvFound:1,n:marks.length,i:cur+1,q:last},'*');});
@@ -845,6 +852,15 @@ fn open_with(path: String, how: String) -> Result<(), String> {
     }
 }
 
+/// 문서 안 링크(http/https)를 설정의 브라우저 명령으로 연다 — 본문 오른쪽 클릭 메뉴
+#[tauri::command]
+fn open_url(url: String) -> Result<(), String> {
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err(format!("http(s) 주소만 열 수 있음: {url}"));
+    }
+    run_cmd(&cfg().browser_cmd, Path::new(&url))
+}
+
 #[tauri::command]
 fn initial_path() -> Option<String> {
     // 실행 인자로 받은 파일(예: `letsview ~/reports/x.html`)을 처음에 연다
@@ -1050,7 +1066,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             list_docs, search, render_md, find_js, render_md_text, open_with, initial_path, watch_status,
-            read_text, write_text, create_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state
+            read_text, write_text, create_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
