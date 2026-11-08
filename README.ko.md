@@ -13,6 +13,7 @@
 - **목록·검색** — 문서 폴더의 HTML·Markdown·PDF·이미지를 제목·경로·**본문 전체**로 검색(낱말이 모두 들어 있는 문서).
 - **탭** — 한 번 누르면 미리보기 탭(기울임꼴, 다음 한 번 누름에 내용이 바뀜), 두 번 누르면 계속 열어 두는 탭으로 열고, 탭 오른쪽 클릭으로 닫기·다시 열기·옮기기·경로 복사, Ctrl+Shift+T 로 닫은 탭 다시 열기, 시작할 때 지난 탭 복원.
 - **Mermaid 차트·수식** — ` ```mermaid ` 블록은 흐름도·시퀀스·간트·파이 등 그림으로, `$…$`·`$$…$$` 는 KaTeX 수식으로 그림(보기·편집 미리보기, 오프라인). 한 줄에 `$` 가 둘 있는데 수식이 아니면 `\$` 로.
+- **코드 색칠** — 언어를 적은 코드 블록(`bash`·`python`·`cpp`·`json` 등 공통 36 개 언어)을 칠하고 복사 버튼을 붙임. 언어 없는 블록의 자동 판별은 설정에서 켬.
 - **문서 안 찾기** — Ctrl+F 로 노랗게 표시, 탭마다 검색어를 따로 기억.
 - **편집** — Markdown·HTML 을 미리보기와 서식 도구(굵게·제목·목록·링크·표… 되돌리기·다시 하기 포함)와 함께 편집, 새 문서 만들기, 디스크에서 바뀐 파일은 저장 전에 확인.
 - **실시간 반영** — 폴더를 감시해 열린 문서가 바뀌면 다시 불러옴.
@@ -116,4 +117,4 @@ install.sh       빌드·사용자 계정 설치
 
 [MIT](LICENSE)
 
-[Mermaid](https://mermaid.js.org) 11.4.1(`ui/vendor/mermaid.min.js`, MIT — `ui/vendor/MERMAID-LICENSE`)과 [KaTeX](https://katex.org) 0.16.11(`ui/vendor/katex/`, MIT — `ui/vendor/katex/LICENSE`)을 포함합니다.
+[Mermaid](https://mermaid.js.org) 11.4.1(`ui/vendor/mermaid.min.js`, MIT — `ui/vendor/MERMAID-LICENSE`), [KaTeX](https://katex.org) 0.16.11(`ui/vendor/katex/`, MIT — `ui/vendor/katex/LICENSE`), [highlight.js](https://highlightjs.org) 11.10.0(`ui/vendor/hljs/`, BSD 3-Clause — `ui/vendor/hljs/LICENSE`)을 포함합니다.

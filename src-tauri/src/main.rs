@@ -72,6 +72,8 @@ struct Config {
     theme: String,
     /// 화면 언어 "system" | "ko" | "en" — 번역은 화면(ui/i18n.js)이 한다. 없으면 한국어(예전 설정 그대로)
     lang: String,
+    /// 언어를 적지 않은 Markdown 코드 블록도 내용으로 언어를 짐작해 색칠(기본 끔 — 로그·출력이 엉뚱하게 칠해질 수 있어)
+    code_autodetect: bool,
     /// 시작할 때 지난번 탭 복원
     restore_tabs: bool,
     /// 열린 탭 수 상한(0 = 끔). 넘으면 가장 오래 안 본 탭부터 닫는다(저장 안 된 탭·설정 탭 제외)
@@ -95,6 +97,7 @@ impl Default for Config {
             folder_cmd: "xdg-open".into(),
             theme: "system".into(),
             lang: "ko".into(),
+            code_autodetect: false,
             restore_tabs: true,
             max_tabs: 0,
         }
@@ -600,7 +603,7 @@ st.textContent='html{-webkit-font-smoothing:antialiased}mark.__lvf{background:#f
 function clear(){marks.forEach(function(m){var p=m.parentNode;if(!p)return;p.replaceChild(document.createTextNode(m.textContent),m);p.normalize();});marks=[];cur=-1;last=null;}
 function build(q){clear();last=q;if(!q||!document.body)return;var ql=q.toLowerCase();
 var w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT,{acceptNode:function(n){var p=n.parentNode;if(!p)return 2;var t=p.nodeName;
-if(t==='SCRIPT'||t==='STYLE'||t==='NOSCRIPT'||t==='TEXTAREA')return 2;if(p.closest&&p.closest('svg'))return 2;
+if(t==='SCRIPT'||t==='STYLE'||t==='NOSCRIPT'||t==='TEXTAREA'||t==='BUTTON')return 2;if(p.closest&&p.closest('svg'))return 2;
 return n.nodeValue.toLowerCase().indexOf(ql)>=0?1:2;}});
 var nodes=[];while(w.nextNode())nodes.push(w.currentNode);
 nodes.forEach(function(n){var s=n.nodeValue,l=s.toLowerCase(),i=0,j,f=document.createDocumentFragment();

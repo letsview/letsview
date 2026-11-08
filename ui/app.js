@@ -73,7 +73,22 @@ if(!window.katex)return;
 document.querySelectorAll('span.math').forEach(function(el){
 try{katex.render(el.textContent,el,{displayMode:el.classList.contains('math-display'),throwOnError:false,output:'html'});}catch(e){el.title=String(e);}
 });})();<\/script>`;
-const mdPage = (body, base) => `<!doctype html><meta charset="utf-8">${base ? `<base href="${base}">` : ""}${MD_CSS}${body.includes('class="language-mermaid"') ? MERMAID_CSS : ""}${hasMath(body) ? katexHead() : ""}<body>${body}${body.includes('class="language-mermaid"') ? mermaidRun() : ""}${hasMath(body) ? katexRun() : ""}<script>${FIND_JS}<\/script></body>`;
+// 코드 블록 색칠(highlight.js, 공통 36 개 언어, 오프라인) + 복사 버튼. 언어를 적은 블록만 칠하고,
+// 언어 없는 블록은 설정(code_autodetect)이 켜져 있을 때만 짐작해 칠한다. mermaid 블록은 차트가 맡는다
+const hasCode = (b) => b.includes("<pre><code");
+const hljsHead = () => `<link rel="stylesheet" href="${APP_ORIGIN}/vendor/hljs/github.min.css"><style>pre{position:relative}pre code.hljs{background:transparent;padding:0}
+.lv-copy{position:absolute;top:6px;right:6px;padding:2px 8px;font:12px system-ui,sans-serif;color:#5d6773;background:#fff;border:1px solid #d9dee5;border-radius:5px;cursor:pointer;opacity:0;transition:opacity .12s}
+pre:hover .lv-copy,.lv-copy:focus{opacity:1}.lv-copy:hover{color:#1d232b;border-color:#1d6fd1}</style>`;
+const hljsRun = () => `<script src="${APP_ORIGIN}/vendor/hljs/highlight.min.js"><\/script><script>(function(){
+var auto=${CONF?.code_autodetect ? "true" : "false"},label=${JSON.stringify(tx("복사"))};
+document.querySelectorAll('pre > code').forEach(function(c){
+if(c.classList.contains('language-mermaid'))return;
+var m=/language-([\\w+#.-]+)/.exec(c.className);
+if(window.hljs){if(m){if(hljs.getLanguage(m[1]))hljs.highlightElement(c);}else if(auto){hljs.highlightElement(c);}}
+var b=document.createElement('button');b.className='lv-copy';b.type='button';b.textContent=label;
+b.onclick=function(){parent.postMessage({lvCopy:c.textContent},'*');};c.parentNode.appendChild(b);
+});})();<\/script>`;
+const mdPage = (body, base) => `<!doctype html><meta charset="utf-8">${base ? `<base href="${base}">` : ""}${MD_CSS}${body.includes('class="language-mermaid"') ? MERMAID_CSS : ""}${hasMath(body) ? katexHead() : ""}${hasCode(body) ? hljsHead() : ""}<body>${body}${body.includes('class="language-mermaid"') ? mermaidRun() : ""}${hasMath(body) ? katexRun() : ""}${hasCode(body) ? hljsRun() : ""}<script>${FIND_JS}<\/script></body>`;
 
 function toast(msg) {
   const t = $("toast");
@@ -620,6 +635,7 @@ const FIELDS = [
   ["화면", [
     { k: "theme", t: "sel", l: "테마", o: [["system", "시스템 설정 따르기"], ["light", "밝게"], ["dark", "어둡게"]] },
     // 언어 이름은 번역하지 않는다(그 언어로 써서 누구나 알아보게)
+    { k: "code_autodetect", t: "bool", l: "언어 없는 코드 블록 색칠", h: "Markdown 에서 언어를 적지 않은 코드 블록도 내용을 보고 언어를 짐작해 색칠한다(로그·출력이 엉뚱하게 칠해질 수 있음)" },
     { k: "lang", t: "sel", l: "언어", h: "Language", o: [["system", "시스템 언어 따르기"], ["ko", "한국어"], ["en", "English"]] },
   ]],
 ];
@@ -676,6 +692,7 @@ async function setConf(patch, key, pane) {
     const prevRoots = JSON.stringify(CONF.roots);
     CONF = await invoke("set_config", { patch });
     applyConf();
+    if ("code_autodetect" in patch) for (const t of TABS) if (!t.special && t.doc.kind === "md") t.mode === "edit" ? preview(t) : load(t, true); // 코드 색칠 다시
     if (JSON.stringify(CONF.roots) !== prevRoots) {
       for (const t of [...TABS]) if (!t.special && !underRoots(t.path) && !t.dirty) dropTab(t);
       await reload(false);
@@ -1864,6 +1881,7 @@ document.addEventListener("keyup", (e) => {
 window.addEventListener("message", (e) => {
   const d = e.data;
   if (d && d.lvClick) return closePopups();
+  if (d && typeof d.lvCopy === "string") return copyText(d.lvCopy, tx("복사됨")); // 코드 블록 복사 버튼
   if (d && d.lvCtx) return openDocCtx(e.source, d);
   if (!d || !d.lvKey) return;
   if (ctxKey(d) || menuKey(d)) return;

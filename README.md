@@ -13,6 +13,7 @@ If you keep reports, notes and generated HTML pages in a few folders, LetsView g
 - **List and search** — every HTML, Markdown, PDF and image file in your document folders, searched by title, path and **full content** (all words must match).
 - **Tabs** — a single click opens a preview tab (italic, reused by the next single click), a double-click keeps it open; right-click a tab for close/reopen/move/copy-path, reopen closed tabs with Ctrl+Shift+T, and restore last session's tabs on startup.
 - **Mermaid charts and math** — ` ```mermaid ` blocks are drawn as diagrams (flowchart, sequence, Gantt, pie…) and `$…$` / `$$…$$` as formulas with KaTeX, in the viewer and the edit preview, offline. Write `\$` for a literal dollar sign next to another `$`.
+- **Code highlighting** — fenced code blocks with a language (`bash`, `python`, `cpp`, `json`… 36 common languages) are colored, with a copy button; guessing the language of unlabeled blocks can be turned on in Settings.
 - **Find in document** — Ctrl+F with highlights; each tab keeps its own search.
 - **Edit** — edit Markdown and HTML with a live preview and a formatting toolbar (bold, headings, lists, links, tables… plus undo/redo), create new documents, conflict check when the file changed on disk.
 - **Live updates** — folders are watched; open documents reload when they change.
@@ -116,4 +117,4 @@ install.sh       build and per-user install
 
 [MIT](LICENSE)
 
-Includes [Mermaid](https://mermaid.js.org) 11.4.1 (`ui/vendor/mermaid.min.js`, MIT — see `ui/vendor/MERMAID-LICENSE`) and [KaTeX](https://katex.org) 0.16.11 (`ui/vendor/katex/`, MIT — see `ui/vendor/katex/LICENSE`).
+Includes [Mermaid](https://mermaid.js.org) 11.4.1 (`ui/vendor/mermaid.min.js`, MIT — see `ui/vendor/MERMAID-LICENSE`) [KaTeX](https://katex.org) 0.16.11 (`ui/vendor/katex/`, MIT — see `ui/vendor/katex/LICENSE`) and [highlight.js](https://highlightjs.org) 11.10.0 (`ui/vendor/hljs/`, BSD 3-Clause — see `ui/vendor/hljs/LICENSE`).
