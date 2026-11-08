@@ -880,14 +880,14 @@ function findWhenLoaded(t, q) {
 
 // ── WebDAV 동기화 ──────────────────────────────────────────────────────────
 // 엔진은 Rust(sync.rs). 화면은 설정 창·주기 실행·상태바·충돌 알림만 맡는다. 비밀번호는 시스템 키링에.
-const syncLabel = (sc) => (sc.interval_min ? tx("{n}분마다", { n: sc.interval_min }) : tx("수동"));
+const syncLabel = (sc) => (sc.interval_min ? tx("{n}분마다", { n: sc.interval_min }) : tx("수동")) + (sc.scope === "all" ? " · " + tx("전체") : sc.scope === "custom" ? " · " + tx("지정") : "");
 const SYNC = { last: {}, running: false, lastErr: {}, conflicts: 0 }; // last[폴더] = 끝난 시각(ms)
 const pad2 = (n) => String(n).padStart(2, "0");
 const stampNow = () => { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}${pad2(d.getMinutes())}`; };
 
 async function openSyncDialog(i, pane) {
   const r = CONF.roots[i];
-  const sc = r.sync || { url: "", user: "", interval_min: 15, enabled: true };
+  const sc = { scope: "docs", extra: [], max_mb: 50, ...(r.sync || { url: "", user: "", interval_min: 15, enabled: true }) };
   $("sy-title").textContent = tx("WebDAV 동기화 — {name}", { name: r.name });
   $("sy-url").value = sc.url;
   $("sy-user").value = sc.user;
@@ -896,10 +896,26 @@ async function openSyncDialog(i, pane) {
   $("sy-int").value = String(sc.interval_min);
   $("sy-on").checked = r.sync ? sc.enabled : true;
   $("sy-off").hidden = !r.sync;
+  $("sy-scope").value = sc.scope;
+  $("sy-extra").value = sc.extra.join(", ");
+  $("sy-max").value = sc.max_mb;
+  // 범위에 따라 칸·안내 — 폴더 전체는 데이터·로그까지 올라가므로 지금 맞출 대상의 규모를 보여 준다
+  const showScope = () => {
+    const v = $("sy-scope").value;
+    $("sy-more").hidden = v === "docs";
+    $("sy-extra-box").style.visibility = v === "custom" ? "" : "hidden";
+    $("sy-scope-note").textContent = v === "all" ? tx("폴더 안 모든 파일(로그·데이터 포함, 상한 넘는 파일 제외)을 맞춥니다. 처음 동기화는 오래 걸리고 서버 용량을 많이 쓸 수 있습니다.")
+      : v === "custom" ? tx("문서와 딸린 웹 파일에 더해, 적은 형식도 맞춥니다.") : tx("목록에 보이는 문서와, HTML 이 쓰는 CSS·JS·글꼴을 맞춥니다.");
+  };
+  $("sy-scope").onchange = showScope;
+  showScope();
   $("sy-msg").textContent = "";
   $("sy-msg").className = "note";
   const d = $("dlg-sync");
-  const val = () => ({ url: $("sy-url").value.trim(), user: $("sy-user").value.trim(), interval_min: Number($("sy-int").value), enabled: $("sy-on").checked });
+  const val = () => ({
+    url: $("sy-url").value.trim(), user: $("sy-user").value.trim(), interval_min: Number($("sy-int").value), enabled: $("sy-on").checked,
+    scope: $("sy-scope").value, extra: $("sy-extra").value.split(/[\s,]+/).filter(Boolean), max_mb: Math.max(1, Math.min(2000, Number($("sy-max").value) || 50)),
+  });
   const say = (m, bad) => { $("sy-msg").textContent = m; $("sy-msg").className = bad ? "err" : "note"; };
   const saveRoot = async (sync) => {
     const roots = CONF.roots.map((x, j) => (j === i ? { ...x, sync } : x));

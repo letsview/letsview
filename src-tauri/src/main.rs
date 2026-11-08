@@ -123,6 +123,42 @@ struct SyncConf {
     interval_min: u32,
     #[serde(default = "yes")]
     enabled: bool,
+    /// 동기화할 파일: "docs" = 문서 + 딸린 웹 파일(기본) · "all" = 폴더 전체 · "custom" = docs + extra 형식
+    #[serde(default = "sync_docs")]
+    scope: String,
+    /// custom 일 때 더 맞출 확장자(점 없이 소문자, 예: json·csv)
+    #[serde(default)]
+    extra: Vec<String>,
+    /// all·custom 일 때 파일 하나 크기 상한(MB) — 대용량 로그·rosbag 이 딸려 가지 않게
+    #[serde(default = "sync_max_mb")]
+    max_mb: u32,
+}
+fn sync_docs() -> String {
+    "docs".into()
+}
+fn sync_max_mb() -> u32 {
+    50
+}
+
+/// HTML 문서가 따로 불러 쓰는 웹 파일 — '문서' 범위에도 함께 맞춘다(다른 PC 에서 같은 모양으로 열리게)
+const WEB_ASSETS: [&str; 10] = ["css", "js", "mjs", "woff", "woff2", "ttf", "otf", "eot", "ico", "map"];
+
+/// 동기화 거르기 — name 이 '폴더/' 꼴이면 폴더(제외 패턴만 본다)
+fn sync_keep(conf: &Config, sc: &SyncConf, name: &str) -> bool {
+    if let Some(dir) = name.strip_suffix('/') {
+        return !excluded(dir, conf);
+    }
+    if excluded(name, conf) {
+        return false;
+    }
+    if sc.scope == "all" {
+        return true;
+    }
+    if doc_kind(name).map_or(false, |k| conf.formats.iter().any(|f| f == k)) {
+        return true;
+    }
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default();
+    WEB_ASSETS.contains(&ext.as_str()) || (sc.scope == "custom" && sc.extra.iter().any(|x| *x == ext))
 }
 
 fn yes() -> bool {
@@ -242,6 +278,12 @@ fn apply_patch(cur: &Config, patch: &serde_json::Value) -> Result<Config, String
             if sc.interval_min > 24 * 60 {
                 return bad_range("동기화 주기(0–1440분)");
             }
+            if !["docs", "all", "custom"].contains(&sc.scope.as_str()) {
+                return bad_range("동기화 범위");
+            }
+            if !(1..=2000).contains(&sc.max_mb) {
+                return bad_range("동기화 파일 크기 상한(1–2000 MB)");
+            }
         }
         let sync = r.sync.clone().map(|mut s| {
             s.url = s.url.trim().to_string();
@@ -249,6 +291,15 @@ fn apply_patch(cur: &Config, patch: &serde_json::Value) -> Result<Config, String
                 s.url.push('/');
             }
             s.user = s.user.trim().to_string();
+            // 확장자: 점·공백 떼고 소문자, 글자·숫자만, 중복 없이
+            let mut ex: Vec<String> = Vec::new();
+            for x in &s.extra {
+                let x = x.trim().trim_start_matches('.').to_lowercase();
+                if !x.is_empty() && x.chars().all(|c| c.is_ascii_alphanumeric()) && !ex.contains(&x) {
+                    ex.push(x);
+                }
+            }
+            s.extra = ex;
             s
         });
         roots.push(RootEntry { name, path, enabled: r.enabled, sync });
@@ -1046,13 +1097,9 @@ fn sync_now(root: String, force: bool, skip: Vec<String>, stamp: String) -> Resu
     let path = fs::canonicalize(&r.path).map_err(|e| e.to_string())?;
     let pw = key_entry(&sc.url, &sc.user)?.get_password().map_err(|_| "저장된 비밀번호가 없음".to_string())?;
     let dav = sync::Dav::new(&sc.url, &sc.user, &pw)?;
-    let keep = |name: &str| -> bool {
-        if let Some(dir) = name.strip_suffix('/') {
-            return !excluded(dir, &conf);
-        }
-        doc_kind(name).map_or(false, |k| conf.formats.iter().any(|f| f == k)) && !excluded(name, &conf)
-    };
-    let max = conf.max_size_mb.max(conf.max_pdf_mb) as u64 * 1024 * 1024;
+    let keep = |name: &str| sync_keep(&conf, &sc, name);
+    // 문서 범위는 목록과 같은 크기 상한, 폴더 전체·직접 지정은 동기화 설정의 상한
+    let max = if sc.scope == "docs" { conf.max_size_mb.max(conf.max_pdf_mb) as u64 } else { sc.max_mb as u64 } * 1024 * 1024;
     let skip: std::collections::HashSet<String> =
         skip.iter().filter_map(|p| Path::new(p).strip_prefix(&path).ok().map(|x| x.to_string_lossy().replace('\\', "/"))).collect();
     let state = sync::state_path(&data_dir().join("sync"), &path, &sc.url);
@@ -1450,6 +1497,42 @@ mod tests {
         assert!(read_text(tmp.join("data.bin").to_string_lossy().into()).is_err());
         assert!(!fs::read_dir(tmp.join("a/b")).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().contains("letsview-tmp")));
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn sync_scope_filter() {
+        let conf = Config::default();
+        let mut sc = SyncConf { url: "http://x/".into(), user: "u".into(), interval_min: 0, enabled: true, scope: "docs".into(), extra: vec!["json".into()], max_mb: 50 };
+        let k = |sc: &SyncConf, n: &str| sync_keep(&conf, sc, n);
+        // 문서(기본): 문서 형식 + 딸린 웹 파일, 데이터·로그는 빼고, 제외 패턴은 언제나
+        assert!(k(&sc, "a.md") && k(&sc, "r.html") && k(&sc, "chart.PNG") && k(&sc, "style.css") && k(&sc, "app.js") && k(&sc, "f.woff2"));
+        assert!(!k(&sc, "data.json") && !k(&sc, "run.log") && !k(&sc, "bag.db3"));
+        assert!(!k(&sc, ".hidden.md") && !k(&sc, "x.md.bak-1") && !k(&sc, "node_modules/") && k(&sc, "sub/"));
+        // 직접 지정: 문서 + 웹 파일 + 적은 형식
+        sc.scope = "custom".into();
+        assert!(k(&sc, "data.json") && k(&sc, "a.md") && !k(&sc, "run.log"));
+        // 폴더 전체: 제외 패턴만
+        sc.scope = "all".into();
+        assert!(k(&sc, "run.log") && k(&sc, "bag.db3") && k(&sc, "noext") && !k(&sc, ".git/") && !k(&sc, "x.bak2"));
+    }
+
+    #[test]
+    fn sync_conf_validation() {
+        let cur = Config::default();
+        let root = |sync: serde_json::Value| serde_json::json!({"roots": [{"name": "r", "path": "~", "enabled": true, "sync": sync}]});
+        // 추가 형식은 점·공백 떼고 소문자, 이상한 글자·중복은 버림. 주소 끝에 / 를 붙인다
+        let c = apply_patch(&cur, &root(serde_json::json!({"url": "https://h/dav", "user": "u", "scope": "custom", "extra": [" .JSON", "csv", "c s v", "json", ""], "max_mb": 100}))).unwrap();
+        let sc = c.roots[0].sync.clone().unwrap();
+        assert_eq!((sc.url.as_str(), sc.extra.clone(), sc.max_mb), ("https://h/dav/", vec!["json".to_string(), "csv".to_string()], 100));
+        // 예전 설정(범위 없음)은 문서·50 MB
+        let c = apply_patch(&cur, &root(serde_json::json!({"url": "https://h/", "user": "u"}))).unwrap();
+        let sc = c.roots[0].sync.clone().unwrap();
+        assert_eq!((sc.scope.as_str(), sc.max_mb, sc.interval_min, sc.enabled), ("docs", 50, 0, true));
+        // 거부: 모르는 범위·크기 상한 범위 밖·http 아닌 주소·빈 사용자
+        assert!(apply_patch(&cur, &root(serde_json::json!({"url": "https://h/", "user": "u", "scope": "x"}))).is_err());
+        assert!(apply_patch(&cur, &root(serde_json::json!({"url": "https://h/", "user": "u", "max_mb": 0}))).is_err());
+        assert!(apply_patch(&cur, &root(serde_json::json!({"url": "ftp://h/", "user": "u"}))).is_err());
+        assert!(apply_patch(&cur, &root(serde_json::json!({"url": "https://h/", "user": " "}))).is_err());
     }
 
     #[test]

@@ -86,7 +86,7 @@ The default document folder is `~/reports`. Add, remove or reorder folders in **
 
 ## Sync
 
-In **Settings → Document folder**, press **Sync…** on a folder and enter the server folder address, user and password (an app password is recommended), then pick an interval or sync manually from the status bar or **File → Sync now**. Each folder remembers the last synced state in `~/.local/share/letsview/sync/`.
+In **Settings → Document folder**, press **Sync…** on a folder and enter the server folder address, user and password (an app password is recommended), then pick an interval or sync manually from the status bar or **File → Sync now**. By default only the documents and the web files their HTML uses (CSS, JS, fonts) are synced; the same dialog can switch a folder to **documents + formats you list** (e.g. `json, csv`) or **the entire folder** (exclude patterns and a per-file size limit, 50 MB by default, still apply). Narrowing the scope never deletes anything. Each folder remembers the last synced state in `~/.local/share/letsview/sync/`.
 
 ## Where things are stored
 

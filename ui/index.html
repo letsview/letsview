@@ -263,6 +263,10 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
   <div style="flex:1"><label for="sy-pass">비밀번호(앱 비밀번호 권장)</label><input id="sy-pass" type="password" autocomplete="off"></div></div>
   <div class="row" style="align-items:flex-end;gap:16px"><div style="flex:0 0 200px"><label for="sy-int">자동 동기화</label><select id="sy-int"><option value="0">수동만</option><option value="5">5분마다</option><option value="15">15분마다</option><option value="30">30분마다</option><option value="60">1시간마다</option></select></div>
   <label class="ck" style="margin-bottom:6px"><input type="checkbox" class="sw" id="sy-on">사용</label></div>
+  <label for="sy-scope">동기화할 파일</label><select id="sy-scope"><option value="docs">문서와 딸린 웹 파일(CSS·JS·글꼴)</option><option value="custom">문서 + 직접 지정한 형식</option><option value="all">폴더 전체(제외 패턴만 적용)</option></select>
+  <div class="row" id="sy-more" style="gap:12px"><div style="flex:1" id="sy-extra-box"><label for="sy-extra">더 맞출 형식(쉼표로)</label><input id="sy-extra" placeholder="json, csv" spellcheck="false" autocomplete="off"></div>
+  <div style="flex:0 0 170px"><label for="sy-max">파일 하나 크기 상한(MB)</label><span class="num"><button type="button" data-step="-1" tabindex="-1">−</button><input type="number" id="sy-max" min="1" max="2000" step="10"><button type="button" data-step="1" tabindex="-1">+</button></span></div></div>
+  <p class="note" id="sy-scope-note"></p>
   <p class="note">덮어쓰지 않습니다 — 양쪽에서 고친 파일은 서버 판을 '(충돌 …)' 사본으로 함께 남깁니다. 지운 파일은 로컬은 휴지통으로 갑니다. 비밀번호는 시스템 키링에 저장됩니다.</p>
   <div id="sy-msg" class="note"></div>
   <div class="btns"><button id="sy-test">연결 시험</button><span style="flex:1"></span><button id="sy-off" hidden>동기화 끄기</button><button id="sy-cancel">취소</button><button class="pri" id="sy-save">저장</button></div></dialog>

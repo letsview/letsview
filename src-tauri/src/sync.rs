@@ -644,8 +644,8 @@ mod tests {
         let dav = Dav::new(&url, v[1], v[2]).unwrap();
         dav.ensure_base().unwrap();
         let state = tmp.join("state.json");
-        // 앱과 같은 거르기: 목록 형식(html·md·pdf·이미지)만
-        let keep = |n: &str| if n.ends_with('/') { !n.starts_with('.') } else { [".html", ".htm", ".md", ".png", ".pdf"].iter().any(|e| n.to_lowercase().ends_with(e)) };
+        // 앱의 기본 범위('문서'와 같은 거르기: 문서 형식 + 딸린 웹 파일)
+        let keep = |n: &str| if n.ends_with('/') { !n.starts_with('.') } else { [".html", ".htm", ".md", ".png", ".pdf", ".css", ".js"].iter().any(|e| n.to_lowercase().ends_with(e)) };
         let go = || run(&Dav::new(&url, v[1], v[2]).unwrap(), &root, &state, &keep, 1 << 30, &HashSet::new(), false, "T").unwrap();
         let bump = |p: &Path, text: &str| {
             fs::write(p, text).unwrap();
@@ -663,8 +663,7 @@ mod tests {
         eprintln!("[html+md] 올림 {up:?}");
         assert_eq!(dav.get("r/report.html").unwrap(), html.as_bytes());
         assert_eq!(dav.get("r/assets/chart.png").unwrap(), [0x89u8, b'P', b'N', b'G', 0, 1, 2, 255], "그림은 바이트 그대로");
-        let css_on_server = dav.get("r/assets/style.css").is_ok();
-        eprintln!("[html+md] style.css 서버에 있음? {css_on_server}");
+        assert_eq!(dav.get("r/assets/style.css").unwrap(), b"h1{color:red}", "HTML 이 쓰는 CSS 도 함께");
         // 서버에서 HTML·MD 수정 → 받음
         std::thread::sleep(std::time::Duration::from_millis(1200));
         dav.put("r/report.html", "<h1>서버 수정</h1>".as_bytes()).unwrap();
