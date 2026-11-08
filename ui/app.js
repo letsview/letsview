@@ -40,7 +40,7 @@ const tilde = (p) => p.replace(/^\/home\/[^/]+/, "~");
 
 const MD_CSS = `<style>
 body{margin:0;padding:24px 28px;font:15px/1.65 'Noto Sans CJK KR','Malgun Gothic',system-ui,sans-serif;color:#1d232b;background:#fff;max-width:980px}
-h1{font-size:24px}h2{font-size:18px;border-bottom:1px solid #d9dee5;padding-bottom:4px;margin-top:28px}h3{font-size:15px}
+h1{font-size:24px;border-bottom:1px solid #d9dee5;padding-bottom:6px}h2{font-size:18px;border-bottom:1px solid #d9dee5;padding-bottom:4px;margin-top:28px}h3{font-size:15px} /* GitHub 처럼 제목 1·2 에 밑줄 */
 table{border-collapse:collapse;margin:8px 0;font-size:14px}th,td{border:1px solid #d9dee5;padding:5px 8px;vertical-align:top}th{background:#f6f8fa}
 code{font-family:ui-monospace,monospace;font-size:.9em;background:#f3f5f8;padding:1px 4px;border-radius:3px}
 pre{background:#f3f5f8;border:1px solid #d9dee5;border-radius:6px;padding:10px 12px;overflow:auto}pre code{background:none;padding:0}
