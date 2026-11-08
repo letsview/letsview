@@ -903,7 +903,7 @@ fn start_watch_loop(app: tauri::AppHandle, rx: mpsc::Receiver<notify::Result<not
     std::thread::spawn(move || {
         let mut pending: Option<Instant> = None;
         loop {
-            match rx.recv_timeout(Duration::from_millis(300)) {
+            match rx.recv_timeout(Duration::from_millis(100)) {
                 Ok(Ok(ev)) => {
                     // 읽기(Access)·속성 변경은 무시한다 — 앱이 목록·미리보기를 위해 파일을 읽을 때도 이벤트가 나서,
                     // 그걸 '변경'으로 보면 읽기 → 이벤트 → 다시 읽기가 1 s 마다 되풀이됐다(11-08).
@@ -938,6 +938,49 @@ fn start_watch_loop(app: tauri::AppHandle, rx: mpsc::Receiver<notify::Result<not
     });
 }
 
+/// 창 위치 파일 — 크기·최대화는 플러그인이 맡고, 위치만 직접 저장한다.
+/// 장식을 끈 GTK 창에서 플러그인은 외곽 위치(안쪽보다 그림자/헤더 몫만큼 위)를 저장하고
+/// 그 값을 안쪽 위치로 되살려, 켤 때마다 창이 위로 밀린다. 그래서 안쪽 위치로 저장·복원한다.
+fn window_pos_path() -> PathBuf {
+    config_path().with_file_name("window.json")
+}
+
+fn save_window_pos(w: &tauri::WebviewWindow) {
+    if w.is_maximized().unwrap_or(false) || w.is_minimized().unwrap_or(false) {
+        return; // 최대화·최소화 중 위치는 의미 없음 — 직전 일반 위치를 유지
+    }
+    if let Ok(p) = w.inner_position() {
+        let _ = fs::create_dir_all(config_path().parent().unwrap());
+        let _ = fs::write(window_pos_path(), serde_json::json!({ "x": p.x, "y": p.y }).to_string());
+    }
+}
+
+fn restore_window_pos(w: &tauri::WebviewWindow) {
+    let Some(v) = fs::read_to_string(window_pos_path()).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) else {
+        return;
+    };
+    let (Some(x), Some(y)) = (v["x"].as_i64(), v["y"].as_i64()) else { return };
+    let (x, y) = (x as i32, y as i32);
+    // 모니터 구성이 바뀌어 화면 밖이면 되살리지 않는다(창 왼쪽 위 100 px 가 어느 모니터에든 보여야 함)
+    let visible = w.available_monitors().unwrap_or_default().iter().any(|m| {
+        let (mp, ms) = (m.position(), m.size());
+        x + 100 > mp.x && x < mp.x + ms.width as i32 && y + 20 > mp.y && y < mp.y + ms.height as i32
+    });
+    if visible {
+        let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
+    }
+}
+
+/// 창 상태 저장 — 저장 안 된 문서를 버리고 끝낼 때(destroy)는 닫기 이벤트를 거치지 않아 직접 부른다
+#[tauri::command]
+fn save_window_state(app: tauri::AppHandle) {
+    use tauri_plugin_window_state::{AppHandleExt, StateFlags};
+    if let Some(w) = app.get_webview_window("main") {
+        save_window_pos(&w);
+    }
+    let _ = app.save_window_state(StateFlags::SIZE | StateFlags::MAXIMIZED);
+}
+
 /// 화면 쪽 오류·진단을 터미널(stderr)로 — 개발용
 #[tauri::command]
 fn ui_log(msg: String) {
@@ -967,6 +1010,16 @@ fn main() {
     let (tx, rx) = mpsc::channel();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        // 창 크기·최대화 상태를 끌 때 저장하고 켤 때 되살린다. 위치는 직접(save/restore_window_pos).
+        // 보이기·장식 상태는 저장하지 않는다 — 장식은 항상 끈 채(제목줄은 화면이 그린다)
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::SIZE
+                        | tauri_plugin_window_state::StateFlags::MAXIMIZED,
+                )
+                .build(),
+        )
         .manage(Index::default())
         .manage(Watch { tx: Mutex::new(tx), current: Mutex::new(None) })
         .manage(WatchState::default())
@@ -974,13 +1027,29 @@ fn main() {
         .register_uri_scheme_protocol("rdoc", |_ctx, request| serve_rdoc(&request))
         .setup(|app| {
             // 메뉴바·제목줄·창 버튼은 화면(HTML)이 그린다 — 모든 OS 에서 같은 모양(창 장식은 tauri.conf 에서 끔)
+            if let Some(w) = app.get_webview_window("main") {
+                restore_window_pos(&w);
+                // 창이 뜨기 전 위치는 창 관리자가 '처음 놓기' 규칙으로 다시 조정한다(아래쪽 여유를 두고 끌어올림).
+                // 뜬 뒤 한 번 더 놓아 저장한 자리를 지킨다
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                    restore_window_pos(&w);
+                });
+            }
             start_watch_loop(app.handle().clone(), rx);
             arm_watcher(app.handle());
             Ok(())
         })
+        .on_window_event(|w, e| {
+            if let tauri::WindowEvent::CloseRequested { .. } = e {
+                if let Some(w) = w.app_handle().get_webview_window(w.label()) {
+                    save_window_pos(&w);
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             list_docs, search, render_md, find_js, render_md_text, open_with, initial_path, watch_status,
-            read_text, write_text, create_doc, list_dirs, get_config, set_config, zoom, ui_log
+            read_text, write_text, create_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

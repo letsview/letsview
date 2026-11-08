@@ -859,7 +859,10 @@ win.onCloseRequested(async (e) => {
   const n = TABS.filter((t) => t.dirty).length;
   if (!n) return;
   e.preventDefault();
-  if (await ask(`저장하지 않은 문서 ${n}개가 있습니다. 변경을 버리고 끝낼까요?`, "버리고 끝내기", "저장 안 됨")) win.destroy();
+  if (await ask(`저장하지 않은 문서 ${n}개가 있습니다. 변경을 버리고 끝낼까요?`, "버리고 끝내기", "저장 안 됨")) {
+    await invoke("save_window_state").catch(uiLog);
+    win.destroy();
+  }
 });
 
 // ── 메뉴바(HTML) · 단축키 ─────────────────────────────────────────────────────
