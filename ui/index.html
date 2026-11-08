@@ -49,6 +49,11 @@ mark{background:#fde68a;color:inherit;border-radius:2px}
 #acts{display:flex;gap:6px}
 #acts button{padding:3px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);cursor:pointer;font:inherit;font-size:13px}
 #acts button:hover{border-color:var(--acc)}
+#findbar{display:flex;gap:6px;align-items:center;padding:5px 12px;border-bottom:1px solid var(--line);background:var(--card)}
+#fq{flex:0 1 420px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);font:inherit;font-size:13px}
+#fq.none{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 8%,var(--bg))}
+#fcount{font-size:12px;color:var(--mut);min-width:64px}
+#findbar button{padding:2px 9px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);cursor:pointer;font:inherit;font-size:13px}
 #frames{flex:1;position:relative;min-height:0}
 #frames iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff}
 #empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--mut)}
@@ -105,6 +110,7 @@ dialog .note{color:var(--mut);font-size:12px;margin-top:6px}
     <div id="tabs"></div>
     <div id="head"><div id="ptitle">문서를 고르세요</div>
       <div id="acts" hidden><button id="btn-edit" title="편집 / 보기 전환 (Ctrl+E)">편집</button><button id="btn-save" title="저장 (Ctrl+S)" hidden>저장</button><button data-how="folder" title="담긴 폴더를 파일 관리자로 (Ctrl+Shift+O)">폴더 열기</button><button data-how="code" title="VS Code 로 열기 (Ctrl+Shift+E)">VS Code</button><button data-how="browser" title="기본 브라우저로 열기 (Ctrl+Shift+B)">브라우저</button></div></div>
+    <div id="findbar" hidden><input id="fq" placeholder="문서에서 찾기 (Enter 다음 · Shift+Enter 이전 · Esc 닫기)" autocomplete="off" spellcheck="false"><span id="fcount"></span><button id="fprev" title="이전 (Shift+F3)">↑</button><button id="fnext" title="다음 (F3)">↓</button><button id="fclose" title="닫기 (Esc)">×</button></div>
     <div id="frames"><div id="empty">왼쪽 목록에서 문서를 고르면 탭으로 열립니다 · 새 문서는 Ctrl+N</div></div>
   </div>
 </div>
@@ -117,7 +123,8 @@ dialog .note{color:var(--mut);font-size:12px;margin-top:6px}
   <span id="st-zoom"></span>
 </div>
 <dialog id="dlg-keys"><h3>단축키</h3><table>
-<tr><td><kbd>Ctrl+K</kbd> <kbd>/</kbd></td><td>검색창으로 · <kbd>Esc</kbd> 검색어 지우기</td></tr>
+<tr><td><kbd>Ctrl+K</kbd> <kbd>/</kbd></td><td>문서 목록 검색(제목·경로·본문) · <kbd>Esc</kbd> 지우기</td></tr>
+<tr><td><kbd>Ctrl+F</kbd></td><td>열린 문서 안에서 찾기 · <kbd>F3</kbd> <kbd>Shift+F3</kbd> 다음·이전</td></tr>
 <tr><td><kbd>Enter</kbd></td><td>(검색창에서) 첫 결과 열기</td></tr>
 <tr><td><kbd>Ctrl+W</kbd></td><td>탭 닫기 · <kbd>Ctrl+Shift+W</kbd> 모든 탭 닫기</td></tr>
 <tr><td><kbd>Ctrl+PgDn</kbd> <kbd>Ctrl+PgUp</kbd></td><td>다음 · 이전 탭</td></tr>

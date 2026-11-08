@@ -39,7 +39,8 @@ code{font-family:ui-monospace,monospace;font-size:.9em;background:#f3f5f8;paddin
 pre{background:#f3f5f8;border:1px solid #d9dee5;border-radius:6px;padding:10px 12px;overflow:auto}pre code{background:none;padding:0}
 blockquote{border-left:3px solid #d9dee5;margin:8px 0;padding:2px 12px;color:#5d6773}a{color:#1d6fd1}
 </style>`;
-const mdPage = (body, base) => `<!doctype html><meta charset="utf-8">${base ? `<base href="${base}">` : ""}${MD_CSS}<body>${body}</body>`;
+let FIND_JS = "";
+const mdPage = (body, base) => `<!doctype html><meta charset="utf-8">${base ? `<base href="${base}">` : ""}${MD_CSS}<body>${body}<script>${FIND_JS}<\/script></body>`;
 
 function toast(msg) {
   const t = $("toast");
@@ -147,6 +148,7 @@ function openDoc(d) {
   if (!t) {
     const frame = document.createElement("iframe");
     frame.hidden = true;
+    frame.addEventListener("load", () => { frame.dataset.loaded = "1"; });
     $("frames").appendChild(frame);
     t = { path: d.path, doc: d, frame, gone: false, mode: "view", ed: null, base: 0, dirty: false, conflict: false };
     TABS.push(t);
@@ -174,6 +176,10 @@ function activate(p) {
   $("ptitle").title = t ? t.path : "";
   renderTabs();
   renderList();
+  if (!$("findbar").hidden) {
+    if (!t || t.special) $("findbar").hidden = true;
+    else if ($("fq").value) { $("fcount").textContent = ""; findSend(0); }
+  }
   document.querySelector("#list .it.on")?.scrollIntoView({ block: "nearest" });
   document.querySelector("#tabs .tab.on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   persist();
@@ -225,7 +231,8 @@ function preview(t) {
     else {
       // HTML 원문 미리보기 — 상대 링크가 풀리게 <base> 를 넣는다
       const base = `<base href="${dirUrl(t.path)}">`;
-      t.ed.pv.srcdoc = /<head[^>]*>/i.test(text) ? text.replace(/<head[^>]*>/i, (m) => m + base) : base + text;
+      const page = /<head[^>]*>/i.test(text) ? text.replace(/<head[^>]*>/i, (m) => m + base) : base + text;
+      t.ed.pv.srcdoc = page + `<script>${FIND_JS}<\/script>`;
     }
   }, 300);
 }
@@ -490,6 +497,68 @@ function applyConf() {
   for (const t of TABS) applyEditorStyle(t);
 }
 
+// ── 문서 안 찾기(Ctrl+F) ─────────────────────────────────────────────────────
+// 미리보기 iframe 안의 찾기 스크립트(서버가 HTML 에 넣고, MD 는 mdPage 가 넣는다)에 postMessage 로 부탁한다.
+// 편집 중이면 오른쪽 미리보기에서 찾는다.
+const findTarget = (t) => (!t || t.special ? null : t.mode === "edit" ? t.ed?.pv : t.frame);
+let fTimer = null;
+function findSend(dir) {
+  const f = findTarget(activeTab());
+  const q = $("fq").value;
+  if (!f?.contentWindow) return;
+  if (!q) { f.contentWindow.postMessage({ lvFind: "clear" }, "*"); $("fcount").textContent = ""; $("fq").classList.remove("none"); return; }
+  f.contentWindow.postMessage({ lvFind: "find", q, dir }, "*");
+}
+function openFind(q) {
+  const t = activeTab();
+  if (!t || t.special) return;
+  $("findbar").hidden = false;
+  if (q != null) $("fq").value = q;
+  $("fq").focus();
+  $("fq").select();
+  if ($("fq").value) findSend(0);
+}
+function closeFind() {
+  $("findbar").hidden = true;
+  for (const t of TABS) findTarget(t)?.contentWindow?.postMessage({ lvFind: "clear" }, "*");
+  $("fcount").textContent = "";
+  $("fq").classList.remove("none");
+}
+function findStep(dir) {
+  if ($("findbar").hidden) return openFind();
+  findSend(dir);
+}
+window.addEventListener("message", (e) => {
+  const d = e.data;
+  if (!d || !d.lvFound) return;
+  if (e.source !== findTarget(activeTab())?.contentWindow) return; // 다른 탭의 답은 무시
+  if (d.q !== $("fq").value) return; // 그 사이 검색어가 바뀌었다
+  clearInterval(findRetry); // 답이 왔다 — 다시 보내기 멈춤
+  $("fcount").textContent = d.n ? `${d.i} / ${d.n}` : "없음";
+  $("fq").classList.toggle("none", !d.n);
+});
+// 검색어가 바뀌면 첫 일치로(dir 0 = 같은 검색어면 움직이지 않음 — 입력 이벤트가 겹쳐 와도 건너뛰지 않게)
+$("fq").addEventListener("input", () => { clearTimeout(fTimer); fTimer = setTimeout(() => findSend(0), 200); });
+$("fq").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); findSend(e.shiftKey ? -1 : 1); }
+  else if (e.key === "Escape") { e.preventDefault(); closeFind(); }
+});
+$("fnext").onclick = () => findSend(1);
+$("fprev").onclick = () => findSend(-1);
+$("fclose").onclick = closeFind;
+// 문서가 다 불러와진 뒤 찾기(목록 본문 검색으로 열었을 때). 새로 만든 iframe 은 빈 문서의 load 가 먼저 와서
+// 그때 보낸 부탁은 사라진다 — 문서 안 스크립트가 답할 때까지 0.3 s 마다 다시 보낸다(최대 6 s).
+let findRetry = null;
+function findWhenLoaded(t, q) {
+  clearInterval(findRetry);
+  let n = 0;
+  findRetry = setInterval(() => {
+    if (ACTIVE !== t.path || ++n > 20) return clearInterval(findRetry);
+    if ($("findbar").hidden || $("fq").value !== q) { $("findbar").hidden = false; $("fq").value = q; }
+    findSend(0);
+  }, 300);
+}
+
 // ── 상태바 ─────────────────────────────────────────────────────────────────
 function renderStatus() {
   const rs = enabledRoots();
@@ -550,8 +619,14 @@ async function reload(fromWatch) {
 $("list").addEventListener("click", (e) => {
   const it = e.target.closest(".it");
   const d = it && DOCS.find((x) => x.path === it.dataset.p);
-  if (d) openDoc(d);
+  if (d) openFromList(d);
 });
+// 목록에서 열기 — 본문 검색 결과에서 열었으면 그 검색어(첫 낱말)를 문서 안에서 바로 찾아 보여 준다
+function openFromList(d) {
+  const t = openDoc(d);
+  const first = $("q").value.trim().split(/\s+/)[0]; // 입력한 그대로(대소문자 유지)
+  if (HITS && HITS[d.path] && first) findWhenLoaded(t, first);
+}
 $("tabs").addEventListener("click", (e) => {
   const tab = e.target.closest(".tab");
   if (!tab) return;
@@ -563,7 +638,7 @@ $("tabs").addEventListener("auxclick", (e) => {
   if (tab && e.button === 1) closeTab(tab.dataset.p);
 });
 $("q").addEventListener("input", onQuery);
-$("q").addEventListener("keydown", (e) => { if (e.key === "Enter" && ROWS.length) openDoc(ROWS[0]); });
+$("q").addEventListener("keydown", (e) => { if (e.key === "Enter" && ROWS.length) openFromList(ROWS[0]); });
 $("kind").addEventListener("change", renderList);
 $("rootf").addEventListener("change", renderList);
 document.querySelectorAll("#acts button[data-how]").forEach((b) => b.addEventListener("click", () => openWith(b.dataset.how)));
@@ -610,6 +685,9 @@ const MENU = {
   close_others: () => closeTabs(ACTIVE),
   close_all: () => closeTabs(null),
   find: focusSearch,
+  find_in_doc: () => openFind(),
+  find_next: () => findStep(1),
+  find_prev: () => findStep(-1),
   copy_path: copyPath,
   toggle_side: toggleSide,
   next_tab: () => cycle(1),
@@ -652,6 +730,7 @@ document.addEventListener("keydown", (e) => {
 // ── 시작: 지난번 열어 둔 탭을 되살리고, 실행 인자로 받은 문서가 있으면 그것을 연다 ────────
 (async () => {
   if (store.get(LS.side) === false) $("side").hidden = true;
+  FIND_JS = await invoke("find_js");
   CONF_INFO = await invoke("get_config");
   CONF = CONF_INFO.config;
   DEFAULTS = CONF_INFO.defaults;

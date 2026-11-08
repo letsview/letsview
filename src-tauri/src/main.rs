@@ -404,6 +404,46 @@ fn pct_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// 문서 안 찾기(Ctrl+F) 보조 스크립트 — 앱이 다른 출처(rdoc://)의 문서를 직접 만질 수 없어, 문서에 넣어 두고
+/// postMessage({lvFind, q, dir}) 로 부린다. 일치를 <mark> 로 감싸고 현재 위치로 스크롤, {lvFound, n, i} 로 답한다.
+const FIND_JS: &str = r#"(function(){
+if(window.__lvFind)return;window.__lvFind=1;
+var marks=[],cur=-1,last=null;
+var st=document.createElement('style');
+st.textContent='mark.__lvf{background:#fde68a;color:inherit;padding:0;border-radius:2px}mark.__lvf.__cur{background:#f59e0b;box-shadow:0 0 0 2px #f59e0b}';
+(document.head||document.documentElement).appendChild(st);
+function clear(){marks.forEach(function(m){var p=m.parentNode;if(!p)return;p.replaceChild(document.createTextNode(m.textContent),m);p.normalize();});marks=[];cur=-1;last=null;}
+function build(q){clear();last=q;if(!q||!document.body)return;var ql=q.toLowerCase();
+var w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT,{acceptNode:function(n){var p=n.parentNode;if(!p)return 2;var t=p.nodeName;
+if(t==='SCRIPT'||t==='STYLE'||t==='NOSCRIPT'||t==='TEXTAREA')return 2;if(p.closest&&p.closest('svg'))return 2;
+return n.nodeValue.toLowerCase().indexOf(ql)>=0?1:2;}});
+var nodes=[];while(w.nextNode())nodes.push(w.currentNode);
+nodes.forEach(function(n){var s=n.nodeValue,l=s.toLowerCase(),i=0,j,f=document.createDocumentFragment();
+while((j=l.indexOf(ql,i))>=0){f.appendChild(document.createTextNode(s.slice(i,j)));var m=document.createElement('mark');m.className='__lvf';m.textContent=s.slice(j,j+q.length);f.appendChild(m);marks.push(m);i=j+q.length;}
+f.appendChild(document.createTextNode(s.slice(i)));n.parentNode.replaceChild(f,n);});}
+function go(d){if(!marks.length)return;if(cur>=0)marks[cur].classList.remove('__cur');cur=(cur+d+marks.length)%marks.length;var m=marks[cur];m.classList.add('__cur');m.scrollIntoView({block:'center'});}
+window.addEventListener('message',function(e){var d=e.data;if(!d||!d.lvFind)return;
+if(d.lvFind==='clear')clear();else if(d.q!==last){build(d.q);go(1);}else if(d.dir)go(d.dir);
+e.source.postMessage({lvFound:1,n:marks.length,i:cur+1,q:last},'*');});
+})();"#;
+
+#[tauri::command]
+fn find_js() -> &'static str {
+    FIND_JS
+}
+
+/// HTML 응답에 찾기 스크립트를 붙인다(마지막 </body> 앞, 없으면 끝). 디스크의 파일은 바꾸지 않는다.
+fn inject_find(body: Vec<u8>) -> Vec<u8> {
+    let tag = format!("<script>{FIND_JS}</script>");
+    let text = String::from_utf8_lossy(&body);
+    let lower = text.to_ascii_lowercase();
+    let out = match lower.rfind("</body>") {
+        Some(i) => format!("{}{}{}", &text[..i], tag, &text[i..]),
+        None => format!("{text}{tag}"),
+    };
+    out.into_bytes()
+}
+
 fn mime_of(path: &Path) -> &'static str {
     match path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref() {
         Some("html") | Some("htm") => "text/html; charset=utf-8",
@@ -438,7 +478,11 @@ fn serve_rdoc(request: &tauri::http::Request<Vec<u8>>) -> tauri::http::Response<
         return resp(403, "text/plain; charset=utf-8", "문서 폴더 밖 파일".as_bytes().to_vec());
     }
     match fs::read(&path) {
-        Ok(body) => resp(200, mime_of(&path), body),
+        Ok(body) => {
+            let mime = mime_of(&path);
+            let body = if mime.starts_with("text/html") { inject_find(body) } else { body };
+            resp(200, mime, body)
+        }
         Err(e) => resp(404, "text/plain; charset=utf-8", e.to_string().into_bytes()),
     }
 }
@@ -452,14 +496,25 @@ fn in_reports(path: &str) -> Result<PathBuf, String> {
     }
 }
 
-#[tauri::command]
+// 목록·검색은 파일을 많이 읽으므로 별도 스레드에서(async) — 화면(메인 스레드)을 막지 않는다
+#[tauri::command(async)]
 fn list_docs() -> Vec<Doc> {
-    scan()
+    let t0 = Instant::now();
+    let docs = scan();
+    eprintln!("[letsview] list_docs {}개 {:?}", docs.len(), t0.elapsed());
+    docs
 }
 
 /// 본문 전체 검색 — 공백으로 나눈 낱말이 모두 들어 있는 문서. 색인은 수정된 문서만 다시 읽는다.
-#[tauri::command]
-fn search(query: String, index: State<Index>) -> Vec<Hit> {
+#[tauri::command(async)]
+fn search(query: String, index: State<'_, Index>) -> Vec<Hit> {
+    let t0 = Instant::now();
+    let hits = search_inner(&query, &index);
+    eprintln!("[letsview] search '{query}' → {}개 {:?}", hits.len(), t0.elapsed());
+    hits
+}
+
+fn search_inner(query: &str, index: &Index) -> Vec<Hit> {
     let words: Vec<String> = query.to_lowercase().split_whitespace().map(String::from).collect();
     if words.is_empty() {
         return vec![];
@@ -754,7 +809,14 @@ fn start_watch_loop(app: tauri::AppHandle, rx: mpsc::Receiver<notify::Result<not
         loop {
             match rx.recv_timeout(Duration::from_millis(300)) {
                 Ok(Ok(ev)) => {
-                    let relevant = ev.paths.iter().any(|p| {
+                    // 읽기(Access)·속성 변경은 무시한다 — 앱이 목록·미리보기를 위해 파일을 읽을 때도 이벤트가 나서,
+                    // 그걸 '변경'으로 보면 읽기 → 이벤트 → 다시 읽기가 1 s 마다 되풀이됐다(11-08).
+                    use notify::event::{EventKind, ModifyKind};
+                    let changed = matches!(
+                        ev.kind,
+                        EventKind::Create(_) | EventKind::Remove(_) | EventKind::Modify(ModifyKind::Data(_) | ModifyKind::Name(_) | ModifyKind::Any)
+                    );
+                    let relevant = changed && ev.paths.iter().any(|p| {
                         p.file_name()
                             .map(|n| {
                                 let n = n.to_string_lossy();
@@ -807,6 +869,10 @@ fn build_menu(app: &tauri::App) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> 
     let edit = SubmenuBuilder::new(app, "편집")
         .item(&it("find", "검색", Some("CmdOrCtrl+K"))?)
         .item(&it("copy_path", "문서 경로 복사", Some("CmdOrCtrl+Shift+C"))?)
+        .item(&sep()?)
+        .item(&it("find_in_doc", "문서에서 찾기", Some("CmdOrCtrl+F"))?)
+        .item(&it("find_next", "다음 찾기", Some("F3"))?)
+        .item(&it("find_prev", "이전 찾기", Some("Shift+F3"))?)
         .build()?;
     let view = SubmenuBuilder::new(app, "보기")
         .item(&it("toggle_side", "목록 보이기/숨기기", Some("CmdOrCtrl+B"))?)
@@ -875,7 +941,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            list_docs, search, render_md, render_md_text, open_with, initial_path, watch_status,
+            list_docs, search, render_md, find_js, render_md_text, open_with, initial_path, watch_status,
             read_text, write_text, create_doc, list_dirs, get_config, set_config
         ])
         .run(tauri::generate_context!())
@@ -890,6 +956,15 @@ mod tests {
     fn html_to_text_drops_script_style_svg_and_tags() {
         let t = html_to_text("<html><style>.a{}</style><h1>제목 A</h1><svg><text>그림글자</text></svg><p>본문&amp;끝</p><script>var x</script></html>");
         assert_eq!(t, "제목 A 본문&끝");
+    }
+
+    #[test]
+    fn find_script_injected_before_body_end() {
+        let out = String::from_utf8(inject_find(b"<html><body><p>x</p></BODY></html>".to_vec())).unwrap();
+        let i = out.find("<script>").unwrap();
+        assert!(i < out.find("</BODY>").unwrap() && out.contains("lvFind"));
+        let out = String::from_utf8(inject_find(b"<p>no body</p>".to_vec())).unwrap();
+        assert!(out.ends_with("</script>"));
     }
 
     #[test]
