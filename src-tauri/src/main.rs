@@ -1308,29 +1308,31 @@ mod tests {
     }
 
     #[test]
-    fn real_reports_scan_and_search() {
-        let _g = use_root(&default_root());
+    fn scan_and_search() {
+        // 임시 문서 폴더 — HTML·MD·하위 폴더·제외 대상·목록에 안 넣는 형식
+        let tmp = std::env::temp_dir().join(format!("letsview-scan-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("sub")).unwrap();
+        fs::create_dir_all(tmp.join(".hidden")).unwrap();
+        fs::write(tmp.join("a.html"), "<html><head><title>첫 보고서</title></head><body><p>Markdown 과 HTML 문서 검색</p></body></html>").unwrap();
+        fs::write(tmp.join("sub/b.md"), "# 둘째 노트\n\nLetsView 로 문서 검색하기").unwrap();
+        fs::write(tmp.join(".hidden/c.md"), "# 숨김").unwrap();
+        fs::write(tmp.join("d.bin"), "x").unwrap();
+        let _g = use_root(&tmp);
         let docs = scan();
-        assert!(docs.len() > 100, "문서 {}", docs.len());
+        let mut titles: Vec<&str> = docs.iter().map(|d| d.title.as_str()).collect();
+        titles.sort();
+        assert_eq!(titles, ["둘째 노트", "첫 보고서"], "숨김 폴더·모르는 형식은 빠진다");
         let idx = Index::default();
-        let t0 = std::time::Instant::now();
-        let words = ["문서 검색", "letsview", "markdown"];
-        for q in words {
-            let words: Vec<String> = q.to_lowercase().split_whitespace().map(String::from).collect();
-            let mut map = idx.0.lock().unwrap();
-            let mut n = 0;
-            for d in &docs {
-                if !map.contains_key(&d.path) {
-                    let raw = fs::read_to_string(&d.path).unwrap_or_default();
-                    let text = if d.kind == "html" { html_to_text(&raw) } else { raw };
-                    map.insert(d.path.clone(), (d.mtime, text.to_lowercase()));
-                }
-                if words.iter().all(|w| map[&d.path].1.contains(w.as_str())) {
-                    n += 1;
-                }
-            }
-            println!("'{q}' → {n}개 문서");
-        }
-        println!("색인+검색 {:?}", t0.elapsed());
+        let hit = |q: &str| {
+            let mut v: Vec<String> = search_inner(q, &idx).into_iter().map(|h| h.path.rsplit('/').next().unwrap().to_string()).collect();
+            v.sort();
+            v
+        };
+        assert_eq!(hit("문서 검색"), ["a.html", "b.md"], "낱말이 모두 든 문서");
+        assert_eq!(hit("letsview"), ["b.md"], "대소문자 무시");
+        assert_eq!(hit("markdown html"), ["a.html"]);
+        assert!(hit("없는낱말").is_empty());
+        let _ = fs::remove_dir_all(&tmp);
     }
 }
