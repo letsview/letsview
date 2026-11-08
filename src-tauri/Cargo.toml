@@ -2,6 +2,9 @@
 name = "letsview"
 version = "0.1.0"
 edition = "2021"
+license = "MIT"
+description = "Find, view and edit the HTML and Markdown documents in your folders"
+repository = "https://github.com/letsview/letsview"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

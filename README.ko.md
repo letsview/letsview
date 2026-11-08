@@ -1,0 +1,101 @@
+# LetsView
+
+**Let's view** — 문서 폴더의 HTML·Markdown 문서를 찾고, 보고, 고치는 작은 데스크톱 앱.
+
+[English](README.md)
+
+보고서·노트·생성된 HTML 페이지를 몇몇 폴더에 쌓아 두고 있다면, LetsView 가 한 창에 모아 줍니다. 왼쪽은 검색되는 목록, 오른쪽은 탭으로 연 문서이고, 파일이 바뀌면 목록이 스스로 갱신됩니다.
+
+## 기능
+
+- **목록·검색** — 문서 폴더의 HTML·Markdown·PDF·이미지를 제목·경로·**본문 전체**로 검색(낱말이 모두 들어 있는 문서).
+- **탭** — 문서를 탭으로 열고, 탭 오른쪽 클릭으로 닫기·다시 열기·옮기기·경로 복사, Ctrl+Shift+T 로 닫은 탭 다시 열기, 시작할 때 지난 탭 복원.
+- **문서 안 찾기** — Ctrl+F 로 노랗게 표시, 탭마다 검색어를 따로 기억.
+- **편집** — Markdown·HTML 을 미리보기와 함께 편집, 새 문서 만들기, 디스크에서 바뀐 파일은 저장 전에 확인.
+- **실시간 반영** — 폴더를 감시해 열린 문서가 바뀌면 다시 불러옴.
+- **문서 폴더 여러 개**, 제외 패턴, 크기 상한, 목록 정렬 — 바꾸면 바로 적용되는 설정 탭에서.
+- **다른 앱으로 열기** — VS Code, 기본 브라우저, 파일 관리자.
+- **어느 OS 에서나 같은 모양** — 제목줄·메뉴·버튼 같은 컨트롤을 앱이 직접 그림, 밝은·어두운 테마.
+- **한국어·영어** 화면(또는 시스템 언어 따르기).
+- **한 번에 하나만 실행** — 파일 관리자 등에서 다시 열면 떠 있는 창에 탭으로 추가.
+- 창 크기·위치·최대화 기억, 상태바에 앱 메모리 사용량 표시.
+
+## 필요한 것
+
+[Tauri v2](https://tauri.app)(Rust + 시스템 WebView)로 만들었습니다.
+**Linux(Ubuntu 22.04, GNOME X11)** 에서 개발·시험했습니다. Windows·macOS 빌드는 아직 시험하지 않았습니다.
+
+- Rust(stable)·Cargo
+- WebKitGTK 4.1 과 Tauri 빌드 의존성 — [Tauri prerequisites](https://tauri.app/start/prerequisites/) 참고
+  ```sh
+  sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+  ```
+- 선택: `poppler-utils`(`pdfinfo`, `pdftotext`) — PDF 제목·쪽수·본문 검색
+- `install.sh` 용: Python 3 와 Pillow(아이콘 크기 변환)
+
+## 빌드·설치
+
+```sh
+git clone https://github.com/letsview/letsview.git
+cd letsview
+./install.sh
+```
+
+`install.sh` 는 릴리스 빌드를 만들어 지금 사용자 계정에 설치합니다(sudo 불필요).
+
+- `~/.local/bin/letsview`
+- 아이콘과 바탕화면 항목 — 앱 목록에 **LetsView** 가 나오고 `.html`·`.md` 파일을 열 수 있음
+
+빌드만: `cd src-tauri && cargo build --release` → `src-tauri/target/release/letsview`.
+시험: `cd src-tauri && cargo test`.
+
+## 사용
+
+```sh
+letsview                 # 창 열기
+letsview path/to/doc.md  # 문서 열기(이미 떠 있으면 그 창에 탭으로)
+```
+
+기본 문서 폴더는 `~/reports` 입니다. **설정**(Ctrl+,)에서 폴더를 더하거나 빼거나 순서를 바꿉니다.
+
+| 키 | 동작 |
+|---|---|
+| Ctrl+K 또는 `/` | 목록 검색(제목·경로·본문) |
+| Ctrl+F · F3 / Shift+F3 | 열린 문서에서 찾기 · 다음 / 이전 |
+| Ctrl+W · Ctrl+Shift+W · Ctrl+Shift+T | 탭 닫기 · 모두 닫기 · 닫은 탭 다시 열기 |
+| Ctrl+PgDn / Ctrl+PgUp | 다음 / 이전 탭 |
+| Ctrl+Shift+A | 열린 탭 목록 |
+| Ctrl+E · Ctrl+S | 편집 / 보기 전환 · 저장 |
+| Ctrl+N | 새 문서 |
+| Ctrl+R · F5 | 문서 다시 불러오기 · 목록 다시 읽기 |
+| Ctrl+Shift+O / E / B | 폴더 · VS Code · 브라우저로 열기 |
+| Ctrl+= / Ctrl+- / Ctrl+0 | 확대 / 축소 / 원래 크기 |
+| Alt 또는 F10 | 메뉴바 |
+| F1 | 단축키 전체 |
+
+## 저장 위치
+
+| 무엇 | 위치(Linux) |
+|---|---|
+| 설정 | `~/.config/letsview/config.json` |
+| 창 위치 | `~/.config/letsview/window.json` |
+| 창 크기·최대화 | `~/.config/com.makers.letsview/` |
+| 열린 탭(WebView 저장소) | `~/.local/share/com.makers.letsview/` |
+
+`LETSVIEW_MULTI=1` 을 주면 따로 도는 두 번째 인스턴스를 띄웁니다(다른 `XDG_CONFIG_HOME` 으로 시험할 때 쓸모).
+
+## 구성
+
+```
+ui/              화면(빌드 도구 없는 HTML/CSS/JS)
+  index.html     배치·스타일
+  app.js         목록·탭·편집기·메뉴·설정·상태바
+  controls.js    공통 컨트롤(콤보박스·입력 제안·숫자 증감)
+  i18n.js        번역(한국어 원문 → 영어)
+src-tauri/       Rust 백엔드(폴더 훑기·검색 색인·파일 감시·rdoc:// 프로토콜)
+install.sh       빌드·사용자 계정 설치
+```
+
+## 라이선스
+
+[MIT](LICENSE)

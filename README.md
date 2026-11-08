@@ -1,0 +1,101 @@
+# LetsView
+
+**Let's view** — a small desktop app to find, view and edit the HTML and Markdown documents in your folders.
+
+[한국어](README.ko.md)
+
+If you keep reports, notes and generated HTML pages in a few folders, LetsView gives them one window: a searchable list on the left, documents in tabs on the right, and the list updates itself when files change.
+
+## Features
+
+- **List and search** — every HTML, Markdown, PDF and image file in your document folders, searched by title, path and **full content** (all words must match).
+- **Tabs** — open documents in tabs; right-click a tab for close/reopen/move/copy-path, reopen closed tabs with Ctrl+Shift+T, and restore last session's tabs on startup.
+- **Find in document** — Ctrl+F with highlights; each tab keeps its own search.
+- **Edit** — edit Markdown and HTML with a live preview, create new documents, conflict check when the file changed on disk.
+- **Live updates** — folders are watched; open documents reload when they change.
+- **Several document folders**, exclude patterns, size limits and list order — all in a Settings tab that applies changes immediately.
+- **Open with** VS Code, the default browser or the file manager.
+- **Same look on every platform** — the title bar, menus, buttons and other controls are drawn by the app, with light and dark themes.
+- **Korean and English** UI (or follow the system language).
+- **Single instance** — opening a file again (e.g. from the file manager) adds a tab to the running window.
+- Remembers window size, position and maximized state; shows the app's memory use in the status bar.
+
+## Requirements
+
+LetsView is built with [Tauri v2](https://tauri.app) (Rust + system WebView).
+It has been developed and tested on **Linux (Ubuntu 22.04, GNOME on X11)**. Windows and macOS builds are not tested yet.
+
+- Rust (stable) and Cargo
+- WebKitGTK 4.1 and the usual Tauri build dependencies — see [Tauri prerequisites](https://tauri.app/start/prerequisites/)
+  ```sh
+  sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+  ```
+- Optional: `poppler-utils` (`pdfinfo`, `pdftotext`) for PDF titles, page counts and content search
+- For `install.sh`: Python 3 with Pillow (to resize the icon)
+
+## Build and install
+
+```sh
+git clone https://github.com/letsview/letsview.git
+cd letsview
+./install.sh
+```
+
+`install.sh` builds a release binary and installs it for the current user (no sudo):
+
+- `~/.local/bin/letsview`
+- an icon and a desktop entry, so **LetsView** shows up in the app list and can open `.html` / `.md` files
+
+To only build: `cd src-tauri && cargo build --release` → `src-tauri/target/release/letsview`.
+To run the tests: `cd src-tauri && cargo test`.
+
+## Usage
+
+```sh
+letsview                 # open the window
+letsview path/to/doc.md  # open a document (adds a tab if LetsView is already running)
+```
+
+The default document folder is `~/reports`. Add, remove or reorder folders in **Settings** (Ctrl+,).
+
+| Keys | Action |
+|---|---|
+| Ctrl+K or `/` | Search the list (title, path, content) |
+| Ctrl+F · F3 / Shift+F3 | Find in the open document · next / previous |
+| Ctrl+W · Ctrl+Shift+W · Ctrl+Shift+T | Close tab · close all · reopen closed tab |
+| Ctrl+PgDn / Ctrl+PgUp | Next / previous tab |
+| Ctrl+Shift+A | List of open tabs |
+| Ctrl+E · Ctrl+S | Toggle edit / view · save |
+| Ctrl+N | New document |
+| Ctrl+R · F5 | Reload document · rescan list |
+| Ctrl+Shift+O / E / B | Open folder · VS Code · browser |
+| Ctrl+= / Ctrl+- / Ctrl+0 | Zoom in / out / reset |
+| Alt or F10 | Menu bar |
+| F1 | All shortcuts |
+
+## Where things are stored
+
+| What | Where (Linux) |
+|---|---|
+| Settings | `~/.config/letsview/config.json` |
+| Window position | `~/.config/letsview/window.json` |
+| Window size, maximized state | `~/.config/com.makers.letsview/` |
+| Open tabs (WebView storage) | `~/.local/share/com.makers.letsview/` |
+
+Set `LETSVIEW_MULTI=1` to start a second, independent instance (useful for testing with a different `XDG_CONFIG_HOME`).
+
+## Project layout
+
+```
+ui/              front end (plain HTML/CSS/JS, no bundler)
+  index.html     layout and styles
+  app.js         list, tabs, editor, menus, settings, status bar
+  controls.js    shared controls (dropdowns, suggestions, number steppers)
+  i18n.js        translations (Korean source text → English)
+src-tauri/       Rust back end (scanning, search index, file watching, rdoc:// protocol)
+install.sh       build and per-user install
+```
+
+## License
+
+[MIT](LICENSE)
