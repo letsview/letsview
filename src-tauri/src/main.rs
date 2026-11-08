@@ -1,15 +1,19 @@
-// Reports — ~/reports 의 HTML·Markdown 문서를 찾아 바로 보는 데스크탑 앱(최소 기능판).
-// 목록(제목·종류·수정일)과 미리보기만. HTML 은 asset 프로토콜로 그대로, Markdown 은 여기서 HTML 로 변환한다.
+// Reports — ~/reports 의 HTML·Markdown 문서를 찾아 바로 보는 데스크탑 앱.
+// 목록(제목·종류·수정일)·본문 전체 검색·미리보기·폴더/VS Code/브라우저로 열기·폴더 변화 실시간 반영.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use notify::{RecursiveMode, Watcher};
 use serde::Serialize;
+use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::sync::{mpsc, Mutex};
+use std::time::{Duration, Instant, UNIX_EPOCH};
+use tauri::{Emitter, Manager, State};
 use walkdir::WalkDir;
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 struct Doc {
     path: String,
     rel: String,
@@ -18,6 +22,17 @@ struct Doc {
     mtime: u64,
     size: u64,
 }
+
+#[derive(Serialize)]
+struct Hit {
+    path: String,
+    count: usize,
+    snippet: String,
+}
+
+/// 본문 검색 색인: 경로 → (수정시각, 소문자 평문). 수정시각이 같으면 다시 읽지 않는다.
+#[derive(Default)]
+struct Index(Mutex<HashMap<String, (u64, String)>>);
 
 const MAX_SIZE: u64 = 20 * 1024 * 1024; // 이보다 큰 파일은 문서가 아니라 데이터로 본다
 
@@ -30,6 +45,20 @@ fn skip_dir(name: &str) -> bool {
     name.starts_with('.') || name == "node_modules" || name == "__pycache__"
 }
 
+fn doc_kind(name: &str) -> Option<&'static str> {
+    let l = name.to_lowercase();
+    if l.contains(".bak") {
+        return None;
+    }
+    if l.ends_with(".html") || l.ends_with(".htm") {
+        Some("html")
+    } else if l.ends_with(".md") {
+        Some("md")
+    } else {
+        None
+    }
+}
+
 fn head(path: &Path, n: usize) -> String {
     let mut buf = vec![0u8; n];
     let len = fs::File::open(path).and_then(|mut f| f.read(&mut buf)).unwrap_or(0);
@@ -37,7 +66,7 @@ fn head(path: &Path, n: usize) -> String {
 }
 
 fn html_title(text: &str) -> Option<String> {
-    let lower = text.to_lowercase();
+    let lower = text.to_ascii_lowercase();
     let a = lower.find("<title>")? + 7;
     let b = lower[a..].find("</title>")? + a;
     let t = text[a..b].trim();
@@ -51,8 +80,46 @@ fn md_title(text: &str) -> Option<String> {
         .map(|l| l[2..].trim().to_string())
 }
 
-#[tauri::command]
-fn list_docs() -> Vec<Doc> {
+/// HTML → 평문: script·style·svg 안은 버리고 태그를 지운 뒤 공백을 접는다(검색용, 정확한 파서 아님).
+fn html_to_text(html: &str) -> String {
+    let lower = html.to_ascii_lowercase(); // 바이트 위치가 원문과 같아야 한다
+    let mut out = String::with_capacity(html.len() / 2);
+    let mut i = 0;
+    let bytes = html.as_bytes();
+    while i < bytes.len() {
+        if bytes[i] == b'<' {
+            let mut skipped = false;
+            for tag in ["script", "style", "svg"] {
+                if lower[i + 1..].starts_with(tag) {
+                    let close = format!("</{tag}");
+                    i = lower[i..].find(&close).map(|k| i + k).unwrap_or(bytes.len());
+                    skipped = true;
+                    break;
+                }
+            }
+            if !skipped {
+                i = lower[i..].find('>').map(|k| i + k + 1).unwrap_or(bytes.len());
+            } else if i < bytes.len() {
+                i = lower[i..].find('>').map(|k| i + k + 1).unwrap_or(bytes.len());
+            }
+            out.push(' ');
+        } else {
+            let ch_end = (i + 1..=bytes.len()).find(|&k| html.is_char_boundary(k)).unwrap_or(bytes.len());
+            out.push_str(&html[i..ch_end]);
+            i = ch_end;
+        }
+    }
+    let out = out
+        .replace("&nbsp;", " ")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&");
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn scan() -> Vec<Doc> {
     let root = reports_root();
     let mut out = Vec::new();
     let walker = WalkDir::new(&root)
@@ -64,21 +131,8 @@ fn list_docs() -> Vec<Doc> {
             continue;
         }
         let name = e.file_name().to_string_lossy().to_string();
-        let lname = name.to_lowercase();
-        let kind = if lname.ends_with(".html") || lname.ends_with(".htm") {
-            "html"
-        } else if lname.ends_with(".md") {
-            "md"
-        } else {
-            continue;
-        };
-        if lname.contains(".bak") {
-            continue;
-        }
-        let meta = match e.metadata() {
-            Ok(m) => m,
-            Err(_) => continue,
-        };
+        let Some(kind) = doc_kind(&name) else { continue };
+        let Ok(meta) = e.metadata() else { continue };
         if meta.len() > MAX_SIZE {
             continue;
         }
@@ -103,12 +157,60 @@ fn list_docs() -> Vec<Doc> {
     out
 }
 
+fn in_reports(path: &str) -> Result<PathBuf, String> {
+    let p = PathBuf::from(path);
+    if p.starts_with(reports_root()) {
+        Ok(p)
+    } else {
+        Err("reports 밖 파일".into())
+    }
+}
+
+#[tauri::command]
+fn list_docs() -> Vec<Doc> {
+    scan()
+}
+
+/// 본문 전체 검색 — 공백으로 나눈 낱말이 모두 들어 있는 문서. 색인은 수정된 문서만 다시 읽는다.
+#[tauri::command]
+fn search(query: String, index: State<Index>) -> Vec<Hit> {
+    let words: Vec<String> = query.to_lowercase().split_whitespace().map(String::from).collect();
+    if words.is_empty() {
+        return vec![];
+    }
+    let docs = scan();
+    let mut idx = index.0.lock().unwrap();
+    idx.retain(|k, _| docs.iter().any(|d| &d.path == k));
+    let mut hits = Vec::new();
+    for d in &docs {
+        let fresh = idx.get(&d.path).map(|(m, _)| *m == d.mtime).unwrap_or(false);
+        if !fresh {
+            let raw = fs::read_to_string(&d.path).unwrap_or_default();
+            let text = if d.kind == "html" { html_to_text(&raw) } else { raw };
+            idx.insert(d.path.clone(), (d.mtime, text.to_lowercase()));
+        }
+        let text = &idx[&d.path].1;
+        if !words.iter().all(|w| text.contains(w.as_str())) {
+            continue;
+        }
+        let count = text.matches(words[0].as_str()).count();
+        let pos = text.find(words[0].as_str()).unwrap_or(0);
+        let mut a = pos.saturating_sub(60);
+        while !text.is_char_boundary(a) {
+            a -= 1;
+        }
+        let mut b = (pos + words[0].len() + 100).min(text.len());
+        while !text.is_char_boundary(b) {
+            b += 1;
+        }
+        hits.push(Hit { path: d.path.clone(), count, snippet: text[a..b].to_string() });
+    }
+    hits
+}
+
 #[tauri::command]
 fn render_md(path: String) -> Result<String, String> {
-    let p = PathBuf::from(&path);
-    if !p.starts_with(reports_root()) {
-        return Err("reports 밖 파일".into());
-    }
+    let p = in_reports(&path)?;
     let text = fs::read_to_string(&p).map_err(|e| e.to_string())?;
     let mut opts = pulldown_cmark::Options::empty();
     opts.insert(pulldown_cmark::Options::ENABLE_TABLES);
@@ -120,27 +222,116 @@ fn render_md(path: String) -> Result<String, String> {
     Ok(body)
 }
 
+fn spawn(cmd: &str, arg: &Path) -> Result<(), String> {
+    std::process::Command::new(cmd).arg(arg).spawn().map(|_| ()).map_err(|e| format!("{cmd}: {e}"))
+}
+
+/// how: "browser"(기본 앱) · "folder"(파일 관리자로 담긴 폴더) · "code"(VS Code)
 #[tauri::command]
-fn open_external(path: String) -> Result<(), String> {
-    // 기본 앱(브라우저 등)으로 연다 — WebKitGTK 렌더링과 비교용
-    std::process::Command::new("xdg-open")
-        .arg(&path)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+fn open_with(path: String, how: String) -> Result<(), String> {
+    let p = in_reports(&path)?;
+    match how.as_str() {
+        "browser" => spawn("xdg-open", &p),
+        "folder" => spawn("xdg-open", p.parent().unwrap_or(&p)),
+        "code" => spawn("code", &p),
+        _ => Err(format!("모르는 열기 방식: {how}")),
+    }
 }
 
 #[tauri::command]
 fn initial_path() -> Option<String> {
     // 실행 인자로 받은 파일(예: `reports-browser ~/reports/x.html`)을 처음에 연다
-    std::env::args().nth(1).map(|a| {
-        std::fs::canonicalize(&a).map(|p| p.to_string_lossy().into_owned()).unwrap_or(a)
-    })
+    std::env::args().nth(1).map(|a| fs::canonicalize(&a).map(|p| p.to_string_lossy().into_owned()).unwrap_or(a))
+}
+
+/// ~/reports 아래 HTML·MD 가 생기거나 바뀌거나 지워지면 화면에 "docs-changed" 를 알린다(1 s 로 묶음).
+fn start_watcher(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        let (tx, rx) = mpsc::channel();
+        let Ok(mut watcher) = notify::recommended_watcher(tx) else { return };
+        if watcher.watch(&reports_root(), RecursiveMode::Recursive).is_err() {
+            return;
+        }
+        let mut pending: Option<Instant> = None;
+        loop {
+            match rx.recv_timeout(Duration::from_millis(300)) {
+                Ok(Ok(ev)) => {
+                    let relevant = ev.paths.iter().any(|p| {
+                        p.file_name().map(|n| doc_kind(&n.to_string_lossy()).is_some()).unwrap_or(false)
+                    });
+                    if relevant && pending.is_none() {
+                        pending = Some(Instant::now());
+                    }
+                }
+                Ok(Err(_)) => {}
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+            if let Some(t) = pending {
+                if t.elapsed() >= Duration::from_secs(1) {
+                    pending = None;
+                    let _ = app.emit("docs-changed", ());
+                }
+            }
+        }
+        drop(watcher);
+    });
 }
 
 fn main() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![list_docs, render_md, open_external, initial_path])
+        .manage(Index::default())
+        .setup(|app| {
+            start_watcher(app.handle().clone());
+            let _ = app.get_webview_window("main");
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![list_docs, search, render_md, open_with, initial_path])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn html_to_text_drops_script_style_svg_and_tags() {
+        let t = html_to_text("<html><style>.a{}</style><h1>제목 A</h1><svg><text>그림글자</text></svg><p>본문&amp;끝</p><script>var x</script></html>");
+        assert_eq!(t, "제목 A 본문&끝");
+    }
+
+    #[test]
+    fn titles() {
+        assert_eq!(html_title("<head><TITLE> 보고서 </TITLE>").as_deref(), Some("보고서"));
+        assert_eq!(md_title("앞\n# 제목 하나\n## 둘").as_deref(), Some("제목 하나"));
+        assert_eq!(doc_kind("a.html.bak-1"), None);
+        assert_eq!(doc_kind("README.md"), Some("md"));
+    }
+
+    #[test]
+    fn real_reports_scan_and_search() {
+        let docs = scan();
+        assert!(docs.len() > 100, "문서 {}", docs.len());
+        let idx = Index::default();
+        let t0 = std::time::Instant::now();
+        let words = ["문서 검색", "letsview", "markdown"];
+        for q in words {
+            let words: Vec<String> = q.to_lowercase().split_whitespace().map(String::from).collect();
+            let mut map = idx.0.lock().unwrap();
+            let mut n = 0;
+            for d in &docs {
+                if !map.contains_key(&d.path) {
+                    let raw = fs::read_to_string(&d.path).unwrap_or_default();
+                    let text = if d.kind == "html" { html_to_text(&raw) } else { raw };
+                    map.insert(d.path.clone(), (d.mtime, text.to_lowercase()));
+                }
+                if words.iter().all(|w| map[&d.path].1.contains(w.as_str())) {
+                    n += 1;
+                }
+            }
+            println!("'{q}' → {n}개 문서");
+        }
+        println!("색인+검색 {:?}", t0.elapsed());
+    }
 }

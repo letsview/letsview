@@ -1,8 +1,11 @@
-// Reports — 최소 기능판: 목록·검색·미리보기.
+// Reports — 목록·검색(제목·경로 + 본문 전체)·미리보기·열기·실시간 갱신.
 const { invoke, convertFileSrc } = window.__TAURI__.core;
+const { listen } = window.__TAURI__.event;
 const $ = (id) => document.getElementById(id);
 let DOCS = [];
 let CUR = null;
+let HITS = null; // 본문 검색 결과 {path: {count, snippet}} — 검색어 없으면 null
+let searchSeq = 0;
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const day = (t) => new Date(t * 1000).toLocaleString("ko-KR", { year: "2-digit", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
@@ -16,23 +19,66 @@ pre{background:#f3f5f8;border:1px solid #d9dee5;border-radius:6px;padding:10px 1
 blockquote{border-left:3px solid #d9dee5;margin:8px 0;padding:2px 12px;color:#5d6773}a{color:#1d6fd1}
 </style>`;
 
+function words() {
+  return $("q").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+function mark(text, ws) {
+  let h = esc(text);
+  for (const w of ws) {
+    const re = new RegExp(esc(w).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+    h = h.replace(re, (m) => `<mark>${m}</mark>`);
+  }
+  return h;
+}
+
 function render() {
-  const q = $("q").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const ws = words();
   const k = $("kind").value;
-  const rows = DOCS.filter((d) => (!k || d.kind === k) && q.every((w) => (d.title + " " + d.rel).toLowerCase().includes(w)));
-  $("count").textContent = `${rows.length} / ${DOCS.length}개`;
+  const rows = DOCS.filter((d) => {
+    if (k && d.kind !== k) return false;
+    if (!ws.length) return true;
+    const meta = (d.title + " " + d.rel).toLowerCase();
+    return ws.every((w) => meta.includes(w)) || (HITS && HITS[d.path]);
+  });
+  // 제목·경로에 걸린 문서를 먼저, 그 다음 본문만 걸린 문서(많이 나온 순)
+  if (ws.length) {
+    const metaHit = (d) => ws.every((w) => (d.title + " " + d.rel).toLowerCase().includes(w));
+    rows.sort((a, b) => (metaHit(b) - metaHit(a)) || ((HITS?.[b.path]?.count || 0) - (HITS?.[a.path]?.count || 0)) || (b.mtime - a.mtime));
+  }
+  const pending = ws.length && HITS === null ? " · 본문 검색 중…" : "";
+  $("count").textContent = `${rows.length} / ${DOCS.length}개${pending}`;
   $("list").innerHTML = rows
-    .map((d) => `<div class="it${CUR && CUR.path === d.path ? " on" : ""}" data-p="${esc(d.path)}">
-      <div class="t">${esc(d.title)}</div>
-      <div class="m"><span class="tag ${d.kind}">${d.kind.toUpperCase()}</span>${esc(day(d.mtime))} · ${esc(d.rel)}</div></div>`)
+    .map((d) => {
+      const h = HITS && HITS[d.path];
+      const snip = h ? `<div class="s">본문 ${h.count}회 · …${mark(h.snippet, ws)}…</div>` : "";
+      return `<div class="it${CUR && CUR.path === d.path ? " on" : ""}" data-p="${esc(d.path)}">
+      <div class="t">${mark(d.title, ws)}</div>
+      <div class="m"><span class="tag ${d.kind}">${d.kind.toUpperCase()}</span>${esc(day(d.mtime))} · ${mark(d.rel, ws)}</div>${snip}</div>`;
+    })
     .join("");
+}
+
+let timer = null;
+function onQuery() {
+  HITS = words().length ? null : undefined;
+  render();
+  clearTimeout(timer);
+  if (!words().length) return;
+  timer = setTimeout(async () => {
+    const seq = ++searchSeq;
+    const res = await invoke("search", { query: $("q").value });
+    if (seq !== searchSeq) return; // 그 사이 검색어가 바뀌었다
+    HITS = Object.fromEntries(res.map((h) => [h.path, h]));
+    render();
+  }, 250);
 }
 
 async function open(d) {
   CUR = d;
   $("ptitle").textContent = d.title;
   $("ptitle").title = d.path;
-  $("ext").hidden = false;
+  $("acts").hidden = false;
   $("empty").hidden = true;
   const f = $("frame");
   f.hidden = false;
@@ -49,6 +95,18 @@ async function open(d) {
     }
   }
   render();
+  document.querySelector("#list .it.on")?.scrollIntoView({ block: "nearest" });
+}
+
+async function reload() {
+  DOCS = await invoke("list_docs");
+  if (CUR) {
+    const same = DOCS.find((x) => x.path === CUR.path);
+    if (same && same.mtime !== CUR.mtime) open(same); // 보고 있던 문서가 바뀌었으면 다시 연다
+    else if (same) CUR = same;
+  }
+  if (words().length) onQuery();
+  else render();
 }
 
 $("list").addEventListener("click", (e) => {
@@ -57,13 +115,30 @@ $("list").addEventListener("click", (e) => {
   const d = DOCS.find((x) => x.path === it.dataset.p);
   if (d) open(d);
 });
-$("q").addEventListener("input", render);
+$("q").addEventListener("input", onQuery);
 $("kind").addEventListener("change", render);
-$("ext").addEventListener("click", () => CUR && invoke("open_external", { path: CUR.path }));
+document.querySelectorAll("#acts button").forEach((b) =>
+  b.addEventListener("click", () => {
+    if (!CUR) return;
+    invoke("open_with", { path: CUR.path, how: b.dataset.how }).catch((e) => alert(e));
+  }),
+);
+// 단축키: Ctrl+K 또는 / → 검색창, Esc → 검색어 지우기
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey && e.key.toLowerCase() === "k") || (e.key === "/" && document.activeElement !== $("q"))) {
+    e.preventDefault();
+    $("q").focus();
+    $("q").select();
+  } else if (e.key === "Escape" && document.activeElement === $("q")) {
+    $("q").value = "";
+    onQuery();
+  }
+});
+
+listen("docs-changed", () => reload());
 
 (async () => {
-  DOCS = await invoke("list_docs");
-  render();
+  await reload();
   const first = await invoke("initial_path");
   const d = first && DOCS.find((x) => x.path === first);
   if (d) open(d);
