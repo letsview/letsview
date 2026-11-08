@@ -183,6 +183,7 @@ function showPane(t, on) {
 
 function activate(p) {
   ACTIVE = p && tabOf(p) ? p : null;
+  if (ACTIVE) { tabOf(ACTIVE).seen = Date.now(); enforceTabLimit(); }
   for (const t of TABS) showPane(t, t.path === ACTIVE);
   const t = activeTab();
   $("empty").hidden = !!t;
@@ -231,8 +232,96 @@ function cycle(dir) {
 }
 
 function renderTabs() {
+  requestAnimationFrame(updateTabOverflow);
+  if (!$("tablist").hidden) renderTabList();
   $("tabs").innerHTML = TABS.map((t) => `<div class="tab${t.path === ACTIVE ? " on" : ""}${t.gone ? " gone" : ""}" data-p="${esc(t.path)}" title="${esc(t.special ? "설정" : docLabel(t.doc))}${t.gone ? " (삭제됨)" : ""}">
     <span class="k ${t.special ? "set" : t.doc.kind}"></span><span class="tt">${t.mode === "edit" ? "✎ " : ""}${esc(t.doc.title)}</span>${t.dirty ? '<span class="dirty" title="저장 안 됨">●</span>' : ""}<span class="x" title="닫기 (Ctrl+W)">×</span></div>`).join("");
+}
+
+// ── 탭 막대 넘침: 스크롤 막대는 숨기고, 양끝 흐림·화살표와 "▾ 개수" 버튼으로 보여 준다 ─────────
+function updateTabOverflow() {
+  const el = $("tabs");
+  const over = el.scrollWidth > el.clientWidth + 1;
+  $("tfl").hidden = !(over && el.scrollLeft > 2);
+  $("tfr").hidden = !(over && el.scrollLeft < el.scrollWidth - el.clientWidth - 2);
+  $("tabmore").hidden = !over && $("tablist").hidden;
+  $("tabmore").textContent = `▾ ${TABS.length}`;
+}
+$("tabs").addEventListener("scroll", updateTabOverflow);
+window.addEventListener("resize", updateTabOverflow);
+// 세로 휠로 가로 넘기기
+$("tabs").addEventListener("wheel", (e) => {
+  const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+  if (!d) return;
+  e.preventDefault();
+  $("tabs").scrollLeft += d * (e.deltaMode === 1 ? 40 : 1);
+}, { passive: false });
+$("tfl").onclick = () => { $("tabs").scrollLeft -= $("tabs").clientWidth * 0.8; };
+$("tfr").onclick = () => { $("tabs").scrollLeft += $("tabs").clientWidth * 0.8; };
+
+// 열린 탭 목록(찾기·고르기·닫기)
+let tlSel = 0;
+function renderTabList() {
+  const q = $("tlq").value.trim().toLowerCase();
+  const rows = TABS.filter((t) => !q || (t.doc.title + " " + (t.special ? "설정" : docLabel(t.doc))).toLowerCase().includes(q));
+  tlSel = Math.min(tlSel, Math.max(0, rows.length - 1));
+  $("tlitems").innerHTML = rows.map((t, i) => `<div class="tli${t.path === ACTIVE ? " on" : ""}${i === tlSel ? " sel" : ""}" data-p="${esc(t.path)}">
+    <span class="k ${t.special ? "set" : t.doc.kind}"></span><span class="tt">${esc(t.doc.title)}${t.dirty ? " ●" : ""}</span>
+    <span class="tp">${esc(t.special ? "" : docLabel(t.doc))}</span><span class="x" title="닫기">×</span></div>`).join("") ||
+    `<div class="tli" style="color:var(--mut)">일치하는 탭 없음</div>`;
+  return rows;
+}
+function openTabList() {
+  $("tablist").hidden = false;
+  $("tabmore").hidden = false;
+  $("tlq").value = "";
+  tlSel = Math.max(0, TABS.findIndex((t) => t.path === ACTIVE));
+  renderTabList();
+  $("tlq").focus();
+  $("tlitems").querySelector(".sel")?.scrollIntoView({ block: "nearest" });
+}
+function closeTabList() {
+  $("tablist").hidden = true;
+  updateTabOverflow();
+}
+$("tabmore").onclick = () => ($("tablist").hidden ? openTabList() : closeTabList());
+$("tlq").addEventListener("input", () => { tlSel = 0; renderTabList(); });
+$("tlq").addEventListener("keydown", (e) => {
+  const rows = renderTabList();
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    tlSel = (tlSel + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % Math.max(1, rows.length);
+    renderTabList();
+    $("tlitems").querySelector(".sel")?.scrollIntoView({ block: "nearest" });
+  } else if (e.key === "Enter" && rows[tlSel]) {
+    closeTabList();
+    activate(rows[tlSel].path);
+  } else if (e.key === "Escape") {
+    closeTabList();
+  }
+});
+$("tlitems").addEventListener("click", (e) => {
+  const it = e.target.closest(".tli[data-p]");
+  if (!it) return;
+  if (e.target.classList.contains("x")) { closeTab(it.dataset.p); setTimeout(() => !$("tablist").hidden && renderTabList(), 0); return; }
+  closeTabList();
+  activate(it.dataset.p);
+});
+document.addEventListener("mousedown", (e) => {
+  if (!$("tablist").hidden && !e.target.closest("#tablist,#tabmore")) closeTabList();
+});
+
+// 탭 개수 상한 — 넘으면 가장 오래 안 본 탭부터 닫는다(저장 안 된 탭·설정 탭·지금 탭 제외)
+function enforceTabLimit() {
+  const max = CONF?.max_tabs || 0;
+  if (!max) return;
+  const cands = TABS.filter((t) => !t.special && !t.dirty && t.path !== ACTIVE).sort((a, b) => (a.seen || 0) - (b.seen || 0));
+  let n = TABS.filter((t) => !t.special).length;
+  for (const t of cands) {
+    if (n <= max) break;
+    dropTab(t);
+    n--;
+  }
 }
 
 function persist() {
@@ -376,6 +465,7 @@ const FIELDS = [
   ["일반", [
     { k: "roots", t: "roots", l: "문서 폴더", h: "목록·검색·감시 대상. 위에서부터 훑고, 겹친 폴더의 문서는 앞 폴더에 한 번만. 경로에 ~ 사용 가능" },
     { k: "restore_tabs", t: "bool", l: "지난 탭 복원", h: "시작할 때 지난번 열어 둔 탭을 다시 연다" },
+    { k: "max_tabs", t: "num", l: "탭 개수 상한", h: "0 = 끔. 넘으면 가장 오래 안 본 탭부터 닫는다(저장 안 된 탭·설정 탭 제외)", min: 0, max: 200 },
   ]],
   ["목록·검색", [
     { k: "exclude", t: "lines", l: "제외 패턴", h: "한 줄에 하나. 파일·폴더 이름에 맞춘다(* ? 와일드카드, 대소문자 무시)" },
@@ -736,6 +826,7 @@ const MENU = {
   find_prev: () => findStep(-1),
   copy_path: copyPath,
   toggle_side: toggleSide,
+  tab_list: () => ($("tablist").hidden ? openTabList() : closeTabList()),
   next_tab: () => cycle(1),
   prev_tab: () => cycle(-1),
   open_folder: () => openWith("folder"),

@@ -71,6 +71,8 @@ struct Config {
     theme: String,
     /// 시작할 때 지난번 탭 복원
     restore_tabs: bool,
+    /// 열린 탭 수 상한(0 = 끔). 넘으면 가장 오래 안 본 탭부터 닫는다(저장 안 된 탭·설정 탭 제외)
+    max_tabs: u32,
 }
 
 impl Default for Config {
@@ -90,6 +92,7 @@ impl Default for Config {
             folder_cmd: "xdg-open".into(),
             theme: "system".into(),
             restore_tabs: true,
+            max_tabs: 0,
         }
     }
 }
@@ -235,6 +238,9 @@ fn apply_patch(cur: &Config, patch: &serde_json::Value) -> Result<Config, String
     }
     if !(1..=8).contains(&c.tab_size) {
         return bad("탭 크기(1–8)");
+    }
+    if c.max_tabs > 200 {
+        return bad("탭 개수 상한(0–200)");
     }
     for (name, cmd) in [("VS Code", &c.code_cmd), ("브라우저", &c.browser_cmd), ("폴더", &c.folder_cmd)] {
         if cmd.trim().is_empty() {
@@ -961,6 +967,7 @@ fn build_menu(app: &tauri::App) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> 
     let view = SubmenuBuilder::new(app, "보기")
         .item(&it("toggle_side", "목록 보이기/숨기기", Some("CmdOrCtrl+B"))?)
         .item(&sep()?)
+        .item(&it("tab_list", "열린 탭 목록…", Some("CmdOrCtrl+Shift+A"))?)
         .item(&it("next_tab", "다음 탭", Some("CmdOrCtrl+PageDown"))?)
         .item(&it("prev_tab", "이전 탭", Some("CmdOrCtrl+PageUp"))?)
         .item(&sep()?)
