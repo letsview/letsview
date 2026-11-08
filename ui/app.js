@@ -27,7 +27,7 @@ let CONF_INFO = {};
 const SETTINGS = "lv:settings"; // 설정 탭의 경로 자리 표시
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const day = (t) => new Date(t * 1000).toLocaleString("ko-KR", { year: "2-digit", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+const day = (t) => new Date(t * 1000).toLocaleString(I18N.locale(), { year: "2-digit", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 const size = (b) => (b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(1)} MB`);
 const LS = { tabs: "lv.tabs", active: "lv.active", side: "lv.side" };
 const store = {
@@ -51,14 +51,14 @@ const mdPage = (body, base) => `<!doctype html><meta charset="utf-8">${base ? `<
 
 function toast(msg) {
   const t = $("toast");
-  t.textContent = msg;
+  t.textContent = tMsg(msg); // 백엔드 메시지(한국어 원문)도 번역
   t.classList.add("on");
   clearTimeout(toast.h);
   toast.h = setTimeout(() => t.classList.remove("on"), 1800);
 }
 
 // 확인 대화상자 → Promise<boolean>
-function ask(msg, yes = "확인", title = "확인") {
+function ask(msg, yes = tx("확인"), title = tx("확인")) {
   return new Promise((res) => {
     $("ask-title").textContent = title;
     $("ask-msg").textContent = msg;
@@ -93,7 +93,7 @@ function renderRootFilter() {
   const rs = enabledRoots();
   $("rootbar").hidden = rs.length < 2;
   const cur = $("rootf").value;
-  $("rootf").innerHTML = `<option value="">모든 문서 폴더 (${rs.length})</option>` + rs.map((r) => `<option value="${esc(r.name)}">${esc(r.name)} — ${esc(tilde(r.path))}</option>`).join("");
+  $("rootf").innerHTML = `<option value="">${esc(tx("모든 문서 폴더 ({n})", { n: rs.length }))}</option>` + rs.map((r) => `<option value="${esc(r.name)}">${esc(r.name)} — ${esc(tilde(r.path))}</option>`).join("");
   $("rootf").value = rs.some((r) => r.name === cur) ? cur : "";
 }
 function renderList() {
@@ -104,12 +104,12 @@ function renderList() {
   ROWS = DOCS.filter((d) => (!k || d.kind === k) && (!rf || d.root === rf) && (!ws.length || metaHit(d) || (HITS && HITS[d.path])));
   if (ws.length) ROWS.sort((a, b) => (metaHit(b) - metaHit(a)) || ((HITS?.[b.path]?.count || 0) - (HITS?.[a.path]?.count || 0)) || (b.mtime - a.mtime));
   else if (CONF?.sort === "name") ROWS.sort((a, b) => a.title.localeCompare(b.title, "ko"));
-  const pending = ws.length && HITS === null ? " · 본문 검색 중…" : "";
-  $("count").textContent = `${ROWS.length} / ${DOCS.length}개${pending}`;
+  const pending = ws.length && HITS === null ? tx(" · 본문 검색 중…") : "";
+  $("count").textContent = tx("{shown} / {total}개", { shown: ROWS.length, total: DOCS.length }) + pending;
   const open = new Set(TABS.map((t) => t.path));
   $("list").innerHTML = ROWS.map((d) => {
     const h = HITS && HITS[d.path];
-    const snip = h ? `<div class="s">본문 ${h.count}회 · …${mark(h.snippet, ws)}…</div>` : "";
+    const snip = h ? `<div class="s">${tx("본문 {n}회", { n: h.count })} · …${mark(h.snippet, ws)}…</div>` : "";
     const cls = (ACTIVE === d.path ? " on" : "") + (open.has(d.path) ? " open" : "");
     return `<div class="it${cls}" data-p="${esc(d.path)}"><div class="t">${mark(d.title, ws)}</div>
       <div class="m"><span class="tag ${d.kind}">${KIND_LABEL[d.kind] || d.kind}</span>${esc(day(d.mtime))} · ${multiRoot() ? `<span class="rt">${mark(d.root, ws)}</span> › ` : ""}${mark(d.rel, ws)}</div>${snip}</div>`;
@@ -140,9 +140,9 @@ const imgPage = (url) => `<!doctype html><meta charset="utf-8"><style>
 html,body{margin:0;height:100%;background:#1e2227}body{display:flex;align-items:center;justify-content:center;overflow:auto}
 img{max-width:100%;max-height:100%;object-fit:contain;cursor:zoom-in;background:repeating-conic-gradient(#d0d4da 0 25%,#fff 0 50%) 0 0/16px 16px}
 body.full{display:block}body.full img{max-width:none;max-height:none;cursor:zoom-out}</style>
-<body><img src="${url}" title="클릭: 화면 맞춤 ↔ 원본 크기"><script>var i=document.querySelector('img');
+<body><img src="${url}" title="${tx("클릭: 화면 맞춤 ↔ 원본 크기")}"><script>var i=document.querySelector('img');
 i.onload=function(){parent.postMessage({lvImg:1,w:i.naturalWidth,h:i.naturalHeight},'*')};
-i.onerror=function(){document.body.innerHTML='<p style="color:#f85149;font-family:sans-serif">이미지를 열 수 없음</p>'};
+i.onerror=function(){document.body.innerHTML='<p style="color:#f85149;font-family:sans-serif">${tx("이미지를 열 수 없음")}</p>'};
 i.onclick=function(){document.body.classList.toggle('full')}<\/script><script>${FIND_JS}<\/script></body>`;
 
 async function load(tab, bust) {
@@ -161,7 +161,7 @@ async function load(tab, bust) {
     try {
       tab.frame.srcdoc = mdPage(await invoke("render_md", { path: d.path }), dirUrl(d.path));
     } catch (e) {
-      tab.frame.srcdoc = `<p style="color:#cf222e;font-family:sans-serif;padding:20px">열 수 없음: ${esc(e)}</p>`;
+      tab.frame.srcdoc = `<p style="color:#cf222e;font-family:sans-serif;padding:20px">${esc(tx("열 수 없음: {e}", { e: tMsg(String(e)) }))}</p>`;
     }
   }
 }
@@ -198,10 +198,10 @@ function activate(p) {
   $("empty").hidden = !!t;
   $("acts").hidden = !t || t.gone || !!t.special;
   $("btn-edit").hidden = !!t && !t.special && viewOnly(t.doc);
-  $("btn-edit").textContent = t && t.mode === "edit" ? "보기" : "편집";
+  $("btn-edit").textContent = t && t.mode === "edit" ? tx("보기") : tx("편집");
   $("btn-edit").classList.toggle("on", !!t && t.mode === "edit");
   $("btn-save").hidden = !t || t.mode !== "edit";
-  $("ptitle").textContent = t ? t.doc.title : "문서를 고르세요";
+  $("ptitle").textContent = t ? (t.special ? tx("설정") : t.doc.title) : tx("문서를 고르세요");
   setTitle(t);
   $("ptitle").title = t ? t.path : "";
   renderTabs();
@@ -228,7 +228,7 @@ function dropTab(t) {
 async function closeTab(p) {
   const t = tabOf(p);
   if (!t) return;
-  if (t.dirty && !(await ask(`'${t.doc.title}' 의 저장하지 않은 변경을 버리고 닫을까요?`, "버리고 닫기", "저장 안 됨"))) return;
+  if (t.dirty && !(await ask(tx("'{title}' 의 저장하지 않은 변경을 버리고 닫을까요?", { title: t.doc.title }), tx("버리고 닫기"), tx("저장 안 됨")))) return;
   const i = TABS.indexOf(t);
   dropTab(t);
   if (ACTIVE === p) ACTIVE = TABS.length ? TABS[Math.min(i, TABS.length - 1)].path : null;
@@ -241,7 +241,7 @@ async function closeTabs(keep) {
 async function closeSet(list, next) {
   if (!list.length) return;
   const dirty = list.filter((t) => t.dirty);
-  if (dirty.length && !(await ask(`저장하지 않은 문서 ${dirty.length}개의 변경을 버리고 닫을까요?`, "버리고 닫기", "저장 안 됨"))) return;
+  if (dirty.length && !(await ask(tx("저장하지 않은 문서 {n}개의 변경을 버리고 닫을까요?", { n: dirty.length }), tx("버리고 닫기"), tx("저장 안 됨")))) return;
   const i = TABS.findIndex((t) => t.path === ACTIVE);
   for (const t of list) dropTab(t);
   if (next === undefined) next = tabOf(ACTIVE) ? ACTIVE : TABS.length ? TABS[Math.max(0, Math.min(i, TABS.length - 1))].path : null;
@@ -259,7 +259,7 @@ function reopenClosed() {
     activate(path);
     return;
   }
-  toast("다시 열 탭이 없습니다");
+  toast(tx("다시 열 탭이 없습니다"));
 }
 function moveTab(t, dir) {
   const i = TABS.indexOf(t), j = i + dir;
@@ -277,8 +277,8 @@ function cycle(dir) {
 function renderTabs() {
   requestAnimationFrame(updateTabOverflow);
   if (!$("tablist").hidden) renderTabList();
-  $("tabs").innerHTML = TABS.map((t) => `<div class="tab${t.path === ACTIVE ? " on" : ""}${t.gone ? " gone" : ""}" data-p="${esc(t.path)}" title="${esc(t.special ? "설정" : docLabel(t.doc))}${t.gone ? " (삭제됨)" : ""}">
-    <span class="k ${t.special ? "set" : t.doc.kind}"></span><span class="tt">${t.mode === "edit" ? "✎ " : ""}${esc(t.doc.title)}</span>${t.dirty ? '<span class="dirty" title="저장 안 됨">●</span>' : ""}<span class="x" title="닫기 (Ctrl+W)">×</span></div>`).join("");
+  $("tabs").innerHTML = TABS.map((t) => `<div class="tab${t.path === ACTIVE ? " on" : ""}${t.gone ? " gone" : ""}" data-p="${esc(t.path)}" title="${esc(t.special ? tx("설정") : docLabel(t.doc))}${t.gone ? tx(" (삭제됨)") : ""}">
+    <span class="k ${t.special ? "set" : t.doc.kind}"></span><span class="tt">${t.mode === "edit" ? "✎ " : ""}${esc(t.special ? tx("설정") : t.doc.title)}</span>${t.dirty ? `<span class="dirty" title="${tx("저장 안 됨")}">●</span>` : ""}<span class="x" title="${tx("닫기 (Ctrl+W)")}">×</span></div>`).join("");
 }
 
 // ── 탭 막대 넘침: 스크롤 막대는 숨기고, 양끝 흐림·화살표와 "▾ 개수" 버튼으로 보여 준다 ─────────
@@ -306,12 +306,12 @@ $("tfr").onclick = () => { $("tabs").scrollLeft += $("tabs").clientWidth * 0.8; 
 let tlSel = 0;
 function renderTabList() {
   const q = $("tlq").value.trim().toLowerCase();
-  const rows = TABS.filter((t) => !q || (t.doc.title + " " + (t.special ? "설정" : docLabel(t.doc))).toLowerCase().includes(q));
+  const rows = TABS.filter((t) => !q || ((t.special ? tx("설정") : t.doc.title) + " " + (t.special ? "" : docLabel(t.doc))).toLowerCase().includes(q));
   tlSel = Math.min(tlSel, Math.max(0, rows.length - 1));
   $("tlitems").innerHTML = rows.map((t, i) => `<div class="tli${t.path === ACTIVE ? " on" : ""}${i === tlSel ? " sel" : ""}" data-p="${esc(t.path)}">
-    <span class="k ${t.special ? "set" : t.doc.kind}"></span><span class="tt">${esc(t.doc.title)}${t.dirty ? " ●" : ""}</span>
-    <span class="tp">${esc(t.special ? "" : docLabel(t.doc))}</span><span class="x" title="닫기">×</span></div>`).join("") ||
-    `<div class="tli" style="color:var(--mut)">일치하는 탭 없음</div>`;
+    <span class="k ${t.special ? "set" : t.doc.kind}"></span><span class="tt">${esc(t.special ? tx("설정") : t.doc.title)}${t.dirty ? " ●" : ""}</span>
+    <span class="tp">${esc(t.special ? "" : docLabel(t.doc))}</span><span class="x" title="${tx("닫기")}">×</span></div>`).join("") ||
+    `<div class="tli" style="color:var(--mut)">${tx("일치하는 탭 없음")}</div>`;
   return rows;
 }
 function openTabList() {
@@ -432,9 +432,9 @@ async function enterEdit(t) {
 async function toggleEdit() {
   const t = activeTab();
   if (!t || t.gone || t.special) return;
-  if (viewOnly(t.doc)) return toast(`${KIND_LABEL[t.doc.kind]} 는 보기만 됩니다`);
+  if (viewOnly(t.doc)) return toast(tx("{kind} 는 보기만 됩니다", { kind: KIND_LABEL[t.doc.kind] }));
   if (t.mode === "edit") {
-    if (t.dirty && !(await ask("저장하지 않은 변경이 있습니다. 보기로 돌아가면 변경을 버립니다.", "버리고 보기", "저장 안 됨"))) return;
+    if (t.dirty && !(await ask(tx("저장하지 않은 변경이 있습니다. 보기로 돌아가면 변경을 버립니다."), tx("버리고 보기"), tx("저장 안 됨")))) return;
     t.dirty = false;
     t.mode = "view";
     load(t, true);
@@ -457,13 +457,13 @@ async function save(t = activeTab(), auto = false) {
     t.base = await invoke("write_text", args);
   } catch (e) {
     if (String(e) !== "CONFLICT") return toast(String(e));
-    if (!(await ask("편집을 시작한 뒤 이 파일이 디스크에서 바뀌었습니다(다른 프로그램·생성 스크립트). 덮어쓸까요?", "덮어쓰기", "충돌"))) return;
+    if (!(await ask(tx("편집을 시작한 뒤 이 파일이 디스크에서 바뀌었습니다(다른 프로그램·생성 스크립트). 덮어쓸까요?"), tx("덮어쓰기"), tx("충돌")))) return;
     t.base = await invoke("write_text", { ...args, force: true });
   }
   t.dirty = false;
   t.conflict = false;
   t.doc = { ...t.doc, mtime: t.base };
-  if (!auto) toast("저장됨");
+  if (!auto) toast(tx("저장됨"));
   renderTabs();
   renderStatus();
 }
@@ -478,7 +478,7 @@ LVControls.attachSuggest($("new-dir"), () => NEW_DIRS);
 $("new-root").addEventListener("change", fillDirs);
 async function newDoc() {
   const rs = enabledRoots();
-  if (!rs.length) return toast("켜 둔 문서 폴더가 없습니다 — 설정에서 켜세요");
+  if (!rs.length) return toast(tx("켜 둔 문서 폴더가 없습니다 — 설정에서 켜세요"));
   const t = activeTab();
   const cur = t && !t.special ? t.doc : null;
   $("new-root").innerHTML = rs.map((r) => `<option value="${esc(r.name)}">${esc(r.name)} — ${esc(tilde(r.path))}</option>`).join("");
@@ -499,9 +499,9 @@ $("new-ok").onclick = async () => {
     DOCS = await invoke("list_docs");
     const d = DOCS.find((x) => x.path === path);
     if (d) enterEdit(openDoc(d));
-    toast("만들었습니다");
+    toast(tx("만들었습니다"));
   } catch (e) {
-    $("new-err").textContent = String(e);
+    $("new-err").textContent = tMsg(String(e));
   }
 };
 $("new-name").addEventListener("keydown", (e) => { if (e.key === "Enter") $("new-ok").click(); });
@@ -532,30 +532,32 @@ const FIELDS = [
   ]],
   ["화면", [
     { k: "theme", t: "sel", l: "테마", o: [["system", "시스템 설정 따르기"], ["light", "밝게"], ["dark", "어둡게"]] },
+    // 언어 이름은 번역하지 않는다(그 언어로 써서 누구나 알아보게)
+    { k: "lang", t: "sel", l: "언어", h: "Language", o: [["system", "시스템 언어 따르기"], ["ko", "한국어"], ["en", "English"]] },
   ]],
 ];
 
 function fieldHtml(f) {
   const v = CONF[f.k];
   let input;
-  if (f.t === "bool") input = `<input type="checkbox" class="sw" role="switch" data-k="${f.k}" ${v ? "checked" : ""} title="켜기/끄기">`;
-  else if (f.t === "num") input = `<span class="num"><button type="button" data-step="-1" tabindex="-1" title="줄이기">−</button><input type="number" data-k="${f.k}" value="${v}" min="${f.min}" max="${f.max}"><button type="button" data-step="1" tabindex="-1" title="늘리기">+</button></span>`;
-  else if (f.t === "sel") input = `<select data-k="${f.k}">${f.o.map(([x, y]) => `<option value="${x}" ${x === v ? "selected" : ""}>${y}</option>`).join("")}</select>`;
-  else if (f.t === "checks") input = `<div class="checks" data-k="${f.k}">${f.o.map(([x, y]) => `<label class="ck"><input type="checkbox" value="${x}" ${v.includes(x) ? "checked" : ""}>${y}</label>`).join("")}</div>`;
+  if (f.t === "bool") input = `<input type="checkbox" class="sw" role="switch" data-k="${f.k}" ${v ? "checked" : ""} title="${tx("켜기/끄기")}">`;
+  else if (f.t === "num") input = `<span class="num"><button type="button" data-step="-1" tabindex="-1" title="${tx("줄이기")}">−</button><input type="number" data-k="${f.k}" value="${v}" min="${f.min}" max="${f.max}"><button type="button" data-step="1" tabindex="-1" title="${tx("늘리기")}">+</button></span>`;
+  else if (f.t === "sel") input = `<select data-k="${f.k}">${f.o.map(([x, y]) => `<option value="${x}" ${x === v ? "selected" : ""}>${esc(tx(y))}</option>`).join("")}</select>`;
+  else if (f.t === "checks") input = `<div class="checks" data-k="${f.k}">${f.o.map(([x, y]) => `<label class="ck"><input type="checkbox" value="${x}" ${v.includes(x) ? "checked" : ""}>${esc(tx(y))}</label>`).join("")}</div>`;
   else if (f.t === "lines") input = `<textarea data-k="${f.k}" spellcheck="false">${esc(v.join("\n"))}</textarea>`;
   else if (f.t === "roots") input = rootsHtml(v);
   else input = `<input type="text" data-k="${f.k}" value="${esc(v)}" spellcheck="false">`;
-  return `<div class="f"><div class="lb">${f.l}${f.h ? `<small>${f.h}</small>` : ""}</div><div>${input}</div><div class="msg" data-m="${f.k}"></div></div>`;
+  return `<div class="f"><div class="lb">${tx(f.l)}${f.h && tx(f.h) !== tx(f.l) ? `<small>${esc(tx(f.h))}</small>` : ""}</div><div>${input}</div><div class="msg" data-m="${f.k}"></div></div>`;
 }
 
 function rootsHtml(rs) {
   const rows = rs.map((r, i) => `<tr data-i="${i}">
-    <td class="c"><input type="checkbox" class="sw" role="switch" data-r="enabled" ${r.enabled ? "checked" : ""} title="켜기/끄기"></td>
-    <td class="n"><input type="text" data-r="name" value="${esc(r.name)}" spellcheck="false" placeholder="이름"></td>
+    <td class="c"><input type="checkbox" class="sw" role="switch" data-r="enabled" ${r.enabled ? "checked" : ""} title="${tx("켜기/끄기")}"></td>
+    <td class="n"><input type="text" data-r="name" value="${esc(r.name)}" spellcheck="false" placeholder="${tx("이름")}"></td>
     <td><input type="text" data-r="path" value="${esc(r.path)}" spellcheck="false"></td>
-    <td class="b"><button class="sm ic" data-act="r-up" title="위로" ${i ? "" : "disabled"}>↑</button> <button class="sm ic" data-act="r-down" title="아래로" ${i < rs.length - 1 ? "" : "disabled"}>↓</button> <button class="sm" data-act="r-del" title="빼기" ${rs.length > 1 ? "" : "disabled"}>빼기</button></td></tr>`).join("");
-  return `<div data-k="roots"><table class="roots"><thead><tr><th>켬</th><th>이름</th><th>경로</th><th></th></tr></thead><tbody>${rows}</tbody></table>
-    <div class="addrow"><button data-act="r-add">폴더 추가…</button><button data-act="r-add-default">기본(~/reports) 추가</button></div></div>`;
+    <td class="b"><button class="sm ic" data-act="r-up" title="${tx("위로")}" ${i ? "" : "disabled"}>↑</button> <button class="sm ic" data-act="r-down" title="${tx("아래로")}" ${i < rs.length - 1 ? "" : "disabled"}>↓</button> <button class="sm" data-act="r-del" title="${tx("빼기")}" ${rs.length > 1 ? "" : "disabled"}>${tx("빼기")}</button></td></tr>`).join("");
+  return `<div data-k="roots"><table class="roots"><thead><tr><th>${tx("켬")}</th><th>${tx("이름")}</th><th>${tx("경로")}</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+    <div class="addrow"><button data-act="r-add">${tx("폴더 추가…")}</button><button data-act="r-add-default">${tx("기본(~/reports) 추가")}</button></div></div>`;
 }
 
 // 표의 지금 값으로 폴더 목록을 만든다
@@ -574,9 +576,9 @@ async function saveRoots(pane, roots) {
 }
 
 function renderSettings(pane) {
-  pane.innerHTML = `<div class="in"><h2>설정</h2><p class="lead">바꾸면 바로 저장되고 적용됩니다.</p>
-    ${FIELDS.map(([title, fs]) => `<section><h3>${title}</h3>${fs.map(fieldHtml).join("")}</section>`).join("")}
-    <div class="foot"><span>설정 파일: ${esc(tilde(CONF_INFO.config_path || ""))}</span><button data-act="reset">모두 기본값으로</button></div></div>`;
+  pane.innerHTML = `<div class="in"><h2>${tx("설정")}</h2><p class="lead">${tx("바꾸면 바로 저장되고 적용됩니다.")}</p>
+    ${FIELDS.map(([title, fs]) => `<section><h3>${tx(title)}</h3>${fs.map(fieldHtml).join("")}</section>`).join("")}
+    <div class="foot"><span>${esc(tx("설정 파일: {p}", { p: tilde(CONF_INFO.config_path || "") }))}</span><button data-act="reset">${tx("모두 기본값으로")}</button></div></div>`;
 }
 
 async function setConf(patch, key, pane) {
@@ -589,10 +591,10 @@ async function setConf(patch, key, pane) {
       for (const t of [...TABS]) if (!t.special && !underRoots(t.path) && !t.dirty) dropTab(t);
       await reload(false);
     } else renderList();
-    if (m) { m.className = "msg ok"; m.textContent = "저장됨"; setTimeout(() => { if (m.textContent === "저장됨") m.textContent = ""; }, 1500); }
+    if (m) { m.className = "msg ok"; m.textContent = tx("저장됨"); setTimeout(() => { if (m.textContent === tx("저장됨")) m.textContent = ""; }, 1500); }
     return true;
   } catch (e) {
-    if (m) { m.className = "msg err"; m.textContent = String(e); }
+    if (m) { m.className = "msg err"; m.textContent = tMsg(String(e)); }
     else toast(String(e));
     return false;
   }
@@ -633,8 +635,8 @@ function bindSettings(pane) {
       [rs[i], rs[j]] = [rs[j], rs[i]];
       await saveRoots(pane, rs);
     } else if (act === "reset") {
-      if (!(await ask("모든 설정을 기본값으로 되돌릴까요?", "되돌리기"))) return;
-      if (await setConf({ ...DEFAULTS }, null, pane)) { renderSettings(pane); toast("기본값으로 되돌렸습니다"); }
+      if (!(await ask(tx("모든 설정을 기본값으로 되돌릴까요?"), tx("되돌리기")))) return;
+      if (await setConf({ ...DEFAULTS }, null, pane)) { renderSettings(pane); toast(tx("기본값으로 되돌렸습니다")); }
     }
   });
 }
@@ -655,8 +657,47 @@ function openSettings() {
 }
 
 // 설정을 화면에 반영(테마·편집기)
+// 단축키 표 — 언어마다 다시 그린다(설명 안의 키 이름은 <kbd> 로)
+const KEYS = [
+  ["Ctrl+K /", "문서 목록 검색(제목·경로·본문) · Esc 지우기"],
+  ["Ctrl+F", "열린 문서 안에서 찾기 · F3 / Shift+F3 다음·이전"],
+  ["Enter", "(검색창에서) 첫 결과 열기"],
+  ["Ctrl+W", "탭 닫기 · Ctrl+Shift+W 모든 탭 닫기 · Ctrl+Shift+T 닫은 탭 다시 열기 · 탭 오른쪽 클릭 = 탭 메뉴"],
+  ["Ctrl+PgDn Ctrl+PgUp", "다음 · 이전 탭 · 탭 막대 위 마우스 휠로 넘기기"],
+  ["Ctrl+Shift+A", "열린 탭 목록(찾기·닫기)"],
+  ["Ctrl+B", "목록 보이기/숨기기"],
+  ["Ctrl+R F5", "문서 다시 불러오기 · 목록 다시 읽기"],
+  ["Ctrl+Shift+O/E/B", "폴더 · VS Code · 브라우저로 열기"],
+  ["Ctrl+Shift+C", "문서 경로 복사"],
+  ["Ctrl+= Ctrl+- Ctrl+0", "확대 · 축소 · 원래 크기"],
+  ["Ctrl+N", "새 문서"],
+  ["Ctrl+E Ctrl+S", "편집 / 보기 전환 · 저장"],
+  ["Ctrl+,", "설정 탭"],
+  ["Alt F10", "메뉴바 열기(방향키로 이동)"],
+  ["", "탭 닫기", "가운데 클릭"],
+];
+function renderKeys() {
+  const kbd = (s) => esc(s).replace(/(Ctrl\+Shift\+[A-Z]|Ctrl\+[A-Z,=0-]|Shift\+F3|F3|Esc)/g, "<kbd>$1</kbd>");
+  $("keys-tbl").innerHTML = KEYS.map(([k, d, label]) =>
+    `<tr><td>${label ? esc(tx(label)) : k.split(" ").map((x) => `<kbd>${esc(x)}</kbd>`).join(" ")}</td><td>${kbd(tx(d))}</td></tr>`).join("");
+}
+// 언어가 바뀌면 화면 전체를 다시 그린다
+function applyLang() {
+  I18N.applyStatic();
+  renderMenubar();
+  renderRootFilter();
+  renderList();
+  activate(ACTIVE); // 탭·머리·찾기 막대·상태바
+  const st = tabOf(SETTINGS);
+  if (st) renderSettings(st.frame);
+  updateMem();
+  setWatch(WATCH_STATE);
+  if ($("dlg-keys").open) renderKeys();
+}
+
 function applyConf() {
   if (!CONF) return;
+  if (I18N.setLang(CONF.lang) && DOCS.length + TABS.length) applyLang();
   if (CONF.theme === "system") delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = CONF.theme;
   renderRootFilter();
@@ -700,7 +741,7 @@ function showFindFor(t) {
 function openFind(q) {
   const t = activeTab();
   if (!t || t.special) return;
-  if (t.doc.kind === "pdf") return toast("PDF 는 뷰어 왼쪽 위 돋보기(찾기)를 쓰세요");
+  if (t.doc.kind === "pdf") return toast(tx("PDF 는 뷰어 왼쪽 위 돋보기(찾기)를 쓰세요"));
   if (t.doc.kind === "image") return;
   const st = findState(t);
   st.open = true;
@@ -742,7 +783,7 @@ window.addEventListener("message", (e) => {
   const t = TABS.find((x) => findTarget(x)?.contentWindow === e.source);
   if (!t || d.q !== findState(t).q) return; // 그 사이 검색어가 바뀌었다
   if (t === activeTab()) clearInterval(findRetry); // 답이 왔다 — 다시 보내기 멈춤
-  setFindResult(t, d.n ? `${d.i} / ${d.n}` : "없음", !d.n);
+  setFindResult(t, d.n ? `${d.i} / ${d.n}` : tx("없음"), !d.n);
 });
 // 검색어가 바뀌면 첫 일치로(dir 0 = 같은 검색어면 움직이지 않음 — 입력 이벤트가 겹쳐 와도 건너뛰지 않게)
 $("fq").addEventListener("input", () => {
@@ -775,26 +816,26 @@ function findWhenLoaded(t, q) {
 // ── 상태바 ─────────────────────────────────────────────────────────────────
 function renderStatus() {
   const rs = enabledRoots();
-  $("st-root").textContent = rs.length === 1 ? `📁 ${tilde(rs[0].path)}` : `📁 문서 폴더 ${rs.length}개`;
-  $("st-root").title = rs.map((r) => `${r.name}: ${r.path}`).join("\n") + "\n— 설정 탭(Ctrl+,)에서 바꾼다";
+  $("st-root").textContent = rs.length === 1 ? `📁 ${tilde(rs[0].path)}` : tx("📁 문서 폴더 {n}개", { n: rs.length });
+  $("st-root").title = rs.map((r) => `${r.name}: ${r.path}`).join("\n") + tx("\n— 설정 탭(Ctrl+,)에서 바꾼다");
   const cnt = {};
   for (const d of DOCS) cnt[d.kind] = (cnt[d.kind] || 0) + 1;
   const parts = Object.keys(KIND_LABEL).filter((k) => cnt[k]).map((k) => `${KIND_LABEL[k]} ${cnt[k]}`).join(" · ");
-  $("st-docs").textContent = `문서 ${DOCS.length}개 (${parts})` +
-    (words().length ? ` · 검색 결과 ${ROWS.length}` : "") + (lastChange ? ` · 마지막 변경 ${lastChange}` : "");
+  $("st-docs").textContent = tx("문서 {n}개 ({parts})", { n: DOCS.length, parts }) +
+    (words().length ? tx(" · 검색 결과 {n}", { n: ROWS.length }) : "") + (lastChange ? tx(" · 마지막 변경 {t}", { t: lastChange }) : "");
   const nDirty = TABS.filter((t) => t.dirty).length;
-  $("st-tabs").textContent = TABS.length ? `탭 ${TABS.length}${nDirty ? ` · 저장 안 됨 ${nDirty}` : ""}` : "";
+  $("st-tabs").textContent = TABS.length ? tx("탭 {n}", { n: TABS.length }) + (nDirty ? tx(" · 저장 안 됨 {n}", { n: nDirty }) : "") : "";
   const t = activeTab();
   if (t?.special) {
-    $("st-doc").textContent = "설정 — 바꾸면 바로 저장됩니다";
-    $("st-zoom").textContent = ZOOM !== 1 ? `배율 ${Math.round(ZOOM * 100)}%` : "";
+    $("st-doc").textContent = tx("설정 — 바꾸면 바로 저장됩니다");
+    $("st-zoom").textContent = ZOOM !== 1 ? tx("배율 {p}%", { p: Math.round(ZOOM * 100) }) : "";
     return;
   }
-  const st = t ? (t.mode === "edit" ? (t.dirty ? " · 편집 중(수정됨)" : " · 편집 중") : "") + (t.conflict ? " · 디스크에서 바뀜" : "") + (t.gone ? " · 삭제됨" : "") : "";
-  const extra = t ? [t.doc.info, t.imgDims].filter(Boolean).map((x) => ` · ${x}`).join("") : "";
-  $("st-doc").textContent = t ? `${docLabel(t.doc)} · ${size(t.doc.size)}${extra} · 수정 ${day(t.doc.mtime)}${st}` : "";
+  const st = t ? (t.mode === "edit" ? (t.dirty ? tx(" · 편집 중(수정됨)") : tx(" · 편집 중")) : "") + (t.conflict ? tx(" · 디스크에서 바뀜") : "") + (t.gone ? tx(" · 삭제됨") : "") : "";
+  const extra = t ? [tMsg(t.doc.info), t.imgDims].filter(Boolean).map((x) => ` · ${x}`).join("") : "";
+  $("st-doc").textContent = t ? `${docLabel(t.doc)} · ${size(t.doc.size)}${extra} · ${tx("수정 {d}", { d: day(t.doc.mtime) })}${st}` : "";
   $("st-doc").title = t ? t.path : "";
-  $("st-zoom").textContent = ZOOM !== 1 ? `배율 ${Math.round(ZOOM * 100)}%` : "";
+  $("st-zoom").textContent = ZOOM !== 1 ? tx("배율 {p}%", { p: Math.round(ZOOM * 100) }) : "";
 }
 // 상태바 오른쪽 — 앱 메모리(본체 + WebKit 화면·네트워크 프로세스 PSS 합), 5 초마다
 const fmtMB = (kb) => (kb >= 1024 * 1024 ? (kb / 1024 / 1024).toFixed(2) + " GB" : Math.round(kb / 1024) + " MB");
@@ -808,20 +849,22 @@ async function updateMem() {
   for (const [n, kb] of parts) by.set(n, (by.get(n) || 0) + kb);
   const total = [...by.values()].reduce((a, b) => a + b, 0);
   el.hidden = false;
-  el.textContent = "메모리 " + fmtMB(total);
+  el.textContent = tx("메모리 {m}", { m: fmtMB(total) });
   el.classList.toggle("warn", total > 1536 * 1024);
-  el.title = "앱 메모리 (PSS — 공유 메모리를 나눠 센 값, 5 초마다)\n" +
-    [...by].map(([n, kb]) => `${n}  ${fmtMB(kb)}`).join("\n") + "\n클릭: 지금 다시 재기";
+  el.title = tx("앱 메모리 (PSS — 공유 메모리를 나눠 센 값, 5 초마다)") + "\n" +
+    [...by].map(([n, kb]) => `${tx(n)}  ${fmtMB(kb)}`).join("\n") + "\n" + tx("클릭: 지금 다시 재기");
 }
 $("st-mem").onclick = updateMem;
 updateMem();
 setInterval(updateMem, 5000);
 
+let WATCH_STATE = "starting";
 function setWatch(state) {
+  WATCH_STATE = state;
   const el = $("st-watch");
-  const [cls, txt] = state === "ok" ? ["ok", "실시간 감시 중"] : state === "starting" ? ["", "감시 시작 중"] : ["bad", "감시 안 됨"];
+  const [cls, txt] = state === "ok" ? ["ok", tx("실시간 감시 중")] : state === "starting" ? ["", tx("감시 시작 중")] : ["bad", tx("감시 안 됨")];
   el.innerHTML = `<span class="dot ${cls}"></span>${txt}`;
-  el.title = state.startsWith("error") ? state : "문서 폴더의 HTML·MD 변화를 감시해 목록을 바로 갱신";
+  el.title = state.startsWith("error") ? tMsg(state) : tx("문서 폴더의 HTML·MD 변화를 감시해 목록을 바로 갱신");
 }
 
 // ── 데이터 ─────────────────────────────────────────────────────────────────
@@ -837,7 +880,7 @@ async function reload(fromWatch) {
     if (!changed) { t.doc = d; continue; }
     if (t.mode === "edit") {
       if (d.mtime === t.base) { t.doc = d; continue; } // 내가 저장한 것
-      if (t.dirty) { t.conflict = true; t.doc = d; toast(`'${d.title}' 이(가) 디스크에서 바뀌었습니다 — 저장하면 덮어씁니다`); continue; }
+      if (t.dirty) { t.conflict = true; t.doc = d; toast(tx("'{title}' 이(가) 디스크에서 바뀌었습니다 — 저장하면 덮어씁니다", { title: d.title })); continue; }
       t.doc = d;
       t.ed.ta.value = await invoke("read_text", { path: t.path }); // 고치지 않았으면 새 내용으로
       t.base = d.mtime;
@@ -847,7 +890,7 @@ async function reload(fromWatch) {
       load(t, true); // 열린 문서가 바뀌었으면 다시 불러온다
     }
   }
-  if (fromWatch) lastChange = new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  if (fromWatch) lastChange = new Date().toLocaleTimeString(I18N.locale(), { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   if (words().length) onQuery();
   activate(ACTIVE);
 }
@@ -866,7 +909,7 @@ function openFromList(d) {
   if (d.kind === "pdf") {
     // WebKitGTK 내장 PDF 뷰어는 주소의 #search·#page 를 무시한다(11-08 확인) — 첫 일치 쪽만 알려 준다
     const pg = HITS[d.path].page;
-    toast(`'${first}' 첫 일치 ${pg || "?"}쪽 — 뷰어 돋보기(왼쪽 위)로 찾기`);
+    toast(tx("'{q}' 첫 일치 {p}쪽 — 뷰어 돋보기(왼쪽 위)로 찾기", { q: first, p: pg || "?" }));
   }
   else if (d.kind !== "image") findWhenLoaded(t, first);
 }
@@ -888,27 +931,27 @@ function tabMenuItems(t) {
   const name = t.path.split("/").pop();
   const withTab = (fn) => () => { activate(t.path); fn(); };
   return [
-    ["닫기", "Ctrl+W", () => closeTab(t.path)],
-    ["다른 탭 모두 닫기", "", () => closeTabs(t.path), TABS.length < 2],
-    ["왼쪽 탭 모두 닫기", "", () => closeSet(TABS.slice(0, i)), i === 0],
-    ["오른쪽 탭 모두 닫기", "", () => closeSet(TABS.slice(i + 1)), i === TABS.length - 1],
-    ["저장된 탭 모두 닫기", "", () => closeSet(TABS.filter((x) => !x.dirty)), !TABS.some((x) => !x.dirty)],
-    ["모든 탭 닫기", "Ctrl+Shift+W", () => closeTabs(null)],
-    ["닫은 탭 다시 열기", "Ctrl+Shift+T", reopenClosed, !CLOSED.length],
+    [tx("닫기"), "Ctrl+W", () => closeTab(t.path)],
+    [tx("다른 탭 모두 닫기"), "", () => closeTabs(t.path), TABS.length < 2],
+    [tx("왼쪽 탭 모두 닫기"), "", () => closeSet(TABS.slice(0, i)), i === 0],
+    [tx("오른쪽 탭 모두 닫기"), "", () => closeSet(TABS.slice(i + 1)), i === TABS.length - 1],
+    [tx("저장된 탭 모두 닫기"), "", () => closeSet(TABS.filter((x) => !x.dirty)), !TABS.some((x) => !x.dirty)],
+    [tx("모든 탭 닫기"), "Ctrl+Shift+W", () => closeTabs(null)],
+    [tx("닫은 탭 다시 열기"), "Ctrl+Shift+T", reopenClosed, !CLOSED.length],
     "-",
-    [t.mode === "edit" ? "보기로 전환" : "편집", "Ctrl+E", withTab(toggleEdit), !live || viewOnly(t.doc)],
-    ["다시 불러오기", "Ctrl+R", () => load(t, true), !live || t.mode !== "view"],
+    [t.mode === "edit" ? tx("보기로 전환") : tx("편집"), "Ctrl+E", withTab(toggleEdit), !live || viewOnly(t.doc)],
+    [tx("다시 불러오기"), "Ctrl+R", () => load(t, true), !live || t.mode !== "view"],
     "-",
-    ["경로 복사", "", () => copyText(t.path, "경로 복사됨"), !doc],
-    ["파일 이름 복사", "", () => copyText(name, "파일 이름 복사됨"), !doc],
-    ["목록에서 보기", "", () => revealInList(t), !live],
+    [tx("경로 복사"), "", () => copyText(t.path, tx("경로 복사됨")), !doc],
+    [tx("파일 이름 복사"), "", () => copyText(name, tx("파일 이름 복사됨")), !doc],
+    [tx("목록에서 보기"), "", () => revealInList(t), !live],
     "-",
-    ["담긴 폴더 열기", "", () => openWith("folder", t), !live],
-    ["VS Code 로 열기", "", () => openWith("code", t), !live],
-    ["기본 브라우저로 열기", "", () => openWith("browser", t), !live],
+    [tx("담긴 폴더 열기"), "", () => openWith("folder", t), !live],
+    [tx("VS Code 로 열기"), "", () => openWith("code", t), !live],
+    [tx("기본 브라우저로 열기"), "", () => openWith("browser", t), !live],
     "-",
-    ["왼쪽으로 옮기기", "", () => moveTab(t, -1), i === 0],
-    ["오른쪽으로 옮기기", "", () => moveTab(t, 1), i === TABS.length - 1],
+    [tx("왼쪽으로 옮기기"), "", () => moveTab(t, -1), i === 0],
+    [tx("오른쪽으로 옮기기"), "", () => moveTab(t, 1), i === TABS.length - 1],
   ];
 }
 // ── 본문(문서) 오른쪽 클릭 메뉴 — 문서에 넣은 스크립트가 누른 자리·선택 글자·링크·그림을 알려 준다 ──
@@ -930,43 +973,43 @@ function docMenuItems(t, fr, d) {
   if (d.link) {
     const lp = rdocPath(d.link.split("#")[0].split("?")[0]);
     const ld = lp && DOCS.find((x) => x.path === lp);
-    if (ld) items.push(["링크 문서를 새 탭으로 열기", "", () => openDoc(ld)]);
-    if (/^https?:/.test(d.link)) items.push(["링크를 브라우저로 열기", "", () => invoke("open_url", { url: d.link }).catch((e) => toast(String(e)))]);
-    items.push(["링크 주소 복사", "", () => copyText(lp || d.link, "링크 주소 복사됨")]);
+    if (ld) items.push([tx("링크 문서를 새 탭으로 열기"), "", () => openDoc(ld)]);
+    if (/^https?:/.test(d.link)) items.push([tx("링크를 브라우저로 열기"), "", () => invoke("open_url", { url: d.link }).catch((e) => toast(String(e)))]);
+    items.push([tx("링크 주소 복사"), "", () => copyText(lp || d.link, tx("링크 주소 복사됨"))]);
     items.push("-");
   }
   if (d.img && !img) {
     const ip = rdocPath(d.img.split("?")[0]);
     const idoc = ip && DOCS.find((x) => x.path === ip);
-    if (idoc) items.push(["그림을 새 탭으로 열기", "", () => openDoc(idoc)]);
-    items.push(["그림 경로 복사", "", () => copyText(ip || d.img, "그림 경로 복사됨")]);
+    if (idoc) items.push([tx("그림을 새 탭으로 열기"), "", () => openDoc(idoc)]);
+    items.push([tx("그림 경로 복사"), "", () => copyText(ip || d.img, tx("그림 경로 복사됨"))]);
     items.push("-");
   }
   if (img) {
-    items.push(["원본 크기 / 화면 맞춤", "", () => fr.contentWindow.postMessage({ lvDo: "imgToggle" }, "*")]);
+    items.push([tx("원본 크기 / 화면 맞춤"), "", () => fr.contentWindow.postMessage({ lvDo: "imgToggle" }, "*")]);
     items.push("-");
   } else {
-    items.push(["복사", "Ctrl+C", () => copyText(d.sel, "복사됨"), !sel]);
-    items.push(["모두 선택", "Ctrl+A", () => fr.contentWindow.postMessage({ lvDo: "selectAll" }, "*")]);
+    items.push([tx("복사"), "Ctrl+C", () => copyText(d.sel, tx("복사됨")), !sel]);
+    items.push([tx("모두 선택"), "Ctrl+A", () => fr.contentWindow.postMessage({ lvDo: "selectAll" }, "*")]);
     items.push("-");
     if (sel && sel.length <= 200) {
-      items.push([`'${short}' 문서에서 찾기`, "", () => openFind(sel), inEdit]);
-      items.push([`'${short}' 목록에서 검색`, "", () => { if ($("side").hidden) toggleSide(); $("q").value = sel; onQuery(); }]);
-    } else items.push(["문서에서 찾기", "Ctrl+F", () => openFind(), inEdit]);
+      items.push([tx("'{s}' 문서에서 찾기", { s: short }), "", () => openFind(sel), inEdit]);
+      items.push([tx("'{s}' 목록에서 검색", { s: short }), "", () => { if ($("side").hidden) toggleSide(); $("q").value = sel; onQuery(); }]);
+    } else items.push([tx("문서에서 찾기"), "Ctrl+F", () => openFind(), inEdit]);
     items.push("-");
   }
   items.push(
-    ["다시 불러오기", "Ctrl+R", () => load(t, true), !live || inEdit],
-    [inEdit ? "보기로 전환" : "편집", "Ctrl+E", toggleEdit, !live || viewOnly(t.doc)],
+    [tx("다시 불러오기"), "Ctrl+R", () => load(t, true), !live || inEdit],
+    [inEdit ? tx("보기로 전환") : tx("편집"), "Ctrl+E", toggleEdit, !live || viewOnly(t.doc)],
     "-",
-    ["경로 복사", "Ctrl+Shift+C", () => copyText(t.path, "경로 복사됨")],
-    ["담긴 폴더 열기", "Ctrl+Shift+O", () => openWith("folder", t), !live],
-    ["VS Code 로 열기", "Ctrl+Shift+E", () => openWith("code", t), !live],
-    ["기본 브라우저로 열기", "Ctrl+Shift+B", () => openWith("browser", t), !live],
+    [tx("경로 복사"), "Ctrl+Shift+C", () => copyText(t.path, tx("경로 복사됨"))],
+    [tx("담긴 폴더 열기"), "Ctrl+Shift+O", () => openWith("folder", t), !live],
+    [tx("VS Code 로 열기"), "Ctrl+Shift+E", () => openWith("code", t), !live],
+    [tx("기본 브라우저로 열기"), "Ctrl+Shift+B", () => openWith("browser", t), !live],
     "-",
-    ["확대", "Ctrl+=", () => doZoom("in")],
-    ["축소", "Ctrl+-", () => doZoom("out")],
-    ["원래 크기", "Ctrl+0", () => doZoom("reset")],
+    [tx("확대"), "Ctrl+=", () => doZoom("in")],
+    [tx("축소"), "Ctrl+-", () => doZoom("out")],
+    [tx("원래 크기"), "Ctrl+0", () => doZoom("reset")],
   );
   return items;
 }
@@ -1066,7 +1109,7 @@ function openWith(how, t = activeTab()) {
   invoke("open_with", { path: t.path, how }).catch((e) => toast(String(e)));
 }
 async function copyPath(t = activeTab()) {
-  if (t && !t.special) copyText(t.path, "경로 복사됨");
+  if (t && !t.special) copyText(t.path, tx("경로 복사됨"));
 }
 async function copyText(text, msg) {
   try {
@@ -1096,7 +1139,7 @@ const MENU = {
   save,
   settings: openSettings,
   toggle_edit: toggleEdit,
-  reload: () => reload(false).then(() => toast("목록을 다시 읽었습니다")),
+  reload: () => reload(false).then(() => toast(tx("목록을 다시 읽었습니다"))),
   close_tab: () => ACTIVE && closeTab(ACTIVE),
   close_others: () => closeTabs(ACTIVE),
   close_all: () => closeTabs(null),
@@ -1118,13 +1161,13 @@ const MENU = {
   open_code: () => openWith("code"),
   open_browser: () => openWith("browser"),
   reload_tab: () => { const t = activeTab(); if (t && t.mode === "view") load(t, true); },
-  shortcuts: () => $("dlg-keys").showModal(),
-  about: () => { $("about-path").textContent = "문서 폴더: " + enabledRoots().map((r) => `${r.name}(${tilde(r.path)})`).join(", "); $("dlg-about").showModal(); },
+  shortcuts: () => { renderKeys(); $("dlg-keys").showModal(); },
+  about: () => { $("about-path").textContent = tx("문서 폴더: {p}", { p: enabledRoots().map((r) => `${r.name}(${tilde(r.path)})`).join(", ") }); $("dlg-about").showModal(); },
 };
 async function doZoom(action) {
   ZOOM = await invoke("zoom", { action });
   renderStatus();
-  toast(`배율 ${Math.round(ZOOM * 100)}%`);
+  toast(tx("배율 {p}%", { p: Math.round(ZOOM * 100) }));
 }
 listen("docs-changed", () => reload(true));
 // 이미 떠 있을 때 다시 실행하면(파일 관리자에서 문서 열기 등) 그 파일을 이 창의 탭으로 연다
@@ -1133,7 +1176,7 @@ async function openPath(p) {
   let d = DOCS.find((x) => x.path === p);
   if (!d) { DOCS = await invoke("list_docs"); d = DOCS.find((x) => x.path === p); renderList(); } // 막 만든 파일일 수 있다
   if (d) openDoc(d);
-  else toast(`문서 폴더 밖이거나 목록에 넣지 않는 파일이라 열 수 없습니다: ${tilde(p)}`);
+  else toast(tx("문서 폴더 밖이거나 목록에 넣지 않는 파일이라 열 수 없습니다: {p}", { p: tilde(p) }));
 }
 listen("watch-status", (e) => setWatch(e.payload ? "ok" : "error"));
 
@@ -1142,7 +1185,7 @@ win.onCloseRequested(async (e) => {
   const n = TABS.filter((t) => t.dirty).length;
   if (!n) return;
   e.preventDefault();
-  if (await ask(`저장하지 않은 문서 ${n}개가 있습니다. 변경을 버리고 끝낼까요?`, "버리고 끝내기", "저장 안 됨")) {
+  if (await ask(tx("저장하지 않은 문서 {n}개가 있습니다. 변경을 버리고 끝낼까요?", { n }), tx("버리고 끝내기"), tx("저장 안 됨"))) {
     await invoke("save_window_state").catch(uiLog);
     win.destroy();
   }
@@ -1187,7 +1230,7 @@ function runAccel(k) {
 let menuOpen = -1;
 let menuSel = -1;
 function renderMenubar() {
-  $("menubar").innerHTML = MENUS.map(([t], i) => `<div class="mi${i === menuOpen ? " open" : ""}" data-i="${i}">${t}</div>`).join("");
+  $("menubar").innerHTML = MENUS.map(([t], i) => `<div class="mi${i === menuOpen ? " open" : ""}" data-i="${i}">${tx(t)}</div>`).join("");
 }
 function openMenu(i, sel = -1) {
   LVControls.closeDrop();
@@ -1199,7 +1242,7 @@ function openMenu(i, sel = -1) {
   const items = MENUS[menuOpen][1];
   const pop = $("menupop");
   pop.innerHTML = items.map((it, j) => it === "-" ? `<div class="sep"></div>` :
-    `<div class="it2${j === menuSel ? " sel" : ""}" data-j="${j}"><span>${it[1]}</span><span class="ac">${it[2] || ""}</span></div>`).join("");
+    `<div class="it2${j === menuSel ? " sel" : ""}" data-j="${j}"><span>${tx(it[1])}</span><span class="ac">${it[2] || ""}</span></div>`).join("");
   const r = $("menubar").children[menuOpen].getBoundingClientRect();
   pop.style.left = r.left + "px";
   pop.style.top = r.bottom + 2 + "px";
@@ -1382,12 +1425,12 @@ async function syncMax() {
   const m = await win.isMaximized();
   document.documentElement.classList.toggle("framed", !m);
   $("wmax").innerHTML = m ? RESTORE_ICON : MAX_ICON;
-  $("wmax").title = m ? "이전 크기로" : "최대화";
+  $("wmax").title = m ? tx("이전 크기로") : tx("최대화");
 }
 win.onResized(() => syncMax());
 syncMax();
 function setTitle(t) {
-  const title = t ? `${t.doc.title} — LetsView` : "LetsView";
+  const title = t ? `${t.special ? tx("설정") : t.doc.title} — LetsView` : "LetsView";
   $("ttl").textContent = title;
   win.setTitle(title).catch(() => {});
 }
@@ -1400,6 +1443,8 @@ function setTitle(t) {
   CONF = CONF_INFO.config;
   DEFAULTS = CONF_INFO.defaults;
   applyConf();
+  I18N.applyStatic(); // 정적 화면을 설정 언어로
+  renderMenubar();
   setWatch(await invoke("watch_status"));
   DOCS = await invoke("list_docs");
   const byPath = new Map(DOCS.map((d) => [d.path, d]));

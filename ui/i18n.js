@@ -1,0 +1,198 @@
+// LetsView 화면 언어 — 원문(한국어)을 열쇠로 쓰고, 다른 언어는 사전에서 찾는다(없으면 원문).
+// tx("문서 {n}개", { n }) 처럼 {이름} 자리에 값을 넣는다. 언어 추가 = DICT 에 사전 하나 더.
+// 백엔드(Rust) 메시지는 한국어로 오므로 tMsg() 가 아래 MSG 틀에 맞춰 바꾼다.
+(() => {
+  const EN = {
+    // 공통·대화상자
+    "확인": "OK", "취소": "Cancel", "닫기": "Close", "저장 안 됨": "Unsaved", "충돌": "Conflict",
+    "버리고 닫기": "Discard and close", "버리고 보기": "Discard and view", "버리고 끝내기": "Discard and quit",
+    "덮어쓰기": "Overwrite", "되돌리기": "Reset",
+    "'{title}' 의 저장하지 않은 변경을 버리고 닫을까요?": "Discard unsaved changes to '{title}' and close?",
+    "저장하지 않은 문서 {n}개의 변경을 버리고 닫을까요?": "Discard unsaved changes in {n} document(s) and close?",
+    "저장하지 않은 문서 {n}개가 있습니다. 변경을 버리고 끝낼까요?": "{n} document(s) have unsaved changes. Discard them and quit?",
+    "저장하지 않은 변경이 있습니다. 보기로 돌아가면 변경을 버립니다.": "You have unsaved changes. Going back to view mode discards them.",
+    "편집을 시작한 뒤 이 파일이 디스크에서 바뀌었습니다(다른 프로그램·생성 스크립트). 덮어쓸까요?": "This file changed on disk after you started editing (another program or a generator script). Overwrite it?",
+    "모든 설정을 기본값으로 되돌릴까요?": "Reset all settings to their defaults?",
+    // 목록·검색
+    "검색 — 제목·경로·본문 (Ctrl+K)": "Search — title, path, content (Ctrl+K)",
+    "전체": "All", "이미지": "Image", "문서 폴더": "Document folder",
+    "모든 문서 폴더 ({n})": "All document folders ({n})",
+    "{shown} / {total}개": "{shown} / {total}", " · 본문 검색 중…": " · searching content…",
+    "본문 {n}회": "{n} in content",
+    // 탭·제목줄·머리
+    "최소화": "Minimize", "최대화": "Maximize", "이전 크기로": "Restore", "닫기 (Ctrl+Q)": "Close (Ctrl+Q)",
+    "왼쪽 탭": "Tabs to the left", "오른쪽 탭": "Tabs to the right", "열린 탭 목록 (Ctrl+Shift+A)": "Open tabs (Ctrl+Shift+A)",
+    "열린 탭에서 찾기 — Enter 열기 · Esc 닫기": "Find in open tabs — Enter to open · Esc to close",
+    "일치하는 탭 없음": "No matching tabs", "설정": "Settings", " (삭제됨)": " (deleted)", "닫기 (Ctrl+W)": "Close (Ctrl+W)",
+    "문서를 고르세요": "Pick a document", "편집": "Edit", "보기": "View", "저장": "Save",
+    "편집 / 보기 전환 (Ctrl+E)": "Toggle edit / view (Ctrl+E)", "저장 (Ctrl+S)": "Save (Ctrl+S)",
+    "담긴 폴더를 파일 관리자로 (Ctrl+Shift+O)": "Open the containing folder (Ctrl+Shift+O)", "폴더 열기": "Open folder",
+    "VS Code 로 열기 (Ctrl+Shift+E)": "Open in VS Code (Ctrl+Shift+E)", "기본 브라우저로 열기 (Ctrl+Shift+B)": "Open in default browser (Ctrl+Shift+B)",
+    "브라우저": "Browser",
+    "왼쪽 목록에서 문서를 고르면 탭으로 열립니다 · 새 문서는 Ctrl+N": "Pick a document on the left to open it in a tab · Ctrl+N for a new document",
+    "다시 열 탭이 없습니다": "No closed tabs to reopen",
+    // 찾기
+    "문서에서 찾기 (Enter 다음 · Shift+Enter 이전 · Esc 닫기)": "Find in document (Enter next · Shift+Enter previous · Esc close)",
+    "이전 (Shift+F3)": "Previous (Shift+F3)", "다음 (F3)": "Next (F3)", "닫기 (Esc)": "Close (Esc)", "없음": "None",
+    "PDF 는 뷰어 왼쪽 위 돋보기(찾기)를 쓰세요": "For PDFs, use the viewer's magnifier (top left)",
+    "'{q}' 첫 일치 {p}쪽 — 뷰어 돋보기(왼쪽 위)로 찾기": "First match for '{q}' on page {p} — use the viewer's magnifier (top left)",
+    // 이미지·문서 표시
+    "클릭: 화면 맞춤 ↔ 원본 크기": "Click: fit ↔ actual size", "이미지를 열 수 없음": "Cannot open image", "열 수 없음: {e}": "Cannot open: {e}",
+    // 편집·새 문서
+    "{kind} 는 보기만 됩니다": "{kind} files are view-only", "저장됨": "Saved", "만들었습니다": "Created",
+    "켜 둔 문서 폴더가 없습니다 — 설정에서 켜세요": "No document folder is enabled — enable one in Settings",
+    "새 문서": "New document", "하위 폴더 (비우면 맨 위 · 없으면 만든다)": "Subfolder (empty = top level · created if missing)",
+    "예: notes_2026-11 — ↓ 로 기존 폴더 고르기": "e.g. notes_2026-11 — ↓ to pick an existing folder",
+    "파일 이름": "File name", "예: NOTE_2026-11-08": "e.g. NOTE_2026-11-08", "종류": "Type", "제목 (첫 줄)": "Title (first line)",
+    "비우면 파일 이름": "Empty = file name", "만들고 편집": "Create and edit", "항목 없음": "No items",
+    // 설정
+    "바꾸면 바로 저장되고 적용됩니다.": "Changes are saved and applied immediately.",
+    "일반": "General", "목록·검색": "List & search", "외부 프로그램": "External programs", "화면": "Display",
+    "목록·검색·감시 대상. 위에서부터 훑고, 겹친 폴더의 문서는 앞 폴더에 한 번만. 경로에 ~ 사용 가능": "Listed, searched and watched. Scanned top to bottom; documents in overlapping folders appear once, under the first. ~ is allowed in paths",
+    "지난 탭 복원": "Restore last tabs", "시작할 때 지난번 열어 둔 탭을 다시 연다": "Reopen the tabs from last time on startup",
+    "탭 개수 상한": "Tab limit", "0 = 끔. 넘으면 가장 오래 안 본 탭부터 닫는다(저장 안 된 탭·설정 탭 제외)": "0 = off. Over the limit, the least recently viewed tabs close first (unsaved and Settings tabs excluded)",
+    "제외 패턴": "Exclude patterns", "한 줄에 하나. 파일·폴더 이름에 맞춘다(* ? 와일드카드, 대소문자 무시)": "One per line, matched against file and folder names (* ? wildcards, case-insensitive)",
+    "목록에 넣을 형식": "Formats to list", "끈 형식은 목록·검색에서 빠진다": "Unchecked formats are left out of the list and search",
+    "이미지 (png·jpg·gif·svg·webp)": "Images (png·jpg·gif·svg·webp)",
+    "최대 크기 (MB)": "Max size (MB)", "이보다 큰 파일은 목록에서 뺀다(1–500). PDF 는 아래 값": "Larger files are left out (1–500). PDFs use the value below",
+    "PDF 최대 크기 (MB)": "Max PDF size (MB)", "목록 정렬": "List order", "검색어가 없을 때": "When there is no search", "최신순": "Newest first", "제목순": "By title",
+    "글꼴 크기 (px)": "Font size (px)", "탭 크기 (칸)": "Tab size (spaces)", "Tab 키로 넣는 공백 수": "Spaces inserted by the Tab key",
+    "자동 저장": "Autosave", "입력이 멈추고 1.5 초 뒤 저장. 디스크에서 바뀐 파일은 확인을 받는다": "Saves 1.5 s after you stop typing. Asks first if the file changed on disk",
+    "편집기 명령": "Editor command", "'VS Code' 버튼. {path} 자리에 경로, 없으면 맨 뒤": "'VS Code' button. The path goes where {path} is, or at the end",
+    "브라우저 명령": "Browser command", "'브라우저' 버튼. 예: google-chrome --new-window": "'Browser' button. e.g. google-chrome --new-window",
+    "폴더 열기 명령": "Folder command", "'폴더 열기' 버튼. 예: nautilus": "'Open folder' button. e.g. nautilus",
+    "테마": "Theme", "시스템 설정 따르기": "Follow system", "밝게": "Light", "어둡게": "Dark",
+    "언어": "Language", "시스템 언어 따르기": "Follow system language",
+    "켜기/끄기": "On/off", "줄이기": "Decrease", "늘리기": "Increase", "이름": "Name", "켬": "On", "경로": "Path",
+    "위로": "Move up", "아래로": "Move down", "빼기": "Remove", "폴더 추가…": "Add folder…", "기본(~/reports) 추가": "Add default (~/reports)",
+    "설정 파일: {p}": "Settings file: {p}", "모두 기본값으로": "Reset all", "기본값으로 되돌렸습니다": "Settings reset to defaults",
+    // 상태바
+    "📁 문서 폴더 {n}개": "📁 {n} document folders", "\n— 설정 탭(Ctrl+,)에서 바꾼다": "\n— change in Settings (Ctrl+,)",
+    "문서 폴더 — 설정 탭(Ctrl+,)에서 바꾼다": "Document folder — change in Settings (Ctrl+,)",
+    "문서 {n}개 ({parts})": "{n} documents ({parts})", " · 검색 결과 {n}": " · {n} results", " · 마지막 변경 {t}": " · last change {t}",
+    "탭 {n}": "{n} tabs", " · 저장 안 됨 {n}": " · {n} unsaved", "설정 — 바꾸면 바로 저장됩니다": "Settings — changes are saved immediately",
+    "배율 {p}%": "Zoom {p}%", " · 편집 중(수정됨)": " · editing (modified)", " · 편집 중": " · editing", " · 디스크에서 바뀜": " · changed on disk", " · 삭제됨": " · deleted",
+    "수정 {d}": "modified {d}", "메모리 {m}": "Memory {m}", "앱 메모리": "App memory",
+    "앱 메모리 (PSS — 공유 메모리를 나눠 센 값, 5 초마다)": "App memory (PSS — shared memory split among processes, every 5 s)",
+    "클릭: 지금 다시 재기": "Click: measure now", "앱": "App", "화면(문서)": "Renderer (documents)", "네트워크": "Network",
+    "실시간 감시 중": "Watching live", "감시 시작 중": "Starting watcher", "감시 안 됨": "Not watching", "감시 확인 중": "Checking watcher",
+    "문서 폴더의 HTML·MD 변화를 감시해 목록을 바로 갱신": "Watches the document folders and updates the list on change",
+    "'{title}' 이(가) 디스크에서 바뀌었습니다 — 저장하면 덮어씁니다": "'{title}' changed on disk — saving will overwrite it",
+    // 탭 메뉴·본문 메뉴
+    "다른 탭 모두 닫기": "Close other tabs", "왼쪽 탭 모두 닫기": "Close tabs to the left", "오른쪽 탭 모두 닫기": "Close tabs to the right",
+    "저장된 탭 모두 닫기": "Close saved tabs", "모든 탭 닫기": "Close all tabs", "닫은 탭 다시 열기": "Reopen closed tab",
+    "보기로 전환": "Switch to view", "다시 불러오기": "Reload", "경로 복사": "Copy path", "파일 이름 복사": "Copy file name",
+    "목록에서 보기": "Show in list", "담긴 폴더 열기": "Open containing folder", "VS Code 로 열기": "Open in VS Code",
+    "기본 브라우저로 열기": "Open in default browser", "왼쪽으로 옮기기": "Move left", "오른쪽으로 옮기기": "Move right",
+    "경로 복사됨": "Path copied", "파일 이름 복사됨": "File name copied", "복사됨": "Copied",
+    "링크 문서를 새 탭으로 열기": "Open linked document in new tab", "링크를 브라우저로 열기": "Open link in browser",
+    "링크 주소 복사": "Copy link address", "링크 주소 복사됨": "Link address copied",
+    "그림을 새 탭으로 열기": "Open image in new tab", "그림 경로 복사": "Copy image path", "그림 경로 복사됨": "Image path copied",
+    "원본 크기 / 화면 맞춤": "Actual size / fit", "복사": "Copy", "모두 선택": "Select all",
+    "'{s}' 문서에서 찾기": "Find '{s}' in document", "'{s}' 목록에서 검색": "Search list for '{s}'", "문서에서 찾기": "Find in document",
+    "확대": "Zoom in", "축소": "Zoom out", "원래 크기": "Actual size",
+    // 메뉴바
+    "파일": "File", "도움말": "Help", "문서": "Document",
+    "새 문서…": "New document…", "설정…": "Settings…", "목록 다시 읽기": "Rescan list", "탭 닫기": "Close tab", "끝내기": "Quit",
+    "목록 검색": "Search list", "다음 찾기": "Find next", "이전 찾기": "Find previous", "문서 경로 복사": "Copy document path",
+    "목록 보이기/숨기기": "Show/hide list", "열린 탭 목록…": "Open tabs…", "다음 탭": "Next tab", "이전 탭": "Previous tab",
+    "편집 / 보기 전환": "Toggle edit / view", "문서 다시 불러오기": "Reload document", "단축키": "Keyboard shortcuts", "LetsView 정보": "About LetsView",
+    "목록을 다시 읽었습니다": "List rescanned", "문서 폴더: {p}": "Document folders: {p}",
+    "문서 폴더 밖이거나 목록에 넣지 않는 파일이라 열 수 없습니다: {p}": "Cannot open — outside the document folders or not a listed format: {p}",
+    "Let's view — 문서 폴더의 HTML·Markdown 문서를 찾고 보고 고치는 앱.": "Let's view — find, view and edit the HTML and Markdown documents in your folders.",
+    "Tauri v2 · WebKitGTK · 폴더 변화 실시간 반영": "Tauri v2 · WebKitGTK · live folder updates",
+    // 단축키 표
+    "문서 목록 검색(제목·경로·본문) · Esc 지우기": "Search the list (title, path, content) · Esc to clear",
+    "열린 문서 안에서 찾기 · F3 / Shift+F3 다음·이전": "Find in the open document · F3 / Shift+F3 next/previous",
+    "(검색창에서) 첫 결과 열기": "(In the search box) open the first result",
+    "탭 닫기 · Ctrl+Shift+W 모든 탭 닫기 · Ctrl+Shift+T 닫은 탭 다시 열기 · 탭 오른쪽 클릭 = 탭 메뉴": "Close tab · Ctrl+Shift+W close all · Ctrl+Shift+T reopen closed · right-click a tab for the tab menu",
+    "다음 · 이전 탭 · 탭 막대 위 마우스 휠로 넘기기": "Next / previous tab · mouse wheel over the tab bar scrolls",
+    "열린 탭 목록(찾기·닫기)": "Open tabs list (find, close)", "문서 다시 불러오기 · 목록 다시 읽기": "Reload document · rescan list",
+    "폴더 · VS Code · 브라우저로 열기": "Open in folder · VS Code · browser", "확대 · 축소 · 원래 크기": "Zoom in · out · actual size",
+    "편집 / 보기 전환 · 저장": "Toggle edit / view · save", "설정 탭": "Settings tab", "메뉴바 열기(방향키로 이동)": "Open the menu bar (arrow keys to move)",
+    "가운데 클릭": "Middle click",
+  };
+  // 백엔드 메시지 틀 — {x} 는 아무 글자
+  const MSG_EN = {
+    "설정 형식 오류": "Invalid settings format", "모르는 설정: {k}": "Unknown setting: {k}", "값 형식 오류: {e}": "Invalid value: {e}",
+    "문서 폴더 {p}: {e}": "Document folder {p}: {e}", "폴더가 아님: {p}": "Not a folder: {p}", "같은 폴더가 두 번 있음: {p}": "Same folder listed twice: {p}",
+    "폴더 이름이 겹침: {n}": "Duplicate folder name: {n}", "문서 폴더가 하나는 있어야 함": "At least one document folder is required",
+    "{w} 값이 범위를 벗어남": "{w} is out of range", "최대 크기(1–500 MB)": "Max size (1–500 MB)", "PDF 최대 크기(1–2000 MB)": "Max PDF size (1–2000 MB)",
+    "목록에 넣을 형식을 하나 이상 고르세요": "Choose at least one format to list", "정렬": "Order", "화면 테마": "Theme", "언어": "Language",
+    "편집기 글꼴 크기(9–32)": "Editor font size (9–32)", "탭 크기(1–8)": "Tab size (1–8)", "탭 개수 상한(0–200)": "Tab limit (0–200)",
+    "{n} 명령이 비어 있음": "{n} command is empty", "브라우저": "Browser", "폴더": "Folder", "{n}쪽": "{n} pages",
+    "문서 폴더 밖 파일": "File outside the document folders", "편집할 수 있는 형식이 아님(.md·.html·.txt)": "Not an editable format (.md, .html, .txt)",
+    "파일 이름이 올바르지 않음": "Invalid file name", "폴더 경로에 .. 나 절대 경로는 쓸 수 없음": "Folder paths cannot use .. or be absolute",
+    "켜 둔 문서 폴더에 없음: {r}": "Not among the enabled document folders: {r}", "이미 있음: {p}": "Already exists: {p}", "문서 폴더 밖": "Outside the document folders",
+    "명령이 비어 있음": "Command is empty", "모르는 열기 방식: {h}": "Unknown open method: {h}", "http(s) 주소만 열 수 있음: {u}": "Only http(s) addresses can be opened: {u}",
+  };
+  const DICT = { en: EN };
+  const MSGS = { en: MSG_EN };
+
+  let lang = "ko";
+  const fill = (s, vars) => (vars ? s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m)) : s);
+  function t(ko, vars) {
+    const d = DICT[lang];
+    return fill((d && d[ko]) ?? ko, vars);
+  }
+  // 백엔드 메시지(한국어 원문)를 틀에 맞춰 번역. 틀 안의 {x} 자리 값도 다시 번역해 본다(예: "{w} 값이 범위를 벗어남")
+  const reCache = new Map();
+  function tMsg(s) {
+    const m = MSGS[lang];
+    if (!m || s == null) return s;
+    s = String(s);
+    if (m[s]) return m[s];
+    for (const [ko, en] of Object.entries(m)) {
+      if (!ko.includes("{")) continue;
+      let re = reCache.get(ko);
+      if (!re) {
+        const names = [];
+        const src = ko.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\\?\{(\w+)\\?\}/g, (x, n) => { names.push(n); return "([\\s\\S]+?)"; });
+        re = { rx: new RegExp("^" + src + "$"), names };
+        reCache.set(ko, re);
+      }
+      const hit = re.rx.exec(s);
+      if (hit) return fill(en, Object.fromEntries(re.names.map((n, i) => [n, m[hit[i + 1]] ?? hit[i + 1]])));
+    }
+    return s;
+  }
+  // 정적 화면(index.html) — 처음 본 원문을 기억해 두고 언어가 바뀌면 바꿔 끼운다
+  const orig = new WeakMap();
+  const ATTRS = ["title", "placeholder"];
+  function applyStatic(root = document.body) {
+    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+    for (let n = walk.currentNode; n; n = walk.nextNode()) {
+      if (n.nodeType === 1) {
+        if (n.closest?.("[data-noi18n],#list,#tabs,#tlitems,.settings,#menupop,#ctxpop,.ddpop,#menubar")) continue;
+        let o = orig.get(n);
+        if (!o) { o = {}; for (const a of ATTRS) if (n.hasAttribute(a)) o[a] = n.getAttribute(a); orig.set(n, o); }
+        for (const a of ATTRS) if (o[a] != null && /[가-힣]/.test(o[a])) n.setAttribute(a, t(o[a]));
+      } else {
+        const p = n.parentElement;
+        if (!p || p.closest("script,style,[data-noi18n],#list,#tabs,#tlitems,.settings,#menupop,#ctxpop,.ddpop,#menubar,#status,#ptitle,#count,#fcount,#ttl,#toast,#about-path")) continue;
+        let o = orig.get(n);
+        if (o == null) { o = n.nodeValue; orig.set(n, o); }
+        if (!/[가-힣]/.test(o)) continue;
+        const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(o);
+        n.nodeValue = m[1] + t(m[2]) + m[3];
+      }
+    }
+  }
+  function resolve(pref) {
+    if (pref === "ko" || pref === "en") return pref;
+    return /^ko\b/i.test(navigator.language || "") ? "ko" : "en"; // 시스템 언어 — 지원 안 하는 언어면 영어
+  }
+  // 바뀌었으면 true
+  function setLang(pref) {
+    const next = resolve(pref || "ko");
+    const changed = next !== lang;
+    lang = next;
+    document.documentElement.lang = lang;
+    return changed;
+  }
+  const locale = () => (lang === "ko" ? "ko-KR" : "en-US");
+  window.I18N = { t, tMsg, applyStatic, setLang, locale, get lang() { return lang; } };
+})();
+// app.js 는 t 를 탭 변수로 많이 써서 번역 함수는 tx
+const tx = (ko, vars) => I18N.t(ko, vars);
+const tMsg = (s) => I18N.tMsg(s);

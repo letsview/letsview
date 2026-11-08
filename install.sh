@@ -13,8 +13,10 @@ install -Dm644 /dev/stdin "$HOME/.local/share/applications/letsview.desktop" <<D
 [Desktop Entry]
 Type=Application
 Name=LetsView
-GenericName=문서 보기
-Comment=문서 폴더(기본 ~/reports)의 HTML·Markdown 문서 찾기·보기·편집
+GenericName=Document Viewer
+GenericName[ko]=문서 보기
+Comment=Find, view and edit the HTML and Markdown documents in your folders (default ~/reports)
+Comment[ko]=문서 폴더(기본 ~/reports)의 HTML·Markdown 문서 찾기·보기·편집
 Exec=$HOME/.local/bin/letsview %f
 Icon=letsview
 Terminal=false

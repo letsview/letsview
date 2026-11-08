@@ -69,6 +69,8 @@ struct Config {
     folder_cmd: String,
     /// "system" | "light" | "dark"
     theme: String,
+    /// 화면 언어 "system" | "ko" | "en" — 번역은 화면(ui/i18n.js)이 한다. 없으면 한국어(예전 설정 그대로)
+    lang: String,
     /// 시작할 때 지난번 탭 복원
     restore_tabs: bool,
     /// 열린 탭 수 상한(0 = 끔). 넘으면 가장 오래 안 본 탭부터 닫는다(저장 안 된 탭·설정 탭 제외)
@@ -91,6 +93,7 @@ impl Default for Config {
             browser_cmd: "xdg-open".into(),
             folder_cmd: "xdg-open".into(),
             theme: "system".into(),
+            lang: "ko".into(),
             restore_tabs: true,
             max_tabs: 0,
         }
@@ -232,6 +235,9 @@ fn apply_patch(cur: &Config, patch: &serde_json::Value) -> Result<Config, String
     }
     if !["system", "light", "dark"].contains(&c.theme.as_str()) {
         return bad("화면 테마");
+    }
+    if !["system", "ko", "en"].contains(&c.lang.as_str()) {
+        return bad("언어");
     }
     if !(9..=32).contains(&c.editor_font_size) {
         return bad("편집기 글꼴 크기(9–32)");
