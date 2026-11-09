@@ -92,7 +92,7 @@
     "현재 문서 이름 바꾸기…": "Rename current document…", "현재 문서 휴지통으로 옮기기…": "Move current document to Trash…",
     "명령 찾기 — Enter 실행 · Esc 닫기": "Search commands — Enter to run · Esc to close",
     "문서 찾기 — Enter 열기 · 빈 칸에서 Backspace 는 명령 목록": "Search documents — Enter to open · Backspace on empty for commands",
-    "일치하는 명령이 없습니다": "No matching commands", "최근": "Recent", "끔": "Off", "일치하는 문서가 없습니다": "No matching documents", "설정 검색 (Ctrl+F)": "Search settings (Ctrl+F)", "일치하는 설정이 없습니다": "No matching settings",
+    "일치하는 명령이 없습니다": "No matching commands", "최근": "Recent", "바깥": "Outside", "파일 열기…": "Open file…", "모든 파일": "All files", "끔": "Off", "일치하는 문서가 없습니다": "No matching documents", "설정 검색 (Ctrl+F)": "Search settings (Ctrl+F)", "일치하는 설정이 없습니다": "No matching settings",
     "자동 저장": "Autosave", "입력이 멈추고 1.5 초 뒤 저장. 디스크에서 바뀐 파일은 확인을 받는다": "Saves 1.5 s after you stop typing. Asks first if the file changed on disk",
     "편집기 명령": "Editor command", "'VS Code' 버튼. {path} 자리에 경로, 없으면 맨 뒤": "'VS Code' button. The path goes where {path} is, or at the end",
     "브라우저 명령": "Browser command", "'브라우저' 버튼. 예: google-chrome --new-window": "'Browser' button. e.g. google-chrome --new-window",
@@ -166,7 +166,7 @@
     "동기화 사용자 이름이 비어 있음": "The sync user name is empty", "동기화 주기(0–1440분)": "Sync interval (0–1440 min)", "동기화 범위": "Sync scope", "동기화 파일 크기 상한(1–2000 MB)": "Sync file size limit (1–2000 MB)", "저장된 비밀번호가 없음": "No saved password",
     "이 문서 폴더는 동기화를 쓰지 않음": "This document folder has no sync set up", "서버 인증 실패(사용자·비밀번호 확인)": "Server authentication failed (check user and password)",
     "서버 응답 {c}": "Server responded {c}", "서버에 연결하지 못함: {e}": "Could not connect to the server: {e}", "키링에 저장하지 못함: {e}": "Could not save to the keyring: {e}",
-    "서버 목록 응답이 207 이 아님: {c}": "Unexpected server listing response: {c}", "휴지통으로 옮기지 못함: {e}": "Could not move to Trash: {e}", "모르는 열기 방식: {h}": "Unknown open method: {h}", "http(s) 주소만 열 수 있음: {u}": "Only http(s) addresses can be opened: {u}",
+    "서버 목록 응답이 207 이 아님: {c}": "Unexpected server listing response: {c}", "휴지통으로 옮기지 못함: {e}": "Could not move to Trash: {e}", "파일이 없음: {p}": "File not found: {p}", "파일이 아님: {p}": "Not a file: {p}", "열 수 없는 형식(HTML·Markdown·PDF·이미지만): {n}": "Can't open this format (HTML, Markdown, PDF and images only): {n}", "모르는 열기 방식: {h}": "Unknown open method: {h}", "http(s) 주소만 열 수 있음: {u}": "Only http(s) addresses can be opened: {u}",
   };
   const DICT = { en: EN };
   const MSGS = { en: MSG_EN };

@@ -27,6 +27,8 @@ struct Doc {
     size: u64,
     /// 형식별 덧붙임 정보(PDF 쪽수 등). 없으면 빈 문자열
     info: String,
+    /// 문서 폴더 밖에서 직접 연 파일(목록에는 안 들어간다)
+    external: bool,
 }
 
 #[derive(Serialize)]
@@ -560,20 +562,7 @@ fn scan() -> Vec<Doc> {
                 .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                 .map(|d| d.as_secs())
                 .unwrap_or(0);
-            let mut info = String::new();
-            let title = match kind {
-                "html" => html_title(&head(e.path(), 64 * 1024)),
-                "md" => md_title(&head(e.path(), 64 * 1024)),
-                "pdf" => {
-                    let (t, n) = pdf_info(e.path(), mtime);
-                    if let Some(n) = n {
-                        info = format!("{n}쪽");
-                    }
-                    t
-                }
-                _ => None,
-            }
-            .unwrap_or_else(|| name.clone());
+            let (title, info) = title_info(e.path(), kind, mtime, &name);
             out.push(Doc {
                 path: e.path().to_string_lossy().into_owned(),
                 root: root_name.clone(),
@@ -583,6 +572,7 @@ fn scan() -> Vec<Doc> {
                 mtime,
                 size: meta.len(),
                 info,
+                external: false,
             });
         }
     }
@@ -593,6 +583,64 @@ fn scan() -> Vec<Doc> {
         cache.lock().unwrap().retain(|k, _| live.contains(k.as_str()));
     }
     out
+}
+
+/// 문서 제목과 덧붙임 정보(PDF 쪽수) — 제목이 없으면 파일 이름
+fn title_info(path: &Path, kind: &str, mtime: u64, name: &str) -> (String, String) {
+    let mut info = String::new();
+    let title = match kind {
+        "html" => html_title(&head(path, 64 * 1024)),
+        "md" => md_title(&head(path, 64 * 1024)),
+        "pdf" => {
+            let (t, n) = pdf_info(path, mtime);
+            if let Some(n) = n {
+                info = format!("{n}쪽");
+            }
+            t
+        }
+        _ => None,
+    }
+    .unwrap_or_else(|| name.to_string());
+    (title, info)
+}
+
+// ── 문서 폴더 밖 파일 ─────────────────────────────────────────────────────
+// 사용자가 '파일 열기' 로 직접 고른 파일만 허용한다(실제 경로로 기억). 읽기·편집·이름 바꾸기·휴지통은 그 파일 하나,
+// rdoc 로 내주는 것은 그 파일이 든 폴더 아래(HTML 이 쓰는 CSS·이미지·스크립트)까지.
+static EXTERNAL: OnceLock<Mutex<std::collections::HashSet<PathBuf>>> = OnceLock::new();
+fn externals() -> std::sync::MutexGuard<'static, std::collections::HashSet<PathBuf>> {
+    EXTERNAL.get_or_init(Default::default).lock().unwrap()
+}
+fn is_external(p: &Path) -> bool {
+    fs::canonicalize(p).map(|r| externals().contains(&r)).unwrap_or(false)
+}
+fn under_external_dir(p: &Path) -> bool {
+    let Ok(r) = fs::canonicalize(p) else { return false };
+    externals().iter().any(|f| f.parent().is_some_and(|d| r.starts_with(d)))
+}
+
+/// 문서 폴더 밖 파일을 열 수 있게 등록하고 문서 정보를 돌려준다. 문서 폴더 안 파일이면 등록 없이 그대로(external=false).
+#[tauri::command]
+fn external_doc(path: String) -> Result<Doc, String> {
+    let real = fs::canonicalize(&path).map_err(|_| format!("파일이 없음: {path}"))?;
+    let meta = fs::metadata(&real).map_err(|e| e.to_string())?;
+    if !meta.is_file() {
+        return Err(format!("파일이 아님: {}", real.display()));
+    }
+    let name = real.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let kind = doc_kind(&name).ok_or_else(|| format!("열 수 없는 형식(HTML·Markdown·PDF·이미지만): {name}"))?;
+    let inside = within_root(&real);
+    if !inside {
+        externals().insert(real.clone());
+    }
+    let mtime = mtime_of(&real);
+    let (title, info) = title_info(&real, kind, mtime, &name);
+    let p = real.to_string_lossy().into_owned();
+    let rel = match home().to_str() {
+        Some(h) if p.starts_with(&format!("{h}/")) => format!("~{}", &p[h.len()..]),
+        _ => p.clone(),
+    };
+    Ok(Doc { path: p, root: String::new(), rel, kind: kind.into(), title, mtime, size: meta.len(), info, external: !inside })
 }
 
 fn pct_decode(s: &str) -> String {
@@ -699,7 +747,7 @@ fn serve_rdoc(request: &tauri::http::Request<Vec<u8>>) -> tauri::http::Response<
             .body(body)
             .unwrap()
     };
-    if !within_root(&path) {
+    if !within_root(&path) && !under_external_dir(&path) {
         return resp(403, "text/plain; charset=utf-8", "문서 폴더 밖 파일".as_bytes().to_vec());
     }
     match fs::read(&path) {
@@ -714,7 +762,7 @@ fn serve_rdoc(request: &tauri::http::Request<Vec<u8>>) -> tauri::http::Response<
 
 fn in_reports(path: &str) -> Result<PathBuf, String> {
     let p = PathBuf::from(path);
-    if within_root(&p) {
+    if within_root(&p) || is_external(&p) {
         Ok(p)
     } else {
         Err("문서 폴더 밖 파일".into())
@@ -1080,7 +1128,16 @@ fn rename_doc(path: String, name: String) -> Result<String, String> {
     if np.exists() {
         return Err(format!("이미 있음: {}", np.display()));
     }
+    let was_external = is_external(&p);
     fs::rename(&p, &np).map_err(|e| e.to_string())?;
+    if was_external {
+        // 바뀐 이름도 계속 열 수 있게 — 허용 목록의 실제 경로를 바꾼다
+        let mut ex = externals();
+        ex.retain(|f| f.exists());
+        if let Ok(r) = fs::canonicalize(&np) {
+            ex.insert(r);
+        }
+    }
     Ok(np.to_string_lossy().into_owned())
 }
 
@@ -1463,7 +1520,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             list_docs, search, render_md, find_js, render_md_text, open_with, initial_path, watch_status,
-            read_text, write_text, create_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts
+            read_text, write_text, create_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts, external_doc
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -1516,6 +1573,32 @@ mod tests {
         assert!(apply_patch(&c, &serde_json::json!({"list_font_size": 9})).is_err());
         assert!(apply_patch(&c, &serde_json::json!({"body_font_size": 33})).is_err());
         assert_eq!(font_families("B Font,B 글꼴\n.Hidden\nA Font\nb font\nA Font\n"), vec!["A Font", "B Font", "b font"]);
+    }
+
+    #[test]
+    fn external_file_is_allowed_only_after_opening() {
+        let dir = std::env::temp_dir().join(format!("lv_ext_{}", std::process::id()));
+        fs::create_dir_all(dir.join("img")).unwrap();
+        let f = dir.join("밖.md");
+        fs::write(&f, "# 바깥 문서\n").unwrap();
+        fs::write(dir.join("img/a.png"), b"x").unwrap();
+        fs::write(dir.join("메모.txt"), b"x").unwrap();
+        let other = std::env::temp_dir().join(format!("lv_ext_other_{}.md", std::process::id()));
+        fs::write(&other, "x").unwrap();
+        assert!(in_reports(f.to_str().unwrap()).is_err());
+        let d = external_doc(f.to_string_lossy().into_owned()).unwrap();
+        assert!(d.external && d.kind == "md" && d.title == "바깥 문서" && d.root.is_empty());
+        assert!(in_reports(f.to_str().unwrap()).is_ok());
+        assert!(under_external_dir(&dir.join("img/a.png"))); // HTML 이 쓰는 딸린 파일
+        assert!(in_reports(dir.join("img/a.png").to_str().unwrap()).is_err()); // 편집·삭제는 그 파일만
+        assert!(!under_external_dir(&other));
+        assert!(external_doc(dir.join("메모.txt").to_string_lossy().into_owned()).is_err()); // 형식
+        assert!(external_doc(dir.join("없음.md").to_string_lossy().into_owned()).is_err());
+        // 이름을 바꿔도 계속 열린다
+        let np = rename_doc(f.to_string_lossy().into_owned(), "새이름".into()).unwrap();
+        assert!(np.ends_with("새이름.md") && in_reports(&np).is_ok());
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_file(&other);
     }
 
     #[test]

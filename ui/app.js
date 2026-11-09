@@ -37,6 +37,8 @@ const store = {
 const KIND_LABEL = { html: "HTML", md: "MD", pdf: "PDF", image: "IMG" };
 const viewOnly = (d) => d.kind === "pdf" || d.kind === "image"; // 편집·문서 안 찾기(앱) 대상 아님
 const tilde = (p) => p.replace(/^\/home\/[^/]+/, "~");
+// 확장자로 형식(목록 표시용 색) — 백엔드 doc_kind 와 같은 규칙
+const KIND_OF = (p) => { const e = p.split(".").pop().toLowerCase(); return e === "htm" || e === "html" ? "html" : e === "md" ? "md" : e === "pdf" ? "pdf" : "image"; };
 
 const MD_CSS = `<style>
 body{margin:0;padding:24px 28px;font:15px/1.65 'Noto Sans CJK KR','Malgun Gothic',system-ui,sans-serif;color:#1d232b;background:#fff;max-width:980px}
@@ -130,7 +132,7 @@ function mark(text, ws) {
 let ROWS = [];
 const enabledRoots = () => (CONF?.roots || []).filter((r) => r.enabled);
 const multiRoot = () => enabledRoots().length > 1;
-const docLabel = (d) => (multiRoot() ? `${d.root} › ${d.rel}` : d.rel);
+const docLabel = (d) => (d.external ? d.rel : multiRoot() ? `${d.root} › ${d.rel}` : d.rel); // 바깥 파일은 전체 경로(~)
 const underRoots = (p) => enabledRoots().some((r) => p.startsWith(r.path + "/"));
 function renderRootFilter() {
   const rs = enabledRoots();
@@ -325,11 +327,11 @@ async function closeSet(list, next) {
   if (next === undefined) next = tabOf(ACTIVE) ? ACTIVE : TABS.length ? TABS[Math.max(0, Math.min(i, TABS.length - 1))].path : null;
   activate(next);
 }
-function reopenClosed() {
+async function reopenClosed() {
   while (CLOSED.length) {
     const { path, at } = CLOSED.pop();
     if (tabOf(path)) { activate(path); return; }
-    const d = DOCS.find((x) => x.path === path);
+    const d = await docAt(path);
     if (!d) continue;
     const t = openDoc(d);
     TABS.splice(TABS.indexOf(t), 1);
@@ -747,7 +749,7 @@ async function setConf(patch, key, pane) {
     applyConf();
     if (["code_autodetect", "body_font", "body_font_size"].some((k) => k in patch)) for (const t of TABS) if (!t.special && t.doc.kind === "md") t.mode === "edit" ? preview(t) : load(t, true); // 코드 색칠 다시
     if (JSON.stringify(CONF.roots) !== prevRoots) {
-      for (const t of [...TABS]) if (!t.special && !underRoots(t.path) && !t.dirty) dropTab(t);
+      for (const t of [...TABS]) if (!t.special && !t.doc.external && !underRoots(t.path) && !t.dirty) dropTab(t);
       await reload(false);
     } else renderList();
     if (m) { m.className = "msg ok"; m.textContent = tx("저장됨"); setTimeout(() => { if (m.textContent === tx("저장됨")) m.textContent = ""; }, 1500); }
@@ -1186,7 +1188,7 @@ async function reload(fromWatch) {
   const byPath = new Map(DOCS.map((d) => [d.path, d]));
   for (const t of TABS) {
     if (t.special) continue;
-    const d = byPath.get(t.path);
+    const d = byPath.get(t.path) || (t.doc.external ? await docAt(t.path) : null); // 바깥 파일은 목록에 없으니 직접 다시 본다
     if (!d) { t.gone = true; continue; }
     const changed = d.mtime !== t.doc.mtime;
     t.gone = false;
@@ -1271,7 +1273,8 @@ async function renameDoc(d) {
   const t = tabOf(d.path);
   for (const c of CLOSED) if (c.path === d.path) c.path = newPath;
   DOCS = await invoke("list_docs");
-  const nd = DOCS.find((x) => x.path === newPath);
+  const nd = d.external ? await docAt(newPath) : DOCS.find((x) => x.path === newPath);
+  if (d.external) store.set(EXT_RECENT, extRecent().filter((y) => y !== d.path));
   if (t && nd) {
     const wasActive = ACTIVE === t.path;
     t.path = newPath;
@@ -1661,6 +1664,7 @@ function focusSearch() {
 
 const MENU = {
   new_doc: newDoc,
+  open_file: openFiles,
   save,
   settings: openSettings,
   toggle_edit: toggleEdit,
@@ -1702,8 +1706,38 @@ listen("open-path", (e) => openPath(e.payload));
 async function openPath(p) {
   let d = DOCS.find((x) => x.path === p);
   if (!d) { DOCS = await invoke("list_docs"); d = DOCS.find((x) => x.path === p); renderList(); } // 막 만든 파일일 수 있다
+  if (!d) d = await docAt(p, true); // 문서 폴더 밖 파일 — 바깥 파일로 연다
   if (d) openDoc(d);
-  else toast(tx("문서 폴더 밖이거나 목록에 넣지 않는 파일이라 열 수 없습니다: {p}", { p: tilde(p) }));
+}
+// ── 다른 경로의 파일 열기 ─────────────────────────────────────────────────────
+// 문서 폴더 밖 파일은 목록에 넣지 않고 탭으로만 연다. 백엔드(external_doc)가 그 파일을 허용 목록에 올린다.
+// 최근 연 바깥 파일(20개)은 팔레트 '문서 열기' 에도 나온다.
+const EXT_RECENT = "lv.extRecent";
+const extRecent = () => (Array.isArray(store.get(EXT_RECENT)) ? store.get(EXT_RECENT) : []);
+async function docAt(p, loud) {
+  const d = DOCS.find((x) => x.path === p);
+  if (d) return d;
+  try {
+    const x = await invoke("external_doc", { path: p });
+    if (x.external) store.set(EXT_RECENT, [x.path, ...extRecent().filter((y) => y !== x.path)].slice(0, 20));
+    return x;
+  } catch (e) {
+    if (loud) toast(tMsg(String(e)));
+    return null;
+  }
+}
+async function openFiles() {
+  const cur = activeTab();
+  const at = cur && !cur.special ? cur.path.slice(0, cur.path.lastIndexOf("/")) : enabledRoots()[0]?.path;
+  const ps = await window.__TAURI__.dialog.open({
+    multiple: true,
+    defaultPath: at,
+    filters: [{ name: tx("문서"), extensions: ["html", "htm", "md", "pdf", "png", "jpg", "jpeg", "gif", "svg", "webp"] }, { name: tx("모든 파일"), extensions: ["*"] }],
+  });
+  for (const p of ps == null ? [] : Array.isArray(ps) ? ps : [ps]) {
+    const d = await docAt(typeof p === "string" ? p : p.path, true);
+    if (d) openDoc(d);
+  }
 }
 listen("watch-status", (e) => setWatch(e.payload ? "ok" : "error"));
 
@@ -1721,7 +1755,7 @@ win.onCloseRequested(async (e) => {
 // ── 메뉴바(HTML) · 단축키 ─────────────────────────────────────────────────────
 // 메뉴와 단축키를 이 표 하나로 정의한다. 문서(iframe) 안에서 누른 키는 문서에 넣은 스크립트가 넘겨 준다.
 const MENUS = [
-  ["파일", [["new_doc", "새 문서…", "Ctrl+N"], ["save", "저장", "Ctrl+S"], "-", ["settings", "설정…", "Ctrl+,"], ["reload", "목록 다시 읽기", "F5"], ["sync_now", "지금 동기화"], "-",
+  ["파일", [["new_doc", "새 문서…", "Ctrl+N"], ["open_file", "파일 열기…", "Ctrl+O"], ["save", "저장", "Ctrl+S"], "-", ["settings", "설정…", "Ctrl+,"], ["reload", "목록 다시 읽기", "F5"], ["sync_now", "지금 동기화"], "-",
     ["close_tab", "탭 닫기", "Ctrl+W"], ["close_others", "다른 탭 모두 닫기"], ["close_all", "모든 탭 닫기", "Ctrl+Shift+W"], ["reopen_tab", "닫은 탭 다시 열기", "Ctrl+Shift+T"], "-", ["quit", "끝내기", "Ctrl+Q"]]],
   ["편집", [["find", "목록 검색", "Ctrl+K"], ["find_in_doc", "문서에서 찾기", "Ctrl+F"], ["find_next", "다음 찾기", "F3"], ["find_prev", "이전 찾기", "Shift+F3"], "-",
     ["copy_path", "문서 경로 복사", "Ctrl+Shift+C"]]],
@@ -1746,7 +1780,7 @@ const PAL_EXTRA = {
   rename_cur: ["현재 문서 이름 바꾸기…", "", () => renameDoc(docTab().doc), () => docTab() && !docTab().dirty],
   trash_cur: ["현재 문서 휴지통으로 옮기기…", "", () => trashDoc(docTab().doc), () => !!docTab()],
 };
-const PAL_TOP = ["new_doc", "open_doc", "save", "trash_cur", "rename_cur", "toggle_edit", "close_tab", "reopen_tab", "find", "find_in_doc", "settings"];
+const PAL_TOP = ["new_doc", "open_doc", "open_file", "save", "trash_cur", "rename_cur", "toggle_edit", "close_tab", "reopen_tab", "find", "find_in_doc", "settings"];
 const PAL_NEEDS_DOC = new Set(["save", "toggle_edit", "copy_path", "open_folder", "open_code", "open_browser", "reload_tab", "find_next", "find_prev"]);
 function palCommands() {
   const byId = new Map(Object.entries(PAL_EXTRA).map(([id, [l, ac, run, ok]]) => [id, { id, l, ac, run, ok }]));
@@ -1814,8 +1848,11 @@ function palRender() {
   const words = $("pq").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const hit = (s) => words.every((w) => s.includes(w));
   if (PAL.mode === "doc") {
-    PAL.rows = DOCS.filter((d) => hit(`${d.title} ${d.rel}`.toLowerCase())).slice(0, 200);
-    $("palitems").innerHTML = PAL.rows.map((d, i) => `<div class="tli${i === PAL.sel ? " sel" : ""}" data-i="${i}"><span class="k ${d.kind}"></span><span class="tt">${esc(d.title)}</span><span class="tp">${esc(d.rel)}</span></div>`).join("")
+    // 최근 연 바깥 파일(목록에 없는 것)도 — 열린 탭의 정보가 있으면 그것을, 없으면 경로만으로(열 때 다시 확인)
+    const inList = new Set(DOCS.map((d) => d.path));
+    const ext = extRecent().filter((p) => !inList.has(p)).map((p) => tabOf(p)?.doc || { path: p, title: p.split("/").pop(), rel: tilde(p), kind: KIND_OF(p), external: true });
+    PAL.rows = [...DOCS, ...ext].filter((d) => hit(`${d.title} ${d.rel}`.toLowerCase())).slice(0, 200);
+    $("palitems").innerHTML = PAL.rows.map((d, i) => `<div class="tli${i === PAL.sel ? " sel" : ""}" data-i="${i}"><span class="k ${d.kind}"></span><span class="tt">${esc(d.title)}</span>${d.external ? `<span class="rc">${tx("바깥")}</span>` : ""}<span class="tp">${esc(d.rel)}</span></div>`).join("")
       || `<div class="pnone">${tx("일치하는 문서가 없습니다")}</div>`;
   } else {
     PAL.rows = palCommands().filter((c) => hit(c.set ? searchText("설정", c.sec, c.l, c.set.h, ...(c.set.o || []).map((o) => o[1])) + " " + c.set.k.replace(/_/g, " ") : searchText(c.l) + " " + c.id.replace(/_/g, " ")));
@@ -1827,7 +1864,15 @@ function palRender() {
 function palRun(i) {
   const r = PAL.rows[i];
   if (!r) return;
-  if (PAL.mode === "doc") { palClose(); openDoc(r); return; }
+  if (PAL.mode === "doc") {
+    palClose();
+    if (!r.external) return openDoc(r);
+    docAt(r.path, true).then((d) => {
+      if (d) openDoc(d);
+      else store.set(EXT_RECENT, extRecent().filter((y) => y !== r.path)); // 없어진 파일은 최근 목록에서 뺀다
+    });
+    return;
+  }
   palRemember(r.id);
   if (r.id !== "open_doc") palClose();
   setTimeout(() => r.run(), 0); // 팔레트가 닫힌 뒤 — 대화상자·찾기칸이 초점을 받게
@@ -2116,7 +2161,7 @@ function setTitle(t) {
   const prevPreview = store.get("lv.preview");
   for (const p of CONF.restore_tabs ? store.get(LS.tabs) || [] : []) {
     if (p === SETTINGS) { openSettings(); continue; }
-    const d = byPath.get(p);
+    const d = byPath.get(p) || (await docAt(p));
     if (d) openDoc(d, p === prevPreview);
   }
   const first = await invoke("initial_path");
