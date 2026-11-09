@@ -1990,6 +1990,7 @@ function closePopups() {
   closeMenu();
   closeCtx();
   if (!$("tablist").hidden) closeTabList();
+  if (!$("palette").hidden) palClose(); // 문서(iframe) 안을 누르거나 창이 초점을 잃을 때도 — mousedown 은 iframe 안에서 안 온다
 }
 window.addEventListener("blur", () => setTimeout(() => {
   if (!document.hasFocus() || document.activeElement?.tagName === "IFRAME") closePopups();
@@ -2089,6 +2090,8 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "/" && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {
     e.preventDefault();
     focusSearch();
+  } else if (e.key === "Escape" && !$("palette").hidden) {
+    palClose(); // 초점이 팔레트 입력칸 밖(목록 등)에 있을 때
   } else if (e.key === "Escape" && document.activeElement === $("q")) {
     $("q").value = "";
     onQuery();
@@ -2109,7 +2112,8 @@ window.addEventListener("message", (e) => {
   if (!d || !d.lvKey) return;
   if (ctxKey(d) || menuKey(d)) return;
   if (d.key === "Escape") {
-    if (!$("findbar").hidden) closeFind();
+    if (!$("palette").hidden) palClose(); // 초점이 문서 안에 있을 때의 Esc
+    else if (!$("findbar").hidden) closeFind();
     else if (!$("tablist").hidden) closeTabList();
     return;
   }
