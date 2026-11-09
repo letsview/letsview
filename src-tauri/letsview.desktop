@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name={{name}}
+GenericName=Document Viewer
+GenericName[ko]=문서 보기
+Comment=Find, view and edit the HTML and Markdown documents in your folders (default ~/reports)
+Comment[ko]=문서 폴더(기본 ~/reports)의 HTML·Markdown 문서 찾기·보기·편집
+Exec={{exec}} %f
+Icon={{icon}}
+Terminal=false
+Categories=Office;Viewer;
+MimeType=text/html;text/markdown;
+StartupWMClass=Letsview

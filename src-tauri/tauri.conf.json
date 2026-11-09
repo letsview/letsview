@@ -25,9 +25,27 @@
     }
   },
   "bundle": {
-    "active": false,
+    "active": true,
+    "targets": [
+      "deb"
+    ],
     "icon": [
       "icons/icon.png"
-    ]
+    ],
+    "category": "Productivity",
+    "publisher": "letsview",
+    "copyright": "Copyright (c) 2026 letsview",
+    "license": "MIT",
+    "homepage": "https://github.com/letsview/letsview",
+    "shortDescription": "Find, view and edit the HTML and Markdown documents in your folders",
+    "longDescription": "LetsView lists the HTML, Markdown, PDF and image documents in your folders, searches their full text, and opens them in tabs. Markdown can be edited with a live preview (math, Mermaid, code highlighting). Optional WebDAV sync.",
+    "linux": {
+      "deb": {
+        "desktopTemplate": "letsview.desktop",
+        "recommends": [
+          "poppler-utils"
+        ]
+      }
+    }
   }
 }

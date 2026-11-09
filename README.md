@@ -39,6 +39,16 @@ It has been developed and tested on **Linux (Ubuntu 22.04, GNOME on X11)**. Wind
 - Optional: `poppler-utils` (`pdfinfo`, `pdftotext`) for PDF titles, page counts and content search
 - For `install.sh`: Python 3 with Pillow (to resize the icon)
 
+## Install from a release (Ubuntu / Debian)
+
+Download `LetsView_<version>_amd64.deb` from [Releases](https://github.com/letsview/letsview/releases) and:
+
+```sh
+sudo apt install ./LetsView_0.1.0_amd64.deb   # pulls in webkit2gtk / gtk3; poppler-utils is recommended (PDF titles and text)
+```
+
+It installs `/usr/bin/letsview` and the **LetsView** desktop entry. Remove it with `sudo apt remove lets-view`.
+
 ## Build and install
 
 ```sh
@@ -52,6 +62,7 @@ cd letsview
 - `~/.local/bin/letsview`
 - an icon and a desktop entry, so **LetsView** shows up in the app list and can open `.html` / `.md` files
 
+To build the `.deb` yourself: `cargo install tauri-cli --version '^2' --locked`, then `cargo tauri build --bundles deb` → `src-tauri/target/release/bundle/deb/`.
 To only build: `cd src-tauri && cargo build --release` → `src-tauri/target/release/letsview`.
 To run the tests: `cd src-tauri && cargo test`.
 WebDAV sync tests run against a local server in Docker:

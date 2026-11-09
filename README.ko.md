@@ -39,6 +39,16 @@
 - 선택: `poppler-utils`(`pdfinfo`, `pdftotext`) — PDF 제목·쪽수·본문 검색
 - `install.sh` 용: Python 3 와 Pillow(아이콘 크기 변환)
 
+## 릴리스에서 설치 (Ubuntu / Debian)
+
+[Releases](https://github.com/letsview/letsview/releases) 에서 `LetsView_<버전>_amd64.deb` 를 받아:
+
+```sh
+sudo apt install ./LetsView_0.1.0_amd64.deb   # webkit2gtk·gtk3 를 함께 설치, poppler-utils 는 권장(PDF 제목·본문)
+```
+
+`/usr/bin/letsview` 와 바탕화면 항목 **LetsView** 가 설치됩니다. 지울 때는 `sudo apt remove lets-view`.
+
 ## 빌드·설치
 
 ```sh
@@ -52,6 +62,7 @@ cd letsview
 - `~/.local/bin/letsview`
 - 아이콘과 바탕화면 항목 — 앱 목록에 **LetsView** 가 나오고 `.html`·`.md` 파일을 열 수 있음
 
+.deb 를 직접 만들려면: `cargo install tauri-cli --version '^2' --locked` 후 `cargo tauri build --bundles deb` → `src-tauri/target/release/bundle/deb/`.
 빌드만: `cd src-tauri && cargo build --release` → `src-tauri/target/release/letsview`.
 시험: `cd src-tauri && cargo test`.
 WebDAV 동기화 시험은 Docker 로컬 서버로:
