@@ -86,6 +86,8 @@ struct Config {
     /// Markdown 본문 글꼴 이름(빈 값 = 기본)과 크기(px, 본문 기준 — 제목·표는 비율대로). HTML 문서는 제 스타일을 쓴다
     body_font: String,
     body_font_size: u32,
+    /// 실험실: 문서 책갈피(문서 단위 — 위치는 기억하지 않는다). 목록은 화면이 저장(PC 별)
+    labs_bookmarks: bool,
 }
 
 impl Default for Config {
@@ -112,6 +114,7 @@ impl Default for Config {
             list_font_size: 14,
             body_font: String::new(),
             body_font_size: 15,
+            labs_bookmarks: false,
         }
     }
 }

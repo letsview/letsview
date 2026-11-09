@@ -30,6 +30,22 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 const day = (t) => new Date(t * 1000).toLocaleString(I18N.locale(), { year: "2-digit", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 const size = (b) => (b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(1)} MB`);
 const LS = { tabs: "lv.tabs", active: "lv.active", side: "lv.side" };
+// ── 실험실: 책갈피(문서 단위) — 경로 목록(최근 단 것이 앞)을 이 PC 의 localStorage 에 둔다 ──
+const BM_KEY = "lv.bookmarks";
+const labsBm = () => !!CONF?.labs_bookmarks;
+const bmList = () => (Array.isArray(store.get(BM_KEY)) ? store.get(BM_KEY) : []);
+const isBm = (p) => labsBm() && bmList().includes(p);
+function setBm(p, on) {
+  const rest = bmList().filter((x) => x !== p);
+  store.set(BM_KEY, on ? [p, ...rest] : rest);
+}
+function toggleBm(p) {
+  if (!labsBm() || !p) return;
+  const on = !bmList().includes(p);
+  setBm(p, on);
+  toast(on ? tx("책갈피를 달았습니다") : tx("책갈피를 뗐습니다"));
+  renderList();
+}
 const store = {
   get: (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
   set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
@@ -147,7 +163,8 @@ function renderList() {
   const k = $("kind").value;
   const rf = $("rootf").value;
   const metaHit = (d) => ws.every((w) => (d.title + " " + d.root + " " + d.rel).toLowerCase().includes(w));
-  ROWS = DOCS.filter((d) => (!k || d.kind === k) && (!rf || d.root === rf) && (!ws.length || metaHit(d) || (HITS && HITS[d.path])));
+  const bms = k === "bm" ? new Set(bmList()) : null;
+  ROWS = DOCS.filter((d) => (!k || (bms ? bms.has(d.path) : d.kind === k)) && (!rf || d.root === rf) && (!ws.length || metaHit(d) || (HITS && HITS[d.path])));
   if (ws.length) ROWS.sort((a, b) => (metaHit(b) - metaHit(a)) || ((HITS?.[b.path]?.count || 0) - (HITS?.[a.path]?.count || 0)) || (b.mtime - a.mtime));
   else if (CONF?.sort === "name") ROWS.sort((a, b) => a.title.localeCompare(b.title, "ko"));
   const pending = ws.length && HITS === null ? tx(" · 본문 검색 중…") : "";
@@ -157,7 +174,7 @@ function renderList() {
     const h = HITS && HITS[d.path];
     const snip = h ? `<div class="s">${tx("본문 {n}회", { n: h.count })} · …${mark(h.snippet, ws)}…</div>` : "";
     const cls = (ACTIVE === d.path ? " on" : "") + (open.has(d.path) ? " open" : "");
-    return `<div class="it${cls}" data-p="${esc(d.path)}"><div class="t">${mark(d.title, ws)}</div>
+    return `<div class="it${cls}" data-p="${esc(d.path)}"><div class="t">${isBm(d.path) ? `<span class="bm" title="${esc(tx("책갈피"))}">★</span>` : ""}${mark(d.title, ws)}</div>
       <div class="m"><span class="tag ${d.kind}">${KIND_LABEL[d.kind] || d.kind}</span>${esc(day(d.mtime))} · ${multiRoot() ? `<span class="rt">${mark(d.root, ws)}</span> › ` : ""}${mark(d.rel, ws)}</div>${snip}</div>`;
   }).join("");
   renderStatus();
@@ -660,6 +677,9 @@ const FIELDS = [
     { k: "body_font", t: "font", l: "본문 글꼴", h: "Markdown 문서 본문. HTML 문서는 문서에 정한 글꼴을 그대로 쓴다. 비우면 기본 글꼴" },
     { k: "body_font_size", t: "num", l: "본문 글꼴 크기 (px)", h: "본문 기준(10–32). 제목·표는 비율대로 따라간다", min: 10, max: 32 },
   ]],
+  ["실험실", [
+    { k: "labs_bookmarks", t: "bool", l: "책갈피 (실험)", h: "다시 볼 문서에 ★ 를 달아 빨리 찾는다. Ctrl+D 달기/떼기, 목록 형식 칸 '★ 책갈피' 또는 Ctrl+Shift+D 로 모아 보기. 문서 안 위치는 기억하지 않는다. 이 PC 에만 저장" },
+  ]],
 ];
 
 // 설정 검색 — 항목마다 라벨·설명·선택지(모든 언어)와 키 이름을 소문자로 붙여 두고, 검색어 낱말이 모두 들어간 항목만 남긴다
@@ -880,6 +900,11 @@ function applyConf() {
   if (CONF.list_font) rs.setProperty("--list-font", cssFont(CONF.list_font));
   else rs.removeProperty("--list-font");
   rs.setProperty("--list-fs", (CONF.list_font_size || 14) + "px");
+  // 실험실 책갈피 — 켜면 목록 형식 칸에 '★ 책갈피', 끄면 빼고 그 필터도 푼다
+  const kind = $("kind"), bmOpt = kind.querySelector('option[value="bm"]');
+  if (labsBm() && !bmOpt) kind.insertAdjacentHTML("beforeend", `<option value="bm">★ ${esc(tx("책갈피"))}</option>`);
+  if (!labsBm() && bmOpt) { if (kind.value === "bm") kind.value = ""; bmOpt.remove(); }
+  renderList();
 }
 
 // ── 문서 안 찾기(Ctrl+F) ─────────────────────────────────────────────────────
@@ -1244,6 +1269,7 @@ function listMenuItems(d) {
     [tx("열기"), "", () => openFromList(d, true)],
     [tx("새 탭으로 열기"), "", () => openFromList(d, false)],
     [tx("편집"), "", () => enterEdit(openDoc(d)), viewOnly(d)],
+    ...(labsBm() ? [[isBm(d.path) ? tx("책갈피 떼기") : tx("책갈피 달기"), "Ctrl+D", () => toggleBm(d.path)]] : []),
     "-",
     [tx("경로 복사"), "", () => copyText(d.path, tx("경로 복사됨"))],
     [tx("파일 이름 복사"), "", () => copyText(name, tx("파일 이름 복사됨"))],
@@ -1273,6 +1299,7 @@ async function renameDoc(d) {
   if (v == null || !newPath || newPath === d.path) return;
   const t = tabOf(d.path);
   for (const c of CLOSED) if (c.path === d.path) c.path = newPath;
+  if (bmList().includes(d.path)) store.set(BM_KEY, bmList().map((x) => (x === d.path ? newPath : x)));
   DOCS = await invoke("list_docs");
   const nd = d.external ? await docAt(newPath) : DOCS.find((x) => x.path === newPath);
   if (d.external) store.set(EXT_RECENT, extRecent().filter((y) => y !== d.path));
@@ -1305,6 +1332,7 @@ async function trashDoc(d) {
   }
   const ci = CLOSED.findIndex((c) => c.path === d.path);
   if (ci >= 0) CLOSED.splice(ci, 1); // 지운 문서는 '닫은 탭 다시 열기'에서 빼기
+  setBm(d.path, false);
   DOCS = await invoke("list_docs");
   if (words().length) onQuery();
   activate(ACTIVE);
@@ -1727,6 +1755,8 @@ function focusSearch() {
 }
 
 const MENU = {
+  bm_toggle: () => labsBm() && docTab() && toggleBm(docTab().path),
+  bm_open: () => labsBm() && palOpen("bm"),
   new_doc: newDoc,
   open_file: openFiles,
   save,
@@ -1825,10 +1855,22 @@ const MENUS = [
     ["copy_path", "문서 경로 복사", "Ctrl+Shift+C"]]],
   ["보기", [["palette", "명령 팔레트…", "Ctrl+Shift+P"], "-", ["toggle_side", "목록 보이기/숨기기", "Ctrl+B"], "-", ["tab_list", "열린 탭 목록…", "Ctrl+Shift+A"], ["next_tab", "다음 탭", "Ctrl+PageDown"], ["prev_tab", "이전 탭", "Ctrl+PageUp"], "-",
     ["zoom_in", "확대", "Ctrl+="], ["zoom_out", "축소", "Ctrl+-"], ["zoom_reset", "원래 크기", "Ctrl+0"]]],
-  ["문서", [["toggle_edit", "편집 / 보기 전환", "Ctrl+E"], "-", ["open_folder", "담긴 폴더 열기", "Ctrl+Shift+O"],
+  ["문서", [["toggle_edit", "편집 / 보기 전환", "Ctrl+E"], "-", ["bm_toggle", "책갈피 달기 / 떼기", "Ctrl+D"], ["bm_open", "책갈피 모아 보기…", "Ctrl+Shift+D"], "-", ["open_folder", "담긴 폴더 열기", "Ctrl+Shift+O"],
     ["open_with", "다른 앱으로 열기", "", [["open_code", "VS Code", "Ctrl+Shift+E"], ["open_browser", "기본 브라우저", "Ctrl+Shift+B"]]], "-", ["reload_tab", "문서 다시 불러오기", "Ctrl+R"]]],
   ["도움말", [["shortcuts", "단축키", "F1"], ["about", "LetsView 정보"]]],
 ];
+// 실험실 기능이 꺼져 있으면 메뉴에서 감출 항목(단축키·팔레트도 MENU 처리기·ok 로 막힌다)
+const MENU_HIDE = { bm_toggle: () => !labsBm(), bm_open: () => !labsBm() };
+function menuItems(i) {
+  const out = [];
+  for (const it of MENUS[i][1]) {
+    if (it !== "-" && MENU_HIDE[it[0]]?.()) continue;
+    if (it === "-" && (!out.length || out[out.length - 1] === "-")) continue; // 감춘 항목 때문에 생긴 겹친 구분선
+    out.push(it);
+  }
+  while (out[out.length - 1] === "-") out.pop();
+  return out;
+}
 const ACCEL = new Map();
 for (const [, items] of MENUS) for (const it of items) for (const x of it === "-" ? [] : [it, ...(it[3] || [])]) if (x[2]) ACCEL.set(x[2], x[0]);
 // 메뉴바 하위 항목 → 하위 메뉴 부품 형식
@@ -1845,13 +1887,16 @@ const PAL_EXTRA = {
   trash_cur: ["현재 문서 휴지통으로 옮기기…", "", () => trashDoc(docTab().doc), () => !!docTab()],
 };
 const PAL_TOP = ["new_doc", "open_doc", "open_file", "save", "trash_cur", "rename_cur", "toggle_edit", "close_tab", "reopen_tab", "find", "find_in_doc", "settings"];
-const PAL_NEEDS_DOC = new Set(["save", "toggle_edit", "copy_path", "open_folder", "open_code", "open_browser", "reload_tab", "find_next", "find_prev"]);
+const PAL_NEEDS_DOC = new Set(["bm_toggle", "save", "toggle_edit", "copy_path", "open_folder", "open_code", "open_browser", "reload_tab", "find_next", "find_prev"]);
 function palCommands() {
   const byId = new Map(Object.entries(PAL_EXTRA).map(([id, [l, ac, run, ok]]) => [id, { id, l, ac, run, ok }]));
   for (const [, items] of MENUS)
     for (const it of items)
       for (const [id, l, ac] of it === "-" ? [] : it[3] || [it])
-        if (MENU[id] && id !== "palette") byId.set(id, { id, l, ac, run: MENU[id], ok: PAL_NEEDS_DOC.has(id) ? () => !!docTab() : null });
+        if (MENU[id] && id !== "palette") {
+          const needDoc = PAL_NEEDS_DOC.has(id), hide = MENU_HIDE[id];
+          byId.set(id, { id, l, ac, run: MENU[id], ok: needDoc || hide ? () => !hide?.() && (!needDoc || !!docTab()) : null });
+        }
   // 설정 항목 — 켜기/끄기는 바로 바꾸고, 나머지는 설정 탭의 그 항목으로 간다
   for (const [title, fs] of FIELDS)
     for (const f of fs)
@@ -1903,7 +1948,9 @@ function palOpen(mode) {
   closeTabList();
   $("palette").hidden = false;
   $("pq").value = "";
-  $("pq").placeholder = mode === "doc" ? tx("문서 찾기 — Enter 열기 · 빈 칸에서 Backspace 는 명령 목록") : tx("명령 찾기 — Enter 실행 · Esc 닫기");
+  $("pq").placeholder = mode === "doc" ? tx("문서 찾기 — Enter 열기 · 빈 칸에서 Backspace 는 명령 목록")
+    : mode === "bm" ? tx("책갈피 찾기 — Enter 열기 · Delete 떼기 · 빈 칸에서 Backspace 는 명령 목록")
+    : tx("명령 찾기 — Enter 실행 · Esc 닫기");
   palRender();
   $("pq").focus();
 }
@@ -1911,7 +1958,14 @@ function palClose() { $("palette").hidden = true; }
 function palRender() {
   const words = $("pq").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const hit = (s) => words.every((w) => s.includes(w));
-  if (PAL.mode === "doc") {
+  if (PAL.mode === "bm") {
+    // 단 순서(최근 것이 앞). 목록에 없는 경로(지워졌거나 문서 폴더 밖)는 '목록에 없음' — Enter 로 다시 확인해 열고, 없으면 뗀다
+    const byPath = new Map(DOCS.map((d) => [d.path, d]));
+    PAL.rows = bmList().map((p) => byPath.get(p) || tabOf(p)?.doc || { path: p, title: p.split("/").pop(), rel: tilde(p), kind: KIND_OF(p), external: true, missing: true })
+      .filter((d) => hit(`${d.title} ${d.rel}`.toLowerCase()));
+    $("palitems").innerHTML = PAL.rows.map((d, i) => `<div class="tli${i === PAL.sel ? " sel" : ""}" data-i="${i}"><span class="k ${d.kind}"></span><span class="tt">★ ${esc(d.title)}</span>${d.missing ? `<span class="rc">${tx("목록에 없음")}</span>` : ""}<span class="tp">${esc(d.rel)}</span></div>`).join("")
+      || `<div class="pnone">${tx(bmList().length ? "일치하는 책갈피가 없습니다" : "책갈피가 없습니다 — 문서에서 Ctrl+D 로 단다")}</div>`;
+  } else if (PAL.mode === "doc") {
     // 최근 연 바깥 파일(목록에 없는 것)도 — 열린 탭의 정보가 있으면 그것을, 없으면 경로만으로(열 때 다시 확인)
     const inList = new Set(DOCS.map((d) => d.path));
     const ext = extRecent().filter((p) => !inList.has(p)).map((p) => tabOf(p)?.doc || { path: p, title: p.split("/").pop(), rel: tilde(p), kind: KIND_OF(p), external: true });
@@ -1928,6 +1982,15 @@ function palRender() {
 function palRun(i) {
   const r = PAL.rows[i];
   if (!r) return;
+  if (PAL.mode === "bm") {
+    palClose();
+    if (!r.external) return openDoc(r);
+    docAt(r.path, true).then((d) => {
+      if (d) openDoc(d);
+      else { setBm(r.path, false); renderList(); toast(tx("문서를 찾을 수 없어 책갈피를 뗐습니다")); }
+    });
+    return;
+  }
   if (PAL.mode === "doc") {
     palClose();
     if (!r.external) return openDoc(r);
@@ -1950,7 +2013,14 @@ $("pq").addEventListener("keydown", (e) => {
     palRender();
   } else if (e.key === "Enter") { e.preventDefault(); palRun(PAL.sel); }
   else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); palClose(); }
-  else if (e.key === "Backspace" && PAL.mode === "doc" && !$("pq").value) { e.preventDefault(); palOpen("cmd"); }
+  else if (e.key === "Backspace" && (PAL.mode === "doc" || PAL.mode === "bm") && !$("pq").value) { e.preventDefault(); palOpen("cmd"); }
+  else if (e.key === "Delete" && PAL.mode === "bm" && PAL.rows[PAL.sel]) {
+    e.preventDefault();
+    setBm(PAL.rows[PAL.sel].path, false);
+    PAL.sel = Math.max(0, Math.min(PAL.sel, PAL.rows.length - 2));
+    palRender();
+    renderList();
+  }
 });
 $("palitems").addEventListener("click", (e) => { const it = e.target.closest(".tli[data-i]"); if (it) palRun(Number(it.dataset.i)); });
 document.addEventListener("mousedown", (e) => { if (!$("palette").hidden && !e.target.closest("#palette")) palClose(); });
@@ -1987,7 +2057,7 @@ function openMenu(i, sel = -1) {
   menuOpen = (i + MENUS.length) % MENUS.length;
   menuSel = sel;
   renderMenubar();
-  const items = MENUS[menuOpen][1];
+  const items = menuItems(menuOpen);
   const pop = $("menupop");
   pop.innerHTML = items.map((it, j) => it === "-" ? `<div class="sep"></div>` :
     `<div class="it2${j === menuSel ? " sel" : ""}" data-j="${j}"><span>${tx(it[1])}</span><span class="ac">${it[3] ? "▸" : it[2] || ""}</span></div>`).join("");
@@ -2004,7 +2074,7 @@ function closeMenu() {
   renderMenubar();
 }
 function moveSel(dir) {
-  const items = MENUS[menuOpen][1];
+  const items = menuItems(menuOpen);
   let j = menuSel;
   for (let n = 0; n < items.length; n++) {
     j = (j + dir + items.length) % items.length;
@@ -2031,13 +2101,13 @@ $("menupop").addEventListener("mouseover", (e) => {
   if (it && Number(it.dataset.j) !== menuSel) {
     menuSel = Number(it.dataset.j);
     $("menupop").querySelectorAll(".it2").forEach((x) => x.classList.toggle("sel", x === it));
-    hoverSub(it, menuSub(MENUS[menuOpen][1][menuSel]));
+    hoverSub(it, menuSub(menuItems(menuOpen)[menuSel]));
   }
 });
 $("menupop").addEventListener("click", (e) => {
   const it = e.target.closest(".it2");
   if (!it) return;
-  const item = MENUS[menuOpen][1][Number(it.dataset.j)];
+  const item = menuItems(menuOpen)[Number(it.dataset.j)];
   if (item[3]) return openSub(it, menuSub(item), true);
   const id = item[0];
   closeMenu();
@@ -2115,7 +2185,7 @@ function menuKey(e) {
   if (menuOpen < 0) return false;
   if (subKey(e)) return true;
   const k = e.key;
-  const cur = menuSel >= 0 ? MENUS[menuOpen][1][menuSel] : null;
+  const cur = menuSel >= 0 ? menuItems(menuOpen)[menuSel] : null;
   if ((k === "ArrowRight" || k === "Enter") && cur?.[3]) openSub($("menupop").querySelector(`.it2[data-j="${menuSel}"]`), menuSub(cur), true);
   else if (k === "Escape") closeMenu();
   else if (k === "ArrowDown") moveSel(1);
@@ -2123,7 +2193,7 @@ function menuKey(e) {
   else if (k === "ArrowRight") openMenu(menuOpen + 1, 0);
   else if (k === "ArrowLeft") openMenu(menuOpen - 1, 0);
   else if (k === "Enter" && menuSel >= 0) {
-    const id = MENUS[menuOpen][1][menuSel][0];
+    const id = menuItems(menuOpen)[menuSel][0];
     closeMenu();
     MENU[id]?.();
   } else return false;

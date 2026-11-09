@@ -16,6 +16,14 @@
     // 목록·검색
     "검색 — 제목·경로·본문 (Ctrl+K)": "Search — title, path, content (Ctrl+K)",
     "전체": "All", "이미지": "Image", "문서 폴더": "Document folder",
+    // 실험실: 책갈피
+    "실험실": "Labs", "책갈피": "Bookmarks", "책갈피 (실험)": "Bookmarks (experimental)",
+    "다시 볼 문서에 ★ 를 달아 빨리 찾는다. Ctrl+D 달기/떼기, 목록 형식 칸 '★ 책갈피' 또는 Ctrl+Shift+D 로 모아 보기. 문서 안 위치는 기억하지 않는다. 이 PC 에만 저장": "Star documents you want to find again. Ctrl+D adds/removes, '★ Bookmarks' in the list type box or Ctrl+Shift+D shows them. Position in the document is not remembered. Stored on this PC only",
+    "책갈피를 달았습니다": "Bookmarked", "책갈피를 뗐습니다": "Bookmark removed", "책갈피 달기": "Add bookmark", "책갈피 떼기": "Remove bookmark",
+    "책갈피 달기 / 떼기": "Toggle bookmark", "책갈피 모아 보기…": "Show bookmarks…", "목록에 없음": "not in list",
+    "책갈피 찾기 — Enter 열기 · Delete 떼기 · 빈 칸에서 Backspace 는 명령 목록": "Find bookmark — Enter opens · Delete removes · Backspace on empty goes to commands",
+    "일치하는 책갈피가 없습니다": "No matching bookmarks", "책갈피가 없습니다 — 문서에서 Ctrl+D 로 단다": "No bookmarks — press Ctrl+D in a document",
+    "문서를 찾을 수 없어 책갈피를 뗐습니다": "Document not found — bookmark removed",
     "모든 문서 폴더 ({n})": "All document folders ({n})",
     "{shown} / {total}개": "{shown} / {total}", " · 본문 검색 중…": " · searching content…",
     "본문 {n}회": "{n} in content",
