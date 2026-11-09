@@ -40,8 +40,8 @@ const tilde = (p) => p.replace(/^\/home\/[^/]+/, "~");
 
 const MD_CSS = `<style>
 body{margin:0;padding:24px 28px;font:15px/1.65 'Noto Sans CJK KR','Malgun Gothic',system-ui,sans-serif;color:#1d232b;background:#fff;max-width:980px}
-h1{font-size:24px;border-bottom:1px solid #d9dee5;padding-bottom:6px}h2{font-size:18px;border-bottom:1px solid #d9dee5;padding-bottom:4px;margin-top:28px}h3{font-size:15px} /* GitHub 처럼 제목 1·2 에 밑줄 */
-table{border-collapse:collapse;margin:8px 0;font-size:14px}th,td{border:1px solid #d9dee5;padding:5px 8px;vertical-align:top}th{background:#f6f8fa}
+h1{font-size:1.6em;border-bottom:1px solid #d9dee5;padding-bottom:6px}h2{font-size:1.2em;border-bottom:1px solid #d9dee5;padding-bottom:4px;margin-top:28px}h3{font-size:1em} /* GitHub 처럼 제목 1·2 에 밑줄 */
+table{border-collapse:collapse;margin:8px 0;font-size:.93em}th,td{border:1px solid #d9dee5;padding:5px 8px;vertical-align:top}th{background:#f6f8fa}
 code{font-family:ui-monospace,monospace;font-size:.9em;background:#f3f5f8;padding:1px 4px;border-radius:3px}
 pre{background:#f3f5f8;border:1px solid #d9dee5;border-radius:6px;padding:10px 12px;overflow:auto}pre code{background:none;padding:0}
 blockquote{border-left:3px solid #d9dee5;margin:8px 0;padding:2px 12px;color:#5d6773}a{color:#1d6fd1}
@@ -88,7 +88,9 @@ if(window.hljs){if(m){if(hljs.getLanguage(m[1]))hljs.highlightElement(c);}else i
 var b=document.createElement('button');b.className='lv-copy';b.type='button';b.textContent=label;
 b.onclick=function(){parent.postMessage({lvCopy:c.textContent},'*');};c.parentNode.appendChild(b);
 });})();<\/script>`;
-const mdPage = (body, base) => `<!doctype html><meta charset="utf-8">${base ? `<base href="${base}">` : ""}${MD_CSS}${body.includes('class="language-mermaid"') ? MERMAID_CSS : ""}${hasMath(body) ? katexHead() : ""}${hasCode(body) ? hljsHead() : ""}<body>${body}${body.includes('class="language-mermaid"') ? mermaidRun() : ""}${hasMath(body) ? katexRun() : ""}${hasCode(body) ? hljsRun() : ""}<script>${FIND_JS}<\/script></body>`;
+// 설정 '본문 글꼴' — MD_CSS 뒤에 덮어쓴다(제목·표는 em 이라 본문 크기를 따라간다)
+const mdFontCss = () => !CONF ? "" : `<style>body{${CONF.body_font ? `font-family:${cssFont(CONF.body_font)};` : ""}font-size:${CONF.body_font_size || 15}px}</style>`;
+const mdPage = (body, base) => `<!doctype html><meta charset="utf-8">${base ? `<base href="${base}">` : ""}${MD_CSS}${mdFontCss()}${body.includes('class="language-mermaid"') ? MERMAID_CSS : ""}${hasMath(body) ? katexHead() : ""}${hasCode(body) ? hljsHead() : ""}<body>${body}${body.includes('class="language-mermaid"') ? mermaidRun() : ""}${hasMath(body) ? katexRun() : ""}${hasCode(body) ? hljsRun() : ""}<script>${FIND_JS}<\/script></body>`;
 
 function toast(msg) {
   const t = $("toast");
@@ -650,6 +652,10 @@ const FIELDS = [
     // 언어 이름은 번역하지 않는다(그 언어로 써서 누구나 알아보게)
     { k: "code_autodetect", t: "bool", l: "언어 없는 코드 블록 색칠", h: "Markdown 에서 언어를 적지 않은 코드 블록도 내용을 보고 언어를 짐작해 색칠한다(로그·출력이 엉뚱하게 칠해질 수 있음)" },
     { k: "lang", t: "sel", l: "언어", h: "Language", o: [["system", "시스템 언어 따르기"], ["ko", "한국어"], ["en", "English"]] },
+    { k: "list_font", t: "font", l: "목록 글꼴", h: "왼쪽 문서 목록. 비우면 앱 기본 글꼴" },
+    { k: "list_font_size", t: "num", l: "목록 글꼴 크기 (px)", h: "제목 줄 기준(10–24). 경로·요약 줄은 비율대로 따라간다", min: 10, max: 24 },
+    { k: "body_font", t: "font", l: "본문 글꼴", h: "Markdown 문서 본문. HTML 문서는 문서에 정한 글꼴을 그대로 쓴다. 비우면 기본 글꼴" },
+    { k: "body_font_size", t: "num", l: "본문 글꼴 크기 (px)", h: "본문 기준(10–32). 제목·표는 비율대로 따라간다", min: 10, max: 32 },
   ]],
 ];
 
@@ -662,6 +668,7 @@ function fieldHtml(f) {
   else if (f.t === "checks") input = `<div class="checks" data-k="${f.k}">${f.o.map(([x, y]) => `<label class="ck"><input type="checkbox" value="${x}" ${v.includes(x) ? "checked" : ""}>${esc(tx(y))}</label>`).join("")}</div>`;
   else if (f.t === "lines") input = `<textarea data-k="${f.k}" spellcheck="false">${esc(v.join("\n"))}</textarea>`;
   else if (f.t === "roots") input = rootsHtml(v);
+  else if (f.t === "font") input = `<input type="text" class="font" data-k="${f.k}" value="${esc(v)}" list="font-list" spellcheck="false" placeholder="${tx("기본 글꼴")}" style="${v ? `font-family:${esc(cssFont(v))}` : ""}">`;
   else input = `<input type="text" data-k="${f.k}" value="${esc(v)}" spellcheck="false">`;
   return `<div class="f"><div class="lb">${tx(f.l)}${f.h && tx(f.h) !== tx(f.l) ? `<small>${esc(tx(f.h))}</small>` : ""}</div><div>${input}</div><div class="msg" data-m="${f.k}"></div></div>`;
 }
@@ -693,8 +700,18 @@ async function saveRoots(pane, roots) {
   return ok;
 }
 
-function renderSettings(pane) {
-  pane.innerHTML = `<div class="in"><h2>${tx("설정")}</h2><p class="lead">${tx("바꾸면 바로 저장되고 적용됩니다.")}</p>
+// 글꼴 고르기 목록(설치된 글꼴) — 설정 탭을 처음 그릴 때 한 번 읽는다. 목록에 없는 이름도 직접 입력할 수 있다
+let FONTS = null;
+async function fontList() {
+  if (!FONTS) FONTS = await invoke("list_fonts").catch(() => []);
+  return `<datalist id="font-list">${FONTS.map((f) => `<option value="${esc(f)}">`).join("")}</datalist>`;
+}
+// CSS font-family 값 — 고른 글꼴 다음에 앱 기본 글꼴 묶음(없는 글자·없는 글꼴일 때)
+const cssFont = (name) => `"${name}",'Noto Sans CJK KR','Malgun Gothic',system-ui,sans-serif`;
+
+async function renderSettings(pane) {
+  const fonts = await fontList();
+  pane.innerHTML = `${fonts}<div class="in"><h2>${tx("설정")}</h2><p class="lead">${tx("바꾸면 바로 저장되고 적용됩니다.")}</p>
     ${FIELDS.map(([title, fs]) => `<section><h3>${tx(title)}</h3>${fs.map(fieldHtml).join("")}</section>`).join("")}
     <div class="foot"><span>${esc(tx("설정 파일: {p}", { p: tilde(CONF_INFO.config_path || "") }))}</span><button data-act="reset">${tx("모두 기본값으로")}</button></div></div>`;
 }
@@ -705,7 +722,7 @@ async function setConf(patch, key, pane) {
     const prevRoots = JSON.stringify(CONF.roots);
     CONF = await invoke("set_config", { patch });
     applyConf();
-    if ("code_autodetect" in patch) for (const t of TABS) if (!t.special && t.doc.kind === "md") t.mode === "edit" ? preview(t) : load(t, true); // 코드 색칠 다시
+    if (["code_autodetect", "body_font", "body_font_size"].some((k) => k in patch)) for (const t of TABS) if (!t.special && t.doc.kind === "md") t.mode === "edit" ? preview(t) : load(t, true); // 코드 색칠 다시
     if (JSON.stringify(CONF.roots) !== prevRoots) {
       for (const t of [...TABS]) if (!t.special && !underRoots(t.path) && !t.dirty) dropTab(t);
       await reload(false);
@@ -735,6 +752,7 @@ function bindSettings(pane) {
     const v = el.type === "checkbox" ? el.checked : el.type === "number" ? Number(el.value) : el.tagName === "TEXTAREA" ? el.value.split("\n") : el.value;
     const ok = await setConf({ [k]: v }, k, pane);
     if (ok && k === "exclude") pane.querySelector('[data-k="exclude"]').value = CONF.exclude.join("\n"); // 빈 줄 제거된 값으로
+    if (el.classList.contains("font")) { el.value = CONF[k]; el.style.fontFamily = CONF[k] ? cssFont(CONF[k]) : ""; } // 다듬은 이름·그 글꼴로 보이기
   });
   pane.addEventListener("click", async (e) => {
     const btn = e.target.closest("[data-act]");
@@ -823,6 +841,10 @@ function applyConf() {
   else document.documentElement.dataset.theme = CONF.theme;
   renderRootFilter();
   for (const t of TABS) applyEditorStyle(t);
+  const rs = document.documentElement.style;
+  if (CONF.list_font) rs.setProperty("--list-font", cssFont(CONF.list_font));
+  else rs.removeProperty("--list-font");
+  rs.setProperty("--list-fs", (CONF.list_font_size || 14) + "px");
 }
 
 // ── 문서 안 찾기(Ctrl+F) ─────────────────────────────────────────────────────

@@ -78,6 +78,12 @@ struct Config {
     restore_tabs: bool,
     /// 열린 탭 수 상한(0 = 끔). 넘으면 가장 오래 안 본 탭부터 닫는다(저장 안 된 탭·설정 탭 제외)
     max_tabs: u32,
+    /// 목록 글꼴 이름(빈 값 = 앱 기본)과 크기(px, 제목 줄 기준 — 경로·요약 줄은 비율대로)
+    list_font: String,
+    list_font_size: u32,
+    /// Markdown 본문 글꼴 이름(빈 값 = 기본)과 크기(px, 본문 기준 — 제목·표는 비율대로). HTML 문서는 제 스타일을 쓴다
+    body_font: String,
+    body_font_size: u32,
 }
 
 impl Default for Config {
@@ -100,6 +106,10 @@ impl Default for Config {
             code_autodetect: false,
             restore_tabs: true,
             max_tabs: 0,
+            list_font: String::new(),
+            list_font_size: 14,
+            body_font: String::new(),
+            body_font_size: 15,
         }
     }
 }
@@ -341,6 +351,19 @@ fn apply_patch(cur: &Config, patch: &serde_json::Value) -> Result<Config, String
     }
     if c.max_tabs > 200 {
         return bad("탭 개수 상한(0–200)");
+    }
+    if !(10..=24).contains(&c.list_font_size) {
+        return bad("목록 글꼴 크기(10–24)");
+    }
+    if !(10..=32).contains(&c.body_font_size) {
+        return bad("본문 글꼴 크기(10–32)");
+    }
+    for (what, f) in [("목록 글꼴", &mut c.list_font), ("본문 글꼴", &mut c.body_font)] {
+        *f = f.trim().to_string();
+        // CSS font-family 에 따옴표로 넣는다 — 따옴표·괄호·역슬래시·세미콜론이 들어가면 스타일을 깨므로 받지 않는다
+        if f.chars().count() > 100 || f.chars().any(|ch| "\"'\\;{}<>".contains(ch) || ch.is_control()) {
+            return Err(format!("{what} 이름에 쓸 수 없는 글자가 있음"));
+        }
     }
     for (name, cmd) in [("VS Code", &c.code_cmd), ("브라우저", &c.browser_cmd), ("폴더", &c.folder_cmd)] {
         if cmd.trim().is_empty() {
@@ -874,6 +897,26 @@ fn list_dirs(root: String) -> Vec<String> {
         .collect();
     out.sort();
     out
+}
+
+/// 설치된 글꼴 가족 이름(설정의 글꼴 고르기). fontconfig(fc-list)가 없으면 빈 목록 — 화면은 직접 입력도 받는다
+#[tauri::command]
+fn list_fonts() -> Vec<String> {
+    let Ok(out) = std::process::Command::new("fc-list").args([":", "family"]).output() else { return vec![] };
+    font_families(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// fc-list 출력 한 줄 = "이름1,이름2(다른 언어 이름)" — 첫 이름만, 숨김(.로 시작) 빼고, 중복 없이 이름순
+fn font_families(out: &str) -> Vec<String> {
+    let mut v: Vec<String> = out
+        .lines()
+        .filter_map(|l| l.split(',').next())
+        .map(|x| x.trim().to_string())
+        .filter(|x| !x.is_empty() && !x.starts_with('.'))
+        .collect();
+    v.sort_by_key(|x| x.to_lowercase());
+    v.dedup();
+    v
 }
 
 /// 편집 중 미리보기 — 저장 전 원문을 그대로 변환
@@ -1420,7 +1463,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             list_docs, search, render_md, find_js, render_md_text, open_with, initial_path, watch_status,
-            read_text, write_text, create_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, sync_set_password, sync_has_password, sync_test, sync_now, app_ready
+            read_text, write_text, create_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -1461,6 +1504,18 @@ mod tests {
         let c = Config::default();
         assert!(apply_patch(&c, &serde_json::json!({"formats": []})).is_err());
         assert_eq!(apply_patch(&c, &serde_json::json!({"formats": ["pdf", "zip"]})).unwrap().formats, vec!["pdf"]);
+    }
+
+    #[test]
+    fn fonts_config_and_list() {
+        let c = Config::default();
+        assert_eq!((c.list_font_size, c.body_font_size), (14, 15));
+        let ok = apply_patch(&c, &serde_json::json!({"list_font": "  Noto Serif CJK KR ", "body_font_size": 18})).unwrap();
+        assert_eq!((ok.list_font.as_str(), ok.body_font_size), ("Noto Serif CJK KR", 18));
+        assert!(apply_patch(&c, &serde_json::json!({"body_font": "x'; } body{color:red"})).is_err());
+        assert!(apply_patch(&c, &serde_json::json!({"list_font_size": 9})).is_err());
+        assert!(apply_patch(&c, &serde_json::json!({"body_font_size": 33})).is_err());
+        assert_eq!(font_families("B Font,B 글꼴\n.Hidden\nA Font\nb font\nA Font\n"), vec!["A Font", "B Font", "b font"]);
     }
 
     #[test]
