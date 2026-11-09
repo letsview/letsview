@@ -88,7 +88,7 @@
     "목록 글꼴 크기 (px)": "List font size (px)", "제목 줄 기준(10–24). 경로·요약 줄은 비율대로 따라간다": "Size of the title line (10–24). Path and snippet lines scale with it",
     "본문 글꼴": "Document font", "Markdown 문서 본문. HTML 문서는 문서에 정한 글꼴을 그대로 쓴다. 비우면 기본 글꼴": "Body text of Markdown documents. HTML documents keep their own fonts. Leave empty for the default font",
     "본문 글꼴 크기 (px)": "Document font size (px)", "본문 기준(10–32). 제목·표는 비율대로 따라간다": "Size of body text (10–32). Headings and tables scale with it",
-    "기본 글꼴": "Default font",
+    "기본 글꼴": "Default font", "설정 검색 (Ctrl+F)": "Search settings (Ctrl+F)", "일치하는 설정이 없습니다": "No matching settings",
     "자동 저장": "Autosave", "입력이 멈추고 1.5 초 뒤 저장. 디스크에서 바뀐 파일은 확인을 받는다": "Saves 1.5 s after you stop typing. Asks first if the file changed on disk",
     "편집기 명령": "Editor command", "'VS Code' 버튼. {path} 자리에 경로, 없으면 맨 뒤": "'VS Code' button. The path goes where {path} is, or at the end",
     "브라우저 명령": "Browser command", "'브라우저' 버튼. 예: google-chrome --new-window": "'Browser' button. e.g. google-chrome --new-window",
@@ -229,7 +229,9 @@
     return changed;
   }
   const locale = () => (lang === "ko" ? "ko-KR" : "en-US");
-  window.I18N = { t, tMsg, applyStatic, setLang, locale, get lang() { return lang; } };
+  // 원문과 모든 언어의 번역 — 설정 검색이 지금 언어와 상관없이 어느 말로 쳐도 찾게
+  const all = (ko) => [ko, ...Object.values(DICT).map((d) => d[ko]).filter(Boolean)];
+  window.I18N = { t, tMsg, all, applyStatic, setLang, locale, get lang() { return lang; } };
 })();
 // app.js 는 t 를 탭 변수로 많이 써서 번역 함수는 tx
 const tx = (ko, vars) => I18N.t(ko, vars);

@@ -659,6 +659,25 @@ const FIELDS = [
   ]],
 ];
 
+// 설정 검색 — 항목마다 라벨·설명·선택지(모든 언어)와 키 이름을 소문자로 붙여 두고, 검색어 낱말이 모두 들어간 항목만 남긴다
+const searchText = (...ko) => ko.filter(Boolean).flatMap((s) => I18N.all(s)).join(" ").toLowerCase();
+let SETTINGS_Q = "";
+function filterSettings(pane) {
+  const words = SETTINGS_Q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  let shown = 0;
+  for (const sec of pane.querySelectorAll("section[data-s]")) {
+    let n = 0;
+    for (const f of sec.querySelectorAll(".f[data-s]")) {
+      const hit = words.every((w) => (sec.dataset.s + " " + f.dataset.s).includes(w));
+      f.hidden = !hit;
+      if (hit) n++;
+    }
+    sec.hidden = !n;
+    shown += n;
+  }
+  pane.querySelector(".snone").hidden = shown > 0;
+}
+
 function fieldHtml(f) {
   const v = CONF[f.k];
   let input;
@@ -670,7 +689,8 @@ function fieldHtml(f) {
   else if (f.t === "roots") input = rootsHtml(v);
   else if (f.t === "font") input = `<input type="text" class="font" data-k="${f.k}" value="${esc(v)}" list="font-list" spellcheck="false" placeholder="${tx("기본 글꼴")}" style="${v ? `font-family:${esc(cssFont(v))}` : ""}">`;
   else input = `<input type="text" data-k="${f.k}" value="${esc(v)}" spellcheck="false">`;
-  return `<div class="f"><div class="lb">${tx(f.l)}${f.h && tx(f.h) !== tx(f.l) ? `<small>${esc(tx(f.h))}</small>` : ""}</div><div>${input}</div><div class="msg" data-m="${f.k}"></div></div>`;
+  const s = searchText(f.l, f.h, ...(f.o || []).map((o) => o[1])) + " " + f.k.replace(/_/g, " ");
+  return `<div class="f" data-s="${esc(s)}"><div class="lb">${tx(f.l)}${f.h && tx(f.h) !== tx(f.l) ? `<small>${esc(tx(f.h))}</small>` : ""}</div><div>${input}</div><div class="msg" data-m="${f.k}"></div></div>`;
 }
 
 function rootsHtml(rs) {
@@ -712,8 +732,11 @@ const cssFont = (name) => `"${name}",'Noto Sans CJK KR','Malgun Gothic',system-u
 async function renderSettings(pane) {
   const fonts = await fontList();
   pane.innerHTML = `${fonts}<div class="in"><h2>${tx("설정")}</h2><p class="lead">${tx("바꾸면 바로 저장되고 적용됩니다.")}</p>
-    ${FIELDS.map(([title, fs]) => `<section><h3>${tx(title)}</h3>${fs.map(fieldHtml).join("")}</section>`).join("")}
+    <div class="sfind"><input type="search" class="sq" value="${esc(SETTINGS_Q)}" placeholder="${tx("설정 검색 (Ctrl+F)")}" autocomplete="off" spellcheck="false"></div>
+    <p class="snone" hidden>${tx("일치하는 설정이 없습니다")}</p>
+    ${FIELDS.map(([title, fs]) => `<section data-s="${esc(searchText(title))}"><h3>${tx(title)}</h3>${fs.map(fieldHtml).join("")}</section>`).join("")}
     <div class="foot"><span>${esc(tx("설정 파일: {p}", { p: tilde(CONF_INFO.config_path || "") }))}</span><button data-act="reset">${tx("모두 기본값으로")}</button></div></div>`;
+  filterSettings(pane); // 다시 그려도(언어 바꿈·기본값) 검색어 유지
 }
 
 async function setConf(patch, key, pane) {
@@ -737,7 +760,16 @@ async function setConf(patch, key, pane) {
 }
 
 function bindSettings(pane) {
+  pane.addEventListener("input", (e) => {
+    if (!e.target.classList.contains("sq")) return;
+    SETTINGS_Q = e.target.value;
+    filterSettings(pane);
+  });
+  pane.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && e.target.classList.contains("sq") && e.target.value) { e.preventDefault(); e.stopPropagation(); e.target.value = ""; SETTINGS_Q = ""; filterSettings(pane); }
+  });
   pane.addEventListener("change", async (e) => {
+    if (e.target.classList.contains("sq")) return;
     if (e.target.closest('[data-k="roots"]')) return saveRoots(pane, readRoots(pane));
     const chk = e.target.closest(".checks[data-k]");
     if (chk) {
@@ -883,6 +915,7 @@ function showFindFor(t) {
 }
 function openFind(q) {
   const t = activeTab();
+  if (t?.path === SETTINGS) { const sq = t.frame.querySelector(".sq"); sq?.focus(); sq?.select(); return; } // 설정 탭은 설정 검색칸으로
   if (!t || t.special) return;
   if (t.doc.kind === "pdf") return toast(tx("PDF 는 뷰어 왼쪽 위 돋보기(찾기)를 쓰세요"));
   if (t.doc.kind === "image") return;
