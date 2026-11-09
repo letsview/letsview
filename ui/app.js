@@ -1688,6 +1688,7 @@ const MENU = {
   open_browser: () => openWith("browser"),
   reload_tab: () => { const t = activeTab(); if (t && t.mode === "view") load(t, true); },
   shortcuts: () => { renderKeys(); $("dlg-keys").showModal(); },
+  palette: () => ($("palette").hidden ? palOpen("cmd") : palClose()),
   about: () => { $("about-path").textContent = tx("문서 폴더: {p}", { p: enabledRoots().map((r) => `${r.name}(${tilde(r.path)})`).join(", ") }); $("dlg-about").showModal(); },
 };
 async function doZoom(action) {
@@ -1724,7 +1725,7 @@ const MENUS = [
     ["close_tab", "탭 닫기", "Ctrl+W"], ["close_others", "다른 탭 모두 닫기"], ["close_all", "모든 탭 닫기", "Ctrl+Shift+W"], ["reopen_tab", "닫은 탭 다시 열기", "Ctrl+Shift+T"], "-", ["quit", "끝내기", "Ctrl+Q"]]],
   ["편집", [["find", "목록 검색", "Ctrl+K"], ["find_in_doc", "문서에서 찾기", "Ctrl+F"], ["find_next", "다음 찾기", "F3"], ["find_prev", "이전 찾기", "Shift+F3"], "-",
     ["copy_path", "문서 경로 복사", "Ctrl+Shift+C"]]],
-  ["보기", [["toggle_side", "목록 보이기/숨기기", "Ctrl+B"], "-", ["tab_list", "열린 탭 목록…", "Ctrl+Shift+A"], ["next_tab", "다음 탭", "Ctrl+PageDown"], ["prev_tab", "이전 탭", "Ctrl+PageUp"], "-",
+  ["보기", [["palette", "명령 팔레트…", "Ctrl+Shift+P"], "-", ["toggle_side", "목록 보이기/숨기기", "Ctrl+B"], "-", ["tab_list", "열린 탭 목록…", "Ctrl+Shift+A"], ["next_tab", "다음 탭", "Ctrl+PageDown"], ["prev_tab", "이전 탭", "Ctrl+PageUp"], "-",
     ["zoom_in", "확대", "Ctrl+="], ["zoom_out", "축소", "Ctrl+-"], ["zoom_reset", "원래 크기", "Ctrl+0"]]],
   ["문서", [["toggle_edit", "편집 / 보기 전환", "Ctrl+E"], "-", ["open_folder", "담긴 폴더 열기", "Ctrl+Shift+O"],
     ["open_with", "다른 앱으로 열기", "", [["open_code", "VS Code", "Ctrl+Shift+E"], ["open_browser", "기본 브라우저", "Ctrl+Shift+B"]]], "-", ["reload_tab", "문서 다시 불러오기", "Ctrl+R"]]],
@@ -1735,6 +1736,72 @@ for (const [, items] of MENUS) for (const it of items) for (const x of it === "-
 // 메뉴바 하위 항목 → 하위 메뉴 부품 형식
 const menuSub = (it) => it[3]?.map(([id, label, ac]) => [tx(label), ac, () => MENU[id]?.()]);
 ACCEL.set("Ctrl+Tab", "next_tab");
+
+// ── 명령 팔레트(Ctrl+Shift+P) ────────────────────────────────────────────────
+// 명령 = 자주 쓰는 것(PAL_TOP 순서)을 위에, 나머지는 메뉴 표(MENUS)에서 그대로. 문서가 있어야 하는 명령은 문서 탭일 때만 보인다.
+// "문서 열기…" 는 팔레트를 문서 찾기로 바꾼다(빈 칸에서 Backspace 면 명령으로 돌아옴).
+const docTab = () => { const t = activeTab(); return t && !t.special ? t : null; };
+const PAL_EXTRA = {
+  open_doc: ["문서 열기…", "", () => palOpen("doc")],
+  rename_cur: ["현재 문서 이름 바꾸기…", "", () => renameDoc(docTab().doc), () => docTab() && !docTab().dirty],
+  trash_cur: ["현재 문서 휴지통으로 옮기기…", "", () => trashDoc(docTab().doc), () => !!docTab()],
+};
+const PAL_TOP = ["new_doc", "open_doc", "save", "trash_cur", "rename_cur", "toggle_edit", "close_tab", "reopen_tab", "find", "find_in_doc", "settings"];
+const PAL_NEEDS_DOC = new Set(["save", "toggle_edit", "copy_path", "open_folder", "open_code", "open_browser", "reload_tab", "find_next", "find_prev"]);
+function palCommands() {
+  const byId = new Map(Object.entries(PAL_EXTRA).map(([id, [l, ac, run, ok]]) => [id, { id, l, ac, run, ok }]));
+  for (const [, items] of MENUS)
+    for (const it of items)
+      for (const [id, l, ac] of it === "-" ? [] : it[3] || [it])
+        if (MENU[id] && id !== "palette") byId.set(id, { id, l, ac, run: MENU[id], ok: PAL_NEEDS_DOC.has(id) ? () => !!docTab() : null });
+  const ids = [...PAL_TOP, ...[...byId.keys()].filter((id) => !PAL_TOP.includes(id))];
+  return ids.map((id) => byId.get(id)).filter((c) => c && (!c.ok || c.ok()));
+}
+let PAL = { mode: "cmd", sel: 0, rows: [] };
+function palOpen(mode) {
+  PAL = { mode, sel: 0, rows: [] };
+  closeTabList();
+  $("palette").hidden = false;
+  $("pq").value = "";
+  $("pq").placeholder = mode === "doc" ? tx("문서 찾기 — Enter 열기 · 빈 칸에서 Backspace 는 명령 목록") : tx("명령 찾기 — Enter 실행 · Esc 닫기");
+  palRender();
+  $("pq").focus();
+}
+function palClose() { $("palette").hidden = true; }
+function palRender() {
+  const words = $("pq").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const hit = (s) => words.every((w) => s.includes(w));
+  if (PAL.mode === "doc") {
+    PAL.rows = DOCS.filter((d) => hit(`${d.title} ${d.rel}`.toLowerCase())).slice(0, 200);
+    $("palitems").innerHTML = PAL.rows.map((d, i) => `<div class="tli${i === PAL.sel ? " sel" : ""}" data-i="${i}"><span class="k ${d.kind}"></span><span class="tt">${esc(d.title)}</span><span class="tp">${esc(d.rel)}</span></div>`).join("")
+      || `<div class="pnone">${tx("일치하는 문서가 없습니다")}</div>`;
+  } else {
+    PAL.rows = palCommands().filter((c) => hit(searchText(c.l) + " " + c.id.replace(/_/g, " ")));
+    $("palitems").innerHTML = PAL.rows.map((c, i) => `<div class="tli${i === PAL.sel ? " sel" : ""}" data-i="${i}"><span class="tt">${esc(tx(c.l))}</span><span class="ac">${esc(c.ac || "")}</span></div>`).join("")
+      || `<div class="pnone">${tx("일치하는 명령이 없습니다")}</div>`;
+  }
+  $("palitems").querySelector(".sel")?.scrollIntoView({ block: "nearest" });
+}
+function palRun(i) {
+  const r = PAL.rows[i];
+  if (!r) return;
+  if (PAL.mode === "doc") { palClose(); openDoc(r); return; }
+  if (r.id !== "open_doc") palClose();
+  setTimeout(() => r.run(), 0); // 팔레트가 닫힌 뒤 — 대화상자·찾기칸이 초점을 받게
+}
+$("pq").addEventListener("input", () => { PAL.sel = 0; palRender(); });
+$("pq").addEventListener("keydown", (e) => {
+  const n = PAL.rows.length;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    if (n) PAL.sel = (PAL.sel + (e.key === "ArrowDown" ? 1 : -1) + n) % n;
+    palRender();
+  } else if (e.key === "Enter") { e.preventDefault(); palRun(PAL.sel); }
+  else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); palClose(); }
+  else if (e.key === "Backspace" && PAL.mode === "doc" && !$("pq").value) { e.preventDefault(); palOpen("cmd"); }
+});
+$("palitems").addEventListener("click", (e) => { const it = e.target.closest(".tli[data-i]"); if (it) palRun(Number(it.dataset.i)); });
+document.addEventListener("mousedown", (e) => { if (!$("palette").hidden && !e.target.closest("#palette")) palClose(); });
 ACCEL.set("Ctrl+Shift+Tab", "prev_tab");
 ACCEL.set("Ctrl+Shift+=", "zoom_in"); // Ctrl++ 로 누른 경우
 
