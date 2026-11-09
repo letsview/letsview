@@ -1341,6 +1341,69 @@ $("tabs").addEventListener("click", (e) => {
   activate(tab.dataset.p);
 });
 const tabClick = { path: null, at: 0 };
+
+// ── 탭 끌어서 옮기기 ─────────────────────────────────────────────────────────
+// 5px 넘게 움직이면 끌기(그 전엔 보통 클릭). 끄는 탭은 포인터를 따라가고, 놓일 자리에 세로선. 놓으면 그 자리로 옮기고 활성화·저장.
+// 포인터 캡처로 문서(iframe) 위를 지나도 끊기지 않는다. 탭이 넘치면 양끝 근처에서 막대를 굴린다. Esc 는 취소.
+let tabDrag = null;
+const dropMarks = () => $("tabs").querySelectorAll(".tab.ins-before,.tab.ins-after").forEach((x) => x.classList.remove("ins-before", "ins-after"));
+// 포인터 x 에서 끌던 탭이 들어갈 자리(끌던 탭을 뺀 목록 기준)와 표시할 탭
+function tabDropAt(x, dragged) {
+  const others = [...$("tabs").querySelectorAll(".tab")].filter((el) => el !== dragged);
+  let i = others.findIndex((el) => { const r = el.getBoundingClientRect(); return x < r.left + r.width / 2; });
+  if (i < 0) i = others.length;
+  return { i, el: others[i] || others[others.length - 1], after: i >= others.length };
+}
+$("tabs").addEventListener("pointerdown", (e) => {
+  const el = e.target.closest(".tab");
+  if (!el || e.button !== 0 || e.target.classList.contains("x")) return;
+  e.preventDefault(); // 글자 선택 끌기가 시작되면 포인터 이벤트를 가져가 놓기가 안 된다(클릭은 그대로 온다)
+  tabDrag = { p: el.dataset.p, el, x0: e.clientX, id: e.pointerId, on: false };
+});
+$("tabs").addEventListener("pointermove", (e) => {
+  const d = tabDrag;
+  if (!d || e.pointerId !== d.id) return;
+  const dx = e.clientX - d.x0;
+  if (!d.on) {
+    if (Math.abs(dx) < 5) return;
+    d.on = true;
+    d.el.setPointerCapture(e.pointerId);
+    d.el.classList.add("drag");
+    document.body.classList.add("tabdrag");
+    closeCtx();
+  }
+  const bar = $("tabs"), r = bar.getBoundingClientRect();
+  if (e.clientX < r.left + 30) bar.scrollLeft -= 12;
+  else if (e.clientX > r.right - 30) bar.scrollLeft += 12;
+  d.el.style.transform = `translateX(${e.clientX - d.x0}px)`;
+  dropMarks();
+  const at = tabDropAt(e.clientX, d.el);
+  if (at.el) at.el.classList.add(at.after ? "ins-after" : "ins-before");
+});
+function endTabDrag(e, cancel) {
+  const d = tabDrag;
+  tabDrag = null;
+  if (!d || !d.on) return;
+  dropMarks();
+  d.el.classList.remove("drag");
+  d.el.style.transform = "";
+  document.body.classList.remove("tabdrag");
+  tabClick.path = null; // 끌기 뒤의 클릭은 두 번 누르기(고정)로 세지 않는다
+  suppressTabClick = true;
+  setTimeout(() => (suppressTabClick = false), 0);
+  if (cancel) return;
+  const t = tabOf(d.p);
+  const at = tabDropAt(e.clientX, d.el);
+  TABS.splice(TABS.indexOf(t), 1);
+  TABS.splice(at.i, 0, t);
+  activate(d.p); // 다시 그리고(renderTabs) 지금 탭으로
+  persist();
+}
+let suppressTabClick = false;
+$("tabs").addEventListener("pointerup", (e) => { if (tabDrag && e.pointerId === tabDrag.id) endTabDrag(e, false); });
+$("tabs").addEventListener("pointercancel", (e) => endTabDrag(e, true));
+$("tabs").addEventListener("click", (e) => { if (suppressTabClick) { e.stopPropagation(); e.preventDefault(); } }, true);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && tabDrag?.on) { e.stopPropagation(); endTabDrag(e, true); } }, true);
 $("tabs").addEventListener("auxclick", (e) => {
   const tab = e.target.closest(".tab");
   if (tab && e.button === 1) closeTab(tab.dataset.p);
