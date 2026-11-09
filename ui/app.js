@@ -41,6 +41,7 @@ const tilde = (p) => p.replace(/^\/home\/[^/]+/, "~");
 const KIND_OF = (p) => { const e = p.split(".").pop().toLowerCase(); return e === "htm" || e === "html" ? "html" : e === "md" ? "md" : e === "pdf" ? "pdf" : "image"; };
 
 const MD_CSS = `<style>
+:focus,:focus-visible{outline:none}
 body{margin:0;padding:24px 28px;font:15px/1.65 'Noto Sans CJK KR','Malgun Gothic',system-ui,sans-serif;color:#1d232b;background:#fff;max-width:980px}
 h1{font-size:1.6em;border-bottom:1px solid #d9dee5;padding-bottom:6px}h2{font-size:1.2em;border-bottom:1px solid #d9dee5;padding-bottom:4px;margin-top:28px}h3{font-size:1em} /* GitHub 처럼 제목 1·2 에 밑줄 */
 table{border-collapse:collapse;margin:8px 0;font-size:.93em}th,td{border:1px solid #d9dee5;padding:5px 8px;vertical-align:top}th{background:#f6f8fa}
