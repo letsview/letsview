@@ -1754,8 +1754,50 @@ function palCommands() {
     for (const it of items)
       for (const [id, l, ac] of it === "-" ? [] : it[3] || [it])
         if (MENU[id] && id !== "palette") byId.set(id, { id, l, ac, run: MENU[id], ok: PAL_NEEDS_DOC.has(id) ? () => !!docTab() : null });
-  const ids = [...PAL_TOP, ...[...byId.keys()].filter((id) => !PAL_TOP.includes(id))];
-  return ids.map((id) => byId.get(id)).filter((c) => c && (!c.ok || c.ok()));
+  // 설정 항목 — 켜기/끄기는 바로 바꾸고, 나머지는 설정 탭의 그 항목으로 간다
+  for (const [title, fs] of FIELDS)
+    for (const f of fs)
+      byId.set("set:" + f.k, { id: "set:" + f.k, l: f.l, set: f, sec: title, run: f.t === "bool" ? () => toggleSetting(f) : () => jumpToSetting(f.k) });
+  const top = [...PAL_TOP, ...[...byId.keys()].filter((id) => !PAL_TOP.includes(id))];
+  const recent = palRecent().filter((id) => byId.has(id));
+  const ids = [...recent, ...top.filter((id) => !recent.includes(id))];
+  return ids.map((id) => ({ ...byId.get(id), recent: recent.includes(id) })).filter((c) => !c.ok || c.ok());
+}
+// 최근에 쓴 명령(최대 8개, 최근 것이 앞) — 팔레트 맨 위에 '최근' 표시와 함께
+const PAL_RECENT = "lv.palRecent";
+const palRecent = () => (Array.isArray(store.get(PAL_RECENT)) ? store.get(PAL_RECENT) : []);
+const palRemember = (id) => store.set(PAL_RECENT, [id, ...palRecent().filter((x) => x !== id)].slice(0, 8));
+const palLabel = (c) => (c.set ? `${tx("설정")}: ${tx(c.l)}` : tx(c.l));
+// 설정 항목의 지금 값 — 팔레트 오른쪽에 보인다
+function palValue(f) {
+  const v = CONF?.[f.k];
+  if (f.t === "bool") return v ? tx("켬") : tx("끔");
+  if (f.t === "sel") return tx(f.o.find((o) => o[0] === v)?.[1] || "");
+  if (f.t === "num") return String(v);
+  if (f.t === "font") return v || tx("기본 글꼴");
+  return "";
+}
+async function toggleSetting(f) {
+  if (!(await setConf({ [f.k]: !CONF[f.k] }, null, null))) return;
+  const st = tabOf(SETTINGS);
+  if (st) renderSettings(st.frame);
+  toast(`${tx(f.l)}: ${CONF[f.k] ? tx("켬") : tx("끔")}`);
+}
+// 설정 탭을 열고 그 항목으로 — 처음 여는 설정 탭은 그리는 데 잠깐 걸려(글꼴 목록) 나타날 때까지 기다린다
+function jumpToSetting(k) {
+  openSettings();
+  const pane = tabOf(SETTINGS).frame;
+  let tries = 0;
+  const go = () => {
+    const el = pane.querySelector(`[data-k="${k}"]`);
+    if (!el) { if (++tries < 40) setTimeout(go, 50); return; }
+    if (SETTINGS_Q) { SETTINGS_Q = ""; pane.querySelector(".sq").value = ""; filterSettings(pane); }
+    const f = el.closest(".f");
+    f.scrollIntoView({ block: "center" });
+    f.classList.remove("flash"); void f.offsetWidth; f.classList.add("flash");
+    (el.matches("input,select,textarea") ? el : el.querySelector("input,select,textarea,button"))?.focus();
+  };
+  go();
 }
 let PAL = { mode: "cmd", sel: 0, rows: [] };
 function palOpen(mode) {
@@ -1776,8 +1818,8 @@ function palRender() {
     $("palitems").innerHTML = PAL.rows.map((d, i) => `<div class="tli${i === PAL.sel ? " sel" : ""}" data-i="${i}"><span class="k ${d.kind}"></span><span class="tt">${esc(d.title)}</span><span class="tp">${esc(d.rel)}</span></div>`).join("")
       || `<div class="pnone">${tx("일치하는 문서가 없습니다")}</div>`;
   } else {
-    PAL.rows = palCommands().filter((c) => hit(searchText(c.l) + " " + c.id.replace(/_/g, " ")));
-    $("palitems").innerHTML = PAL.rows.map((c, i) => `<div class="tli${i === PAL.sel ? " sel" : ""}" data-i="${i}"><span class="tt">${esc(tx(c.l))}</span><span class="ac">${esc(c.ac || "")}</span></div>`).join("")
+    PAL.rows = palCommands().filter((c) => hit(c.set ? searchText("설정", c.sec, c.l, c.set.h, ...(c.set.o || []).map((o) => o[1])) + " " + c.set.k.replace(/_/g, " ") : searchText(c.l) + " " + c.id.replace(/_/g, " ")));
+    $("palitems").innerHTML = PAL.rows.map((c, i) => `<div class="tli${i === PAL.sel ? " sel" : ""}" data-i="${i}"><span class="tt">${esc(palLabel(c))}</span>${c.recent ? `<span class="rc">${tx("최근")}</span>` : ""}<span class="ac">${esc(c.set ? palValue(c.set) : c.ac || "")}</span></div>`).join("")
       || `<div class="pnone">${tx("일치하는 명령이 없습니다")}</div>`;
   }
   $("palitems").querySelector(".sel")?.scrollIntoView({ block: "nearest" });
@@ -1786,6 +1828,7 @@ function palRun(i) {
   const r = PAL.rows[i];
   if (!r) return;
   if (PAL.mode === "doc") { palClose(); openDoc(r); return; }
+  palRemember(r.id);
   if (r.id !== "open_doc") palClose();
   setTimeout(() => r.run(), 0); // 팔레트가 닫힌 뒤 — 대화상자·찾기칸이 초점을 받게
 }

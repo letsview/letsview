@@ -92,7 +92,7 @@
     "현재 문서 이름 바꾸기…": "Rename current document…", "현재 문서 휴지통으로 옮기기…": "Move current document to Trash…",
     "명령 찾기 — Enter 실행 · Esc 닫기": "Search commands — Enter to run · Esc to close",
     "문서 찾기 — Enter 열기 · 빈 칸에서 Backspace 는 명령 목록": "Search documents — Enter to open · Backspace on empty for commands",
-    "일치하는 명령이 없습니다": "No matching commands", "일치하는 문서가 없습니다": "No matching documents", "설정 검색 (Ctrl+F)": "Search settings (Ctrl+F)", "일치하는 설정이 없습니다": "No matching settings",
+    "일치하는 명령이 없습니다": "No matching commands", "최근": "Recent", "끔": "Off", "일치하는 문서가 없습니다": "No matching documents", "설정 검색 (Ctrl+F)": "Search settings (Ctrl+F)", "일치하는 설정이 없습니다": "No matching settings",
     "자동 저장": "Autosave", "입력이 멈추고 1.5 초 뒤 저장. 디스크에서 바뀐 파일은 확인을 받는다": "Saves 1.5 s after you stop typing. Asks first if the file changed on disk",
     "편집기 명령": "Editor command", "'VS Code' 버튼. {path} 자리에 경로, 없으면 맨 뒤": "'VS Code' button. The path goes where {path} is, or at the end",
     "브라우저 명령": "Browser command", "'브라우저' 버튼. 예: google-chrome --new-window": "'Browser' button. e.g. google-chrome --new-window",
