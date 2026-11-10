@@ -133,7 +133,7 @@
     "링크 주소 복사": "Copy link address", "링크 주소 복사됨": "Link address copied",
     "그림을 새 탭으로 열기": "Open image in new tab", "그림 경로 복사": "Copy image path", "그림 경로 복사됨": "Image path copied",
     "원본 크기 / 화면 맞춤": "Actual size / fit", "복사": "Copy", "모두 선택": "Select all",
-    "'{s}' 문서에서 찾기": "Find '{s}' in document", "'{s}' 목록에서 검색": "Search list for '{s}'", "문서에서 찾기": "Find in document",
+    "'{s}' 문서에서 찾기": "Find '{s}' in document", "'{s}' 목록에서 검색": "Search list for '{s}'", "'{s}' 웹에서 검색": "Search the web for '{s}'", "문서에서 찾기": "Find in document",
     "확대": "Zoom in", "축소": "Zoom out", "원래 크기": "Actual size",
     // 메뉴바
     "파일": "File", "도움말": "Help", "문서": "Document",

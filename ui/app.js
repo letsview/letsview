@@ -1484,6 +1484,11 @@ function openDocCtx(src, d) {
   const r = fr.getBoundingClientRect();
   openCtx(r.left + d.x, r.top + d.y, docMenuItems(t, fr, d));
 }
+// 고른 글자를 기본 브라우저의 Google 검색으로 연다(너무 길면 앞 500 자만)
+function webSearch(q) {
+  const url = "https://www.google.com/search?q=" + encodeURIComponent(q.slice(0, 500));
+  invoke("open_url", { url }).catch((e) => toast(String(e)));
+}
 function docMenuItems(t, fr, d) {
   const live = !t.gone, img = t.doc.kind === "image", inEdit = t.mode === "edit";
   const sel = d.sel.trim().replace(/\s+/g, " ");
@@ -1516,6 +1521,7 @@ function docMenuItems(t, fr, d) {
       items.push([tx("'{s}' 문서에서 찾기", { s: short }), "", () => openFind(sel), inEdit]);
       items.push([tx("'{s}' 목록에서 검색", { s: short }), "", () => { if ($("side").hidden) toggleSide(); $("q").value = sel; onQuery(); }]);
     } else items.push([tx("문서에서 찾기"), "Ctrl+F", () => openFind(), inEdit]);
+    if (sel) items.push([tx("'{s}' 웹에서 검색", { s: short }), "", () => webSearch(sel)]);
     items.push("-");
   }
   items.push(
