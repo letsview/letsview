@@ -1009,7 +1009,7 @@ fn write_text(path: String, text: String, base_mtime: u64, force: bool) -> Resul
 
 /// 새 문서 만들기 — dir 은 문서 폴더 기준 상대 경로(비우면 맨 위), name 에 확장자가 없으면 kind 로 붙인다.
 #[tauri::command]
-fn create_doc(root: String, dir: String, name: String, kind: String, title: String) -> Result<String, String> {
+fn create_doc(root: String, dir: String, name: String, kind: String, title: String, blank: Option<bool>) -> Result<String, String> {
     let name = name.trim();
     if name.is_empty() || name.contains('/') || name.starts_with('.') {
         return Err("파일 이름이 올바르지 않음".into());
@@ -1034,16 +1034,46 @@ fn create_doc(root: String, dir: String, name: String, kind: String, title: Stri
     if !within_root(&path) {
         return Err("문서 폴더 밖".into());
     }
-    let title = if title.trim().is_empty() { fname.rsplit_once('.').map(|x| x.0).unwrap_or(&fname).to_string() } else { title.trim().to_string() };
-    let body = if fname.to_lowercase().ends_with(".md") {
-        format!("# {title}\n\n")
+    let body = if blank.unwrap_or(false) {
+        doc_template(&fname, None)
     } else {
-        format!(
-            "<!doctype html>\n<html lang=\"ko\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>{title}</title>\n<style>\nbody{{max-width:900px;margin:0 auto;padding:28px 16px;font:15px/1.65 'Noto Sans CJK KR',system-ui,sans-serif}}\n</style></head><body>\n<h1>{title}</h1>\n\n</body></html>\n"
-        )
+        let title = if title.trim().is_empty() { fname.rsplit_once('.').map(|x| x.0).unwrap_or(&fname).to_string() } else { title.trim().to_string() };
+        doc_template(&fname, Some(&title))
     };
     fs::write(&path, body).map_err(|e| e.to_string())?;
     Ok(path.to_string_lossy().into_owned())
+}
+
+/// 새 문서 첫 내용. title 이 None 이면 바로 시작하는 빈 문서(제목 자리만 비워 둔다 — 목록 제목은 첫 제목을 쓰면 따라온다)
+fn doc_template(fname: &str, title: Option<&str>) -> String {
+    let md = fname.to_lowercase().ends_with(".md");
+    match (md, title) {
+        (true, Some(t)) => format!("# {t}\n\n"),
+        (true, None) => "# \n\n".to_string(),
+        (false, t) => {
+            let head = t.map(|t| format!("<title>{t}</title>\n")).unwrap_or_default();
+            let h1 = t.unwrap_or("");
+            format!(
+                "<!doctype html>\n<html lang=\"ko\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n{head}<style>\nbody{{max-width:900px;margin:0 auto;padding:28px 16px;font:15px/1.65 'Noto Sans CJK KR',system-ui,sans-serif}}\n</style></head><body>\n<h1>{h1}</h1>\n\n</body></html>\n"
+            )
+        }
+    }
+}
+
+/// 바로 시작한 문서를 아무것도 안 쓰고 닫았을 때 — 내용이 빈 문서 그대로이고 딸린 그림 폴더가 없을 때만 지운다. 반환: 지웠는가
+#[tauri::command]
+fn discard_blank(path: String) -> Result<bool, String> {
+    let p = in_reports(&path)?;
+    if is_external(&p) {
+        return Ok(false);
+    }
+    let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let Ok(text) = fs::read_to_string(&p) else { return Ok(false) };
+    if text != doc_template(&name, None) || assets_of(&p).is_some() {
+        return Ok(false);
+    }
+    fs::remove_file(&p).map_err(|e| e.to_string())?;
+    Ok(true)
 }
 
 /// 새 문서 대화상자의 폴더 후보(그 문서 폴더 기준, 깊이 3까지)
@@ -1227,6 +1257,12 @@ fn mem_usage() -> Vec<(String, u64)> {
 #[tauri::command]
 fn rename_doc(path: String, name: String) -> Result<String, String> {
     let p = in_reports(&path)?;
+    let new_name = checked_new_name(&p, &name)?;
+    move_doc_to(&p, p.with_file_name(&new_name))
+}
+
+/// 새 파일 이름 검사 — 확장자를 안 쓰면 원래 확장자를 붙인다
+fn checked_new_name(p: &Path, name: &str) -> Result<String, String> {
     let name = name.trim();
     if name.is_empty() || name.contains('/') || name.contains('\\') || name == "." || name == ".." || name.starts_with('.') {
         return Err("파일 이름이 올바르지 않음".into());
@@ -1237,9 +1273,43 @@ fn rename_doc(path: String, name: String) -> Result<String, String> {
             new_name = format!("{new_name}.{ext}");
         }
     }
-    let np = p.with_file_name(&new_name);
+    Ok(new_name)
+}
+
+/// 이름·위치 정하기 — 다른 문서 폴더·하위 폴더로 옮기며 이름도 바꾼다(폴더가 없으면 만든다). 그림 폴더(.assets)도 함께
+#[tauri::command]
+fn move_doc(path: String, root: String, dir: String, name: String) -> Result<String, String> {
+    let p = in_reports(&path)?;
+    if is_external(&p) && !within_root(&p) {
+        return Err("문서 폴더 밖 파일은 옮길 수 없음".into());
+    }
+    let new_name = checked_new_name(&p, &name)?;
+    let rel = Path::new(dir.trim().trim_matches('/'));
+    if rel.components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
+        return Err("폴더 경로에 .. 나 절대 경로는 쓸 수 없음".into());
+    }
+    let base = active_roots(&cfg())
+        .into_iter()
+        .find(|(n, _)| n == &root)
+        .map(|(_, p)| p)
+        .ok_or_else(|| format!("켜 둔 문서 폴더에 없음: {root}"))?;
+    let folder = base.join(rel);
+    let np = folder.join(&new_name);
+    if np != p && np.exists() {
+        return Err(format!("이미 있음: {}", np.display()));
+    }
+    fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    if !within_root(&np) {
+        return Err("문서 폴더 밖".into());
+    }
+    move_doc_to(&p, np)
+}
+
+/// 문서를 np 로 옮긴다(같은 폴더면 이름 바꾸기). 반환: 새 경로
+fn move_doc_to(p: &Path, np: PathBuf) -> Result<String, String> {
+    let new_name = np.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     if np == p {
-        return Ok(path);
+        return Ok(p.to_string_lossy().into_owned());
     }
     if np.exists() {
         return Err(format!("이미 있음: {}", np.display()));
@@ -1249,15 +1319,15 @@ fn rename_doc(path: String, name: String) -> Result<String, String> {
     let (old_stem, new_stem) = (stem(&p), stem(&np));
     let old_assets = p.with_file_name(format!("{old_stem}.assets"));
     let new_assets = np.with_file_name(format!("{new_stem}.assets"));
-    let move_assets = old_assets.is_dir() && editable(&p).is_ok() && old_assets != new_assets;
+    let move_assets = old_assets.is_dir() && editable(p).is_ok() && old_assets != new_assets;
     if move_assets && new_assets.exists() {
         return Err(format!("그림 폴더가 이미 있음: {}", new_assets.display()));
     }
-    let was_external = is_external(&p);
-    fs::rename(&p, &np).map_err(|e| e.to_string())?;
+    let was_external = is_external(p);
+    fs::rename(p, &np).map_err(|e| e.to_string())?;
     if move_assets {
         if let Err(e) = fs::rename(&old_assets, &new_assets) {
-            let _ = fs::rename(&np, &p); // 문서 이름도 되돌린다
+            let _ = fs::rename(&np, p); // 문서 이름도 되돌린다
             return Err(format!("그림 폴더 이름을 바꾸지 못함: {e}"));
         }
         // 문서 속 그림 경로를 새 폴더 이름으로. 바꾸지 못하면 폴더는 옮겨졌으니 알리기만 한다
@@ -1713,7 +1783,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             list_docs, search, render_md, save_asset, copy_asset, export_file, find_js, render_md_text, open_with, initial_path, watch_status,
-            read_text, write_text, create_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, doc_assets, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts, external_doc, app_info
+            read_text, write_text, create_doc, discard_blank, move_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, doc_assets, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts, external_doc, app_info
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -1848,14 +1918,14 @@ mod tests {
         fs::create_dir_all(&tmp).unwrap();
         let _g = use_root(&tmp);
         // 새 문서: 폴더가 없으면 만들고, 확장자를 붙이고, 제목을 넣는다
-        let p = create_doc("t".into(), "a/b".into(), "note".into(), "md".into(), "메모".into()).unwrap();
+        let p = create_doc("t".into(), "a/b".into(), "note".into(), "md".into(), "메모".into(), None).unwrap();
         assert!(p.ends_with("/a/b/note.md"));
         assert_eq!(fs::read_to_string(&p).unwrap(), "# 메모\n\n");
-        assert!(create_doc("t".into(), "a/b".into(), "note".into(), "md".into(), "".into()).is_err(), "이미 있음");
-        assert!(create_doc("t".into(), "../x".into(), "n".into(), "md".into(), "".into()).is_err(), "폴더 밖");
-        assert!(create_doc("t".into(), "".into(), "a/b".into(), "md".into(), "".into()).is_err(), "이름에 /");
-        assert!(create_doc("없음".into(), "".into(), "n".into(), "md".into(), "".into()).is_err(), "모르는 폴더");
-        let h = create_doc("t".into(), "".into(), "page".into(), "html".into(), "".into()).unwrap();
+        assert!(create_doc("t".into(), "a/b".into(), "note".into(), "md".into(), "".into(), None).is_err(), "이미 있음");
+        assert!(create_doc("t".into(), "../x".into(), "n".into(), "md".into(), "".into(), None).is_err(), "폴더 밖");
+        assert!(create_doc("t".into(), "".into(), "a/b".into(), "md".into(), "".into(), None).is_err(), "이름에 /");
+        assert!(create_doc("없음".into(), "".into(), "n".into(), "md".into(), "".into(), None).is_err(), "모르는 폴더");
+        let h = create_doc("t".into(), "".into(), "page".into(), "html".into(), "".into(), None).unwrap();
         assert!(fs::read_to_string(&h).unwrap().contains("<meta charset=\"utf-8\">"));
         // 저장: 기준 시각이 맞으면 쓰고, 다르면 CONFLICT, force 면 덮어쓴다
         let m0 = mtime_of(Path::new(&p));
@@ -1906,6 +1976,45 @@ mod tests {
         assert!(apply_patch(&cur, &root(serde_json::json!({"url": "https://h/", "user": "u", "max_mb": 0}))).is_err());
         assert!(apply_patch(&cur, &root(serde_json::json!({"url": "ftp://h/", "user": "u"}))).is_err());
         assert!(apply_patch(&cur, &root(serde_json::json!({"url": "https://h/", "user": " "}))).is_err());
+    }
+
+    #[test]
+    fn blank_doc_move_and_discard() {
+        let tmp = std::env::temp_dir().join(format!("letsview-test-blank-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        let _g = use_root(&tmp);
+        // 바로 시작: 제목 자리만 빈 문서
+        let p = create_doc("t".into(), "".into(), "NOTE_x".into(), "md".into(), "".into(), Some(true)).unwrap();
+        assert_eq!(fs::read_to_string(&p).unwrap(), "# \n\n");
+        let h = create_doc("t".into(), "".into(), "NOTE_y".into(), "html".into(), "".into(), Some(true)).unwrap();
+        let ht = fs::read_to_string(&h).unwrap();
+        assert!(ht.contains("<h1></h1>") && !ht.contains("<title>"), "빈 HTML 은 h1 이 제목");
+        // 손대지 않았으면 지우고, 썼으면 남긴다
+        assert!(discard_blank(h.clone()).unwrap());
+        assert!(!Path::new(&h).exists());
+        fs::write(&p, "# 회의\n\n내용").unwrap();
+        assert!(!discard_blank(p.clone()).unwrap());
+        assert!(Path::new(&p).exists());
+        // 그림 폴더가 있으면 내용이 비어도 남긴다
+        let q = create_doc("t".into(), "".into(), "NOTE_z".into(), "md".into(), "".into(), Some(true)).unwrap();
+        fs::create_dir_all(tmp.join("NOTE_z.assets")).unwrap();
+        fs::write(tmp.join("NOTE_z.assets/a.png"), b"x").unwrap();
+        assert!(!discard_blank(q.clone()).unwrap());
+        // 이름·위치 정하기: 하위 폴더로 옮기며 이름 바꾸고 그림 폴더·문서 속 경로도 함께
+        fs::write(&q, "# 그림\n\n![](NOTE_z.assets/a.png)\n").unwrap();
+        let nq = move_doc(q.clone(), "t".into(), "회의/11월".into(), "그림 메모".into()).unwrap();
+        assert!(nq.ends_with("/회의/11월/그림 메모.md"));
+        assert!(!Path::new(&q).exists());
+        assert!(tmp.join("회의/11월/그림 메모.assets/a.png").exists());
+        assert!(fs::read_to_string(&nq).unwrap().contains("그림%20메모.assets/a.png"));
+        // 거부: 이미 있음·폴더 밖·모르는 문서 폴더
+        assert!(move_doc(nq.clone(), "t".into(), "".into(), "NOTE_x".into()).is_err(), "이미 있음");
+        assert!(move_doc(nq.clone(), "t".into(), "../x".into(), "a".into()).is_err(), "폴더 밖");
+        assert!(move_doc(nq.clone(), "없음".into(), "".into(), "a".into()).is_err(), "모르는 폴더");
+        // 같은 자리·같은 이름이면 그대로
+        assert_eq!(move_doc(nq.clone(), "t".into(), "회의/11월".into(), "그림 메모".into()).unwrap(), nq);
+        let _ = fs::remove_dir_all(&tmp);
     }
 
     #[test]

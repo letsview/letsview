@@ -399,6 +399,7 @@ function dropTab(t) {
   t.frame.remove();
   t.ed?.box.remove();
   TABS.splice(TABS.indexOf(t), 1);
+  discardIfBlank(t);
 }
 async function closeTab(p) {
   const t = tabOf(p);
@@ -781,25 +782,108 @@ function prompt2(title, label, value, { ok = tx("확인"), select = null, check 
   });
 }
 
+// 새 문서 — 묻지 않고 바로 만든다(NOTE_날짜_시각). 위치는 지금 문서의 폴더(near = 목록에서 고른 문서의 폴더), 없으면 첫 문서 폴더 맨 위.
+// 이름·위치는 나중에 '이름·위치 정하기'(F2)로. 아무것도 안 쓰고 닫으면 지운다(discard_blank)
+const NEW_KIND = "lv.newKind";
+const AUTO_NAME = /^NOTE_\d{4}-\d\d-\d\d_\d{6}(-\d+)?\.(md|html)$/;
+const isAutoName = (p) => AUTO_NAME.test(p.split("/").pop());
+function newPlace(near) {
+  const rs = enabledRoots();
+  const t = activeTab();
+  const cur = near || (t && !t.special ? t.doc : null);
+  const root = cur && rs.some((r) => r.name === cur.root) ? cur.root : rs[0].name;
+  const dir = cur && cur.root === root && cur.rel?.includes("/") ? cur.rel.slice(0, cur.rel.lastIndexOf("/")) : "";
+  return { root, dir };
+}
 async function newDoc(near) {
+  if (!enabledRoots().length) return toast(tx("켜 둔 문서 폴더가 없습니다 — 설정에서 켜세요"));
+  const { root, dir } = newPlace(near);
+  const kind = store.get(NEW_KIND) === "html" ? "html" : "md";
+  const n = new Date(), pad = (x) => String(x).padStart(2, "0");
+  const base = `NOTE_${n.getFullYear()}-${pad(n.getMonth() + 1)}-${pad(n.getDate())}_${pad(n.getHours())}${pad(n.getMinutes())}${pad(n.getSeconds())}`;
+  let path = null;
+  for (let i = 1; !path && i <= 20; i++) {
+    try {
+      path = await invoke("create_doc", { root, dir, name: i > 1 ? `${base}-${i}` : base, kind, title: "", blank: true });
+    } catch (e) {
+      if (!String(e).startsWith("이미 있음") || i === 20) return toast(tMsg(String(e)));
+    }
+  }
+  DOCS = await invoke("list_docs");
+  const d = DOCS.find((x) => x.path === path);
+  if (!d) return;
+  const t = openDoc(d);
+  t.fresh = true;
+  await enterEdit(t);
+  // 제목 자리에 커서 — md 는 '# ' 뒤, html 은 <h1> 안
+  const ta = t.ed?.ta;
+  if (ta) {
+    const v = ta.value;
+    const at = kind === "md" ? 2 : v.indexOf("<h1>") >= 0 ? v.indexOf("<h1>") + 4 : v.length;
+    ta.focus();
+    ta.setSelectionRange(at, at);
+  }
+}
+// 바로 시작한 문서를 닫을 때 — 아무것도 안 썼으면 파일을 지운다(닫은 탭 기록에서도 뺀다)
+function discardIfBlank(t) {
+  if (!t.fresh) return;
+  invoke("discard_blank", { path: t.path }).then((gone) => {
+    if (!gone) return;
+    const i = CLOSED.findIndex((c) => c.path === t.path);
+    if (i >= 0) CLOSED.splice(i, 1);
+  }).catch(uiLog);
+}
+
+// 이름·위치 대화상자 — 새로 만들기(위치·이름을 먼저 정해서) 와 정하기(이미 있는 문서 옮기기) 둘 다
+let NEW_MOVE = null; // 정하기 대상 문서(null = 새로 만들기)
+async function openPlaceDlg(move, near) {
   const rs = enabledRoots();
   if (!rs.length) return toast(tx("켜 둔 문서 폴더가 없습니다 — 설정에서 켜세요"));
-  const t = activeTab();
-  const cur = near || (t && !t.special ? t.doc : null); // near = 목록에서 고른 문서(그 폴더에 만든다)
+  NEW_MOVE = move || null;
+  const { root, dir } = newPlace(move || near);
   $("new-root").innerHTML = rs.map((r) => `<option value="${esc(r.name)}">${esc(r.name)} — ${esc(tilde(r.path))}</option>`).join("");
-  $("new-root").value = cur && rs.some((r) => r.name === cur.root) ? cur.root : rs[0].name;
+  $("new-root").value = root;
   await fillDirs();
-  $("new-dir").value = cur && cur.root === $("new-root").value && cur.rel.includes("/") ? cur.rel.slice(0, cur.rel.lastIndexOf("/")) : "";
-  $("new-name").value = "";
+  $("new-dir").value = dir;
   $("new-title").value = "";
   $("new-err").textContent = "";
+  $("new-kind").value = store.get(NEW_KIND) === "html" ? "html" : "md";
+  $("new-h").textContent = move ? tx("이름·위치 정하기") : tx("새 문서");
+  $("new-ok").textContent = move ? tx("옮기기") : tx("만들고 편집");
+  $("new-more").hidden = !!move;
+  const name = move ? move.path.split("/").pop() : "";
+  const dot = name.lastIndexOf(".");
+  $("new-name").value = move ? (isAutoName(move.path) ? nameFromTitle(move) || name.slice(0, dot) : name.slice(0, dot > 0 ? dot : name.length)) : "";
   $("dlg-new").showModal();
   $("new-name").focus();
+  $("new-name").select();
+}
+// 제목 → 파일 이름 후보(파일 이름에 못 쓰는 글자 빼고 공백은 _). 편집 중이면 편집기의 첫 제목
+function nameFromTitle(d) {
+  const t = tabOf(d.path);
+  let title = d.title || "";
+  if (t?.ed) {
+    const v = t.ed.ta.value;
+    const m = d.kind === "md" ? v.match(/^#\s+(.+)$/m) : v.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i) || v.match(/<title>([\s\S]*?)<\/title>/i);
+    title = m ? m[1].replace(/<[^>]+>/g, "") : "";
+  }
+  if (isAutoName(title + "." + d.kind) || title === d.path.split("/").pop().replace(/\.[^.]+$/, "")) return "";
+  return title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").trim().replace(/\s+/g, "_").replace(/^\.+/, "").slice(0, 80);
 }
 $("new-cancel").onclick = () => $("dlg-new").close();
 $("new-ok").onclick = async () => {
+  const where = { root: $("new-root").value, dir: $("new-dir").value, name: $("new-name").value };
   try {
-    const path = await invoke("create_doc", { root: $("new-root").value, dir: $("new-dir").value, name: $("new-name").value, kind: $("new-kind").value, title: $("new-title").value });
+    if (NEW_MOVE) {
+      const d = NEW_MOVE, t = tabOf(d.path);
+      if (t?.dirty) await save(t, true);
+      const np = await invoke("move_doc", { path: d.path, ...where });
+      $("dlg-new").close();
+      if (np !== d.path) await afterMove(d, np, tx("옮겼습니다"));
+      return;
+    }
+    store.set(NEW_KIND, $("new-kind").value);
+    const path = await invoke("create_doc", { ...where, kind: $("new-kind").value, title: $("new-title").value });
     $("dlg-new").close();
     DOCS = await invoke("list_docs");
     const d = DOCS.find((x) => x.path === path);
@@ -809,7 +893,7 @@ $("new-ok").onclick = async () => {
     $("new-err").textContent = tMsg(String(e));
   }
 };
-$("new-name").addEventListener("keydown", (e) => { if (e.key === "Enter") $("new-ok").click(); });
+$("new-name").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) $("new-ok").click(); });
 
 // 설정 탭 — 항목을 바꾸면 바로 저장·적용된다(set_config). 바꾼 키 하나만 보낸다.
 const FIELDS = [
@@ -1033,7 +1117,7 @@ const KEYS = [
   ["Ctrl+Shift+O/E/B", "폴더 · VS Code · 브라우저로 열기"],
   ["Ctrl+Shift+C", "문서 경로 복사"],
   ["Ctrl+= Ctrl+- Ctrl+0", "확대 · 축소 · 원래 크기"],
-  ["Ctrl+N", "새 문서"],
+  ["Ctrl+N", "새 문서 바로 시작(이름·위치는 나중에 F2) · Ctrl+Shift+N 이름·위치 먼저 정하기"],
   ["Ctrl+E Ctrl+S", "편집 / 보기 전환 · 저장"],
   ["Ctrl+,", "설정 탭"],
   ["Alt F10", "메뉴바 열기(방향키로 이동)"],
@@ -1466,13 +1550,15 @@ function listMenuItems(d) {
     [tx("다른 앱으로 열기"), "", null, false, openWithItems(fake, false)],
     "-",
     [tx("이름 바꾸기…"), "F2", () => renameDoc(d), !!t?.dirty],
+    [tx("이름·위치 정하기…"), "", () => openPlaceDlg(d), !!d.external],
     [tx("휴지통으로 옮기기…"), "Delete", () => trashDoc(d)],
     "-",
-    [tx("이 폴더에 새 문서…"), "", () => newDoc(d)],
+    [tx("이 폴더에 새 문서"), "", () => newDoc(d)],
   ];
 }
 // 이름 바꾸기 — 같은 폴더 안, 확장자는 그대로(안 쓰면 붙임). 열린 탭·닫은 탭 기록의 경로도 바꾼다
 async function renameDoc(d) {
+  if (isAutoName(d.path) && !d.external) return openPlaceDlg(d); // 바로 시작한 문서는 이름과 위치를 함께 정한다
   const name = d.path.split("/").pop();
   const dot = name.lastIndexOf(".");
   let newPath = null;
@@ -1485,6 +1571,10 @@ async function renameDoc(d) {
     },
   });
   if (v == null || !newPath || newPath === d.path) return;
+  await afterMove(d, newPath, tx("이름을 바꿨습니다"));
+}
+// 이름 바꾸기·옮기기 뒤 — 열린 탭·닫은 탭 기록·책갈피의 경로를 바꾸고 다시 읽는다
+async function afterMove(d, newPath, msg) {
   const t = tabOf(d.path);
   for (const c of CLOSED) if (c.path === d.path) c.path = newPath;
   if (bmList().includes(d.path)) store.set(BM_KEY, bmList().map((x) => (x === d.path ? newPath : x)));
@@ -1508,7 +1598,7 @@ async function renameDoc(d) {
     }
   }
   activate(ACTIVE);
-  toast(tx("이름을 바꿨습니다"));
+  toast(msg);
 }
 // 휴지통으로 — 영구 삭제가 아니라 시스템 휴지통(되살릴 수 있음). 열린 탭은 닫는다
 async function trashDoc(d) {
@@ -1543,7 +1633,7 @@ $("list").tabIndex = -1;
 $("list").addEventListener("keydown", (e) => {
   const cur = DOCS.find((x) => x.path === ACTIVE);
   if (!cur || e.ctrlKey || e.altKey) return;
-  if (e.key === "F2") { e.preventDefault(); renameDoc(cur); }
+  if (e.key === "F2") { e.preventDefault(); e.stopPropagation(); renameDoc(cur); }
   else if (e.key === "Delete") { e.preventDefault(); trashDoc(cur); }
 });
 // 목록에서 열기 — 본문 검색 결과에서 열었으면 그 검색어(첫 낱말)를 문서 안에서 바로 찾아 보여 준다
@@ -2064,7 +2154,10 @@ function focusSearch() {
 const MENU = {
   bm_toggle: () => labsBm() && docTab() && toggleBm(docTab().path),
   bm_open: () => labsBm() && palOpen("bm"),
-  new_doc: newDoc,
+  new_doc: () => newDoc(),
+  new_doc_at: () => openPlaceDlg(null),
+  rename_cur: async () => { const t = docTab(); if (!t) return; if (t.dirty) await save(t, true); if (!t.dirty) renameDoc(t.doc); },
+  move_cur: () => docTab() && !docTab().doc.external && openPlaceDlg(docTab().doc),
   open_file: openFiles,
   save,
   settings: openSettings,
@@ -2156,13 +2249,13 @@ win.onCloseRequested(async (e) => {
 // ── 메뉴바(HTML) · 단축키 ─────────────────────────────────────────────────────
 // 메뉴와 단축키를 이 표 하나로 정의한다. 문서(iframe) 안에서 누른 키는 문서에 넣은 스크립트가 넘겨 준다.
 const MENUS = [
-  ["파일", [["new_doc", "새 문서…", "Ctrl+N"], ["open_file", "파일 열기…", "Ctrl+O"], ["save", "저장", "Ctrl+S"], "-", ["settings", "설정…", "Ctrl+,"], ["reload", "목록 다시 읽기", "F5"], ["sync_now", "지금 동기화"], "-",
+  ["파일", [["new_doc", "새 문서", "Ctrl+N"], ["new_doc_at", "새 문서 (이름·위치 지정)…", "Ctrl+Shift+N"], ["open_file", "파일 열기…", "Ctrl+O"], ["save", "저장", "Ctrl+S"], "-", ["settings", "설정…", "Ctrl+,"], ["reload", "목록 다시 읽기", "F5"], ["sync_now", "지금 동기화"], "-",
     ["close_tab", "탭 닫기", "Ctrl+W"], ["close_others", "다른 탭 모두 닫기"], ["close_all", "모든 탭 닫기", "Ctrl+Shift+W"], ["reopen_tab", "닫은 탭 다시 열기", "Ctrl+Shift+T"], "-", ["quit", "끝내기", "Ctrl+Q"]]],
   ["편집", [["find", "목록 검색", "Ctrl+K"], ["find_in_doc", "문서에서 찾기", "Ctrl+F"], ["find_next", "다음 찾기", "F3"], ["find_prev", "이전 찾기", "Shift+F3"], "-",
     ["copy_path", "문서 경로 복사", "Ctrl+Shift+C"]]],
   ["보기", [["palette", "명령 팔레트…", "Ctrl+Shift+P"], "-", ["toggle_side", "목록 보이기/숨기기", "Ctrl+B"], "-", ["tab_list", "열린 탭 목록…", "Ctrl+Shift+A"], ["next_tab", "다음 탭", "Ctrl+PageDown"], ["prev_tab", "이전 탭", "Ctrl+PageUp"], "-",
     ["zoom_in", "확대", "Ctrl+="], ["zoom_out", "축소", "Ctrl+-"], ["zoom_reset", "원래 크기", "Ctrl+0"]]],
-  ["문서", [["toggle_edit", "편집 / 보기 전환", "Ctrl+E"], "-", ["bm_toggle", "책갈피 달기 / 떼기", "Ctrl+D"], ["bm_open", "책갈피 모아 보기…", "Ctrl+Shift+D"], "-", ["open_folder", "담긴 폴더 열기", "Ctrl+Shift+O"],
+  ["문서", [["toggle_edit", "편집 / 보기 전환", "Ctrl+E"], ["rename_cur", "이름 바꾸기…", "F2"], ["move_cur", "이름·위치 정하기…"], "-", ["bm_toggle", "책갈피 달기 / 떼기", "Ctrl+D"], ["bm_open", "책갈피 모아 보기…", "Ctrl+Shift+D"], "-", ["open_folder", "담긴 폴더 열기", "Ctrl+Shift+O"],
     ["open_with", "다른 앱으로 열기", "", [["open_code", "VS Code", "Ctrl+Shift+E"], ["open_browser", "기본 브라우저", "Ctrl+Shift+B"]]], "-", ["reload_tab", "문서 다시 불러오기", "Ctrl+R"]]],
   ["도움말", [["shortcuts", "단축키", "F1"], ["about", "LetsView 정보"]]],
 ];
@@ -2190,11 +2283,10 @@ ACCEL.set("Ctrl+Tab", "next_tab");
 const docTab = () => { const t = activeTab(); return t && !t.special ? t : null; };
 const PAL_EXTRA = {
   open_doc: ["문서 열기…", "", () => palOpen("doc")],
-  rename_cur: ["현재 문서 이름 바꾸기…", "", () => renameDoc(docTab().doc), () => docTab() && !docTab().dirty],
   trash_cur: ["현재 문서 휴지통으로 옮기기…", "", () => trashDoc(docTab().doc), () => !!docTab()],
 };
 const PAL_TOP = ["new_doc", "open_doc", "open_file", "save", "trash_cur", "rename_cur", "toggle_edit", "close_tab", "reopen_tab", "find", "find_in_doc", "settings"];
-const PAL_NEEDS_DOC = new Set(["bm_toggle", "save", "toggle_edit", "copy_path", "open_folder", "open_code", "open_browser", "reload_tab", "find_next", "find_prev"]);
+const PAL_NEEDS_DOC = new Set(["rename_cur", "move_cur", "bm_toggle", "save", "toggle_edit", "copy_path", "open_folder", "open_code", "open_browser", "reload_tab", "find_next", "find_prev"]);
 function palCommands() {
   const byId = new Map(Object.entries(PAL_EXTRA).map(([id, [l, ac, run, ok]]) => [id, { id, l, ac, run, ok }]));
   for (const [, items] of MENUS)

@@ -90,7 +90,9 @@ letsview path/to/doc.md  # 문서 열기(이미 떠 있으면 그 창에 탭으�
 | Ctrl+PgDn / Ctrl+PgUp | 다음 / 이전 탭 |
 | Ctrl+Shift+A | 열린 탭 목록 |
 | Ctrl+E · Ctrl+S | 편집 / 보기 전환 · 저장 |
-| Ctrl+N | 새 문서 |
+| Ctrl+N | 새 문서 바로 시작(이름·위치는 나중에 F2, 아무것도 안 쓰고 닫으면 지움) |
+| Ctrl+Shift+N | 새 문서 — 이름·위치를 먼저 정하고 만들기 |
+| F2 | 이름 바꾸기 · 바로 시작한 문서는 이름·위치 정하기 |
 | Ctrl+R · F5 | 문서 다시 불러오기 · 목록 다시 읽기 |
 | Ctrl+Shift+O / E / B | 폴더 · VS Code · 브라우저로 열기 |
 | Ctrl+= / Ctrl+- / Ctrl+0 | 확대 / 축소 / 원래 크기 |

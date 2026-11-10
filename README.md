@@ -90,7 +90,9 @@ The default document folder is `~/reports`. Add, remove or reorder folders in **
 | Ctrl+PgDn / Ctrl+PgUp | Next / previous tab |
 | Ctrl+Shift+A | List of open tabs |
 | Ctrl+E · Ctrl+S | Toggle edit / view · save |
-| Ctrl+N | New document |
+| Ctrl+N | Start a new document right away (name and place later with F2; discarded if closed untouched) |
+| Ctrl+Shift+N | New document — choose name and place first |
+| F2 | Rename · name and place for a just-started document |
 | Ctrl+R · F5 | Reload document · rescan list |
 | Ctrl+Shift+O / E / B | Open folder · VS Code · browser |
 | Ctrl+= / Ctrl+- / Ctrl+0 | Zoom in / out / reset |
