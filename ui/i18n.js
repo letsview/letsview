@@ -85,7 +85,7 @@
     "일반": "General", "목록·검색": "List & search", "외부 프로그램": "External programs", "화면": "Display",
     "목록·검색·감시 대상. 위에서부터 훑고, 겹친 폴더의 문서는 앞 폴더에 한 번만. 경로에 ~ 사용 가능": "Listed, searched and watched. Scanned top to bottom; documents in overlapping folders appear once, under the first. ~ is allowed in paths",
     "지난 탭 복원": "Restore last tabs", "시작할 때 지난번 열어 둔 탭을 다시 연다": "Reopen the tabs from last time on startup",
-    "탭 개수 상한": "Tab limit", "0 = 끔. 넘으면 가장 오래 안 본 탭부터 닫는다(저장 안 된 탭·설정 탭 제외)": "0 = off. Over the limit, the least recently viewed tabs close first (unsaved and Settings tabs excluded)",
+    "탭 개수 상한": "Tab limit", "안 본 탭 내리기(분)": "Unload unviewed tabs (min)", "0 = 끔. 이만큼 안 본 탭은 문서를 내려 메모리를 돌려준다. 다시 누르면 읽고 보던 자리로 간다(편집 중인 탭 제외)": "0 = off. Tabs not viewed for this long release their document to free memory; they reload at the same scroll position when you return (tabs being edited excluded)", "0 = 끔. 넘으면 가장 오래 안 본 탭부터 닫는다(저장 안 된 탭·설정 탭 제외)": "0 = off. Over the limit, the least recently viewed tabs close first (unsaved and Settings tabs excluded)",
     "제외 패턴": "Exclude patterns", "한 줄에 하나. 파일·폴더 이름에 맞춘다(* ? 와일드카드, 대소문자 무시)": "One per line, matched against file and folder names (* ? wildcards, case-insensitive)",
     "목록에 넣을 형식": "Formats to list", "끈 형식은 목록·검색에서 빠진다": "Unchecked formats are left out of the list and search",
     "이미지 (png·jpg·gif·svg·webp)": "Images (png·jpg·gif·svg·webp)",

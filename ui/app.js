@@ -268,8 +268,22 @@ i.onload=function(){parent.postMessage({lvImg:1,w:i.naturalWidth,h:i.naturalHeig
 i.onerror=function(){document.body.innerHTML='<p style="color:#f85149;font-family:sans-serif">${tx("이미지를 열 수 없음")}</p>'};
 i.onclick=function(){document.body.classList.toggle('full')}<\/script><script>${FIND_JS}<\/script></body>`;
 
+// ── 보이지 않는 탭은 읽지 않는다 — 문서마다 화면 메모리를 수~50 MB 쓴다(11-10 측정: 탭 8 개 복원 249 MB, 탭 0 개 92 MB).
+// 숨은 탭의 load 는 '읽을 것'으로 표시만 하고 틀을 비운다. 탭을 보일 때(showPane) 읽고, 보던 스크롤 자리로 돌려놓는다.
+function unloadFrame(tab) {
+  tab.loaded = false;
+  tab.frame.removeAttribute("srcdoc");
+  tab.frame.src = "about:blank";
+}
 async function load(tab, bust) {
   if (tab.special) return;
+  if (tab.path !== ACTIVE || tab.mode !== "view") {
+    tab.pending = { bust: !!(bust || tab.pending?.bust) };
+    if (tab.loaded) unloadFrame(tab);
+    return;
+  }
+  tab.pending = null;
+  tab.loaded = true;
   const d = tab.doc;
   if (d.kind === "image") {
     tab.frame.removeAttribute("src");
@@ -297,7 +311,7 @@ function pinTab(t) {
   renderTabs();
   persist();
 }
-function openDoc(d, preview = false) {
+function openDoc(d, preview = false, background = false) {
   let t = tabOf(d.path);
   if (t) {
     if (!preview) pinTab(t);
@@ -307,7 +321,7 @@ function openDoc(d, preview = false) {
   const pv = preview && TABS.find((x) => x.preview);
   if (pv && !pv.dirty && pv.mode === "view" && !pv.ed) {
     // 지금 미리보기 탭의 내용을 바꾼다(같은 자리·같은 틀)
-    Object.assign(pv, { path: d.path, doc: d, gone: false, conflict: false, base: 0, imgDims: null, find: null });
+    Object.assign(pv, { path: d.path, doc: d, gone: false, conflict: false, base: 0, imgDims: null, find: null, scroll: null, loaded: false, pending: null });
     load(pv);
     activate(d.path);
     return pv;
@@ -319,19 +333,21 @@ function openDoc(d, preview = false) {
     frame.addEventListener("load", () => {
       frame.dataset.loaded = "1";
       const t = TABS.find((x) => x.frame === frame);
+      if (t?.loaded && t.scroll) { try { frame.contentWindow.postMessage({ lvDo: "scrollTo", x: t.scroll[0], y: t.scroll[1] }, "*"); } catch {} }
       if (t && t.mode === "view") refindOnLoad(t); // 다시 불러오면 칠이 사라진다
     });
     $("frames").appendChild(frame);
     t = { path: d.path, doc: d, frame, gone: false, mode: "view", ed: null, base: 0, dirty: false, conflict: false, preview };
     TABS.push(t);
-    load(t);
+    load(t); // 보이지 않으면(배경 열기) 읽기를 미룬다
   }
-  activate(d.path);
+  if (!background) activate(d.path);
   return t;
 }
 
 function showPane(t, on) {
   const show = on && t.mode === "view";
+  if (show && (t.pending || !t.loaded) && !t.special) { load(t, t.pending?.bust); }
   const wasHidden = t.frame.hidden;
   t.frame.hidden = !show;
   if (t.ed) t.ed.box.hidden = !(on && t.mode === "edit");
@@ -801,6 +817,7 @@ const FIELDS = [
     { k: "roots", t: "roots", l: "문서 폴더", h: "목록·검색·감시 대상. 위에서부터 훑고, 겹친 폴더의 문서는 앞 폴더에 한 번만. 경로에 ~ 사용 가능" },
     { k: "restore_tabs", t: "bool", l: "지난 탭 복원", h: "시작할 때 지난번 열어 둔 탭을 다시 연다" },
     { k: "max_tabs", t: "num", l: "탭 개수 상한", h: "0 = 끔. 넘으면 가장 오래 안 본 탭부터 닫는다(저장 안 된 탭·설정 탭 제외)", min: 0, max: 200 },
+    { k: "unload_after_min", t: "num", l: "안 본 탭 내리기(분)", h: "0 = 끔. 이만큼 안 본 탭은 문서를 내려 메모리를 돌려준다. 다시 누르면 읽고 보던 자리로 간다(편집 중인 탭 제외)", min: 0, max: 1440 },
   ]],
   ["목록·검색", [
     { k: "exclude", t: "lines", l: "제외 패턴", h: "한 줄에 하나. 파일·폴더 이름에 맞춘다(* ? 와일드카드, 대소문자 무시)" },
@@ -1127,6 +1144,24 @@ function refindOnLoad(t) {
   const st = t.find;
   if (st?.open && st.q && canFind(t)) findSend(0, t);
 }
+// 문서가 알려 주는 스크롤 자리(탭을 내렸다 다시 읽을 때 돌아갈 곳)
+window.addEventListener("message", (e) => {
+  if (!e.data?.lvScroll) return;
+  const t = TABS.find((x) => x.frame.contentWindow === e.source);
+  if (t) t.scroll = [e.data.x, e.data.y];
+});
+// 오래 안 본 탭 내리기 — 1 분마다 본다. 편집 중·미리보기 고치는 중·설정 탭은 두고, 보기 탭의 문서만 내린다
+setInterval(() => {
+  const min = CONF?.unload_after_min || 0;
+  if (!min) return;
+  const old = Date.now() - min * 60000;
+  for (const t of TABS) {
+    if (t.special || t.path === ACTIVE || t.mode !== "view" || !t.loaded || (t.seen || 0) > old) continue;
+    unloadFrame(t);
+    t.pending = { bust: false };
+    uiLog(`탭 내림: ${t.path}`);
+  }
+}, 60000);
 window.addEventListener("message", (e) => {
   const d = e.data;
   if (d && d.lvImg) {
@@ -2710,7 +2745,7 @@ function setTitle(t) {
   for (const p of CONF.restore_tabs ? store.get(LS.tabs) || [] : []) {
     if (p === SETTINGS) { openSettings(); continue; }
     const d = byPath.get(p) || (await docAt(p));
-    if (d) openDoc(d, p === prevPreview);
+    if (d) openDoc(d, p === prevPreview, true); // 복원은 배경으로 — 지금 볼 탭만 읽는다
   }
   const first = await invoke("initial_path");
   const d0 = first && byPath.get(first);

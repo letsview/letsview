@@ -80,6 +80,8 @@ struct Config {
     restore_tabs: bool,
     /// 열린 탭 수 상한(0 = 끔). 넘으면 가장 오래 안 본 탭부터 닫는다(저장 안 된 탭·설정 탭 제외)
     max_tabs: u32,
+    /// 이만큼(분) 안 본 탭은 문서를 내려 메모리를 돌려준다(0 = 끔). 다시 누르면 읽고 스크롤 자리로 간다(편집 중·설정 탭 제외)
+    unload_after_min: u32,
     /// 목록 글꼴 이름(빈 값 = 앱 기본)과 크기(px, 제목 줄 기준 — 경로·요약 줄은 비율대로)
     list_font: String,
     list_font_size: u32,
@@ -110,6 +112,7 @@ impl Default for Config {
             code_autodetect: false,
             restore_tabs: true,
             max_tabs: 0,
+            unload_after_min: 10,
             list_font: String::new(),
             list_font_size: 14,
             body_font: String::new(),
@@ -356,6 +359,9 @@ fn apply_patch(cur: &Config, patch: &serde_json::Value) -> Result<Config, String
     }
     if c.max_tabs > 200 {
         return bad("탭 개수 상한(0–200)");
+    }
+    if c.unload_after_min > 1440 {
+        return bad("안 본 탭 내리기(0–1440분)");
     }
     if !(10..=24).contains(&c.list_font_size) {
         return bad("목록 글꼴 크기(10–24)");
@@ -696,6 +702,7 @@ if(c&&!e.shiftKey&&!e.altKey&&/^[acvxzy]$/i.test(k))return;
 if(k==='Control'||k==='Shift'||k==='Alt'||k==='Meta')return;
 e.preventDefault();parent.postMessage({lvKey:1,key:k,code:e.code,ctrl:c,shift:e.shiftKey,alt:e.altKey},'*');},true);
 document.addEventListener('mousedown',function(){parent.postMessage({lvClick:1},'*');},true);
+var __lvSt=0;addEventListener('scroll',function(){clearTimeout(__lvSt);__lvSt=setTimeout(function(){parent.postMessage({lvScroll:1,x:scrollX,y:scrollY},'*');},250);},{passive:true});
 document.addEventListener('contextmenu',function(e){var t=e.target;if(t.closest&&t.closest('input,textarea,select,[contenteditable]'))return;e.preventDefault();
 var a=t.closest&&t.closest('a[href]'),im=t.closest&&t.closest('img'),sv=t.closest&&t.closest('svg');while(sv&&sv.ownerSVGElement)sv=sv.ownerSVGElement;window.__lvSvg=sv||null;
 parent.postMessage({lvCtx:1,x:e.clientX,y:e.clientY,sel:String(getSelection()),link:a?a.href:'',img:im?im.src:'',svg:!!sv},'*');},true);
@@ -716,6 +723,7 @@ if(d.lvDo==='selectAll'&&document.body)getSelection().selectAllChildren(document
 else if(d.lvDo==='imgToggle'&&document.body)document.body.classList.toggle('full');
 else if(d.lvDo==='svgGet'){var o=null;try{if(window.__lvSvg&&window.__lvSvg.isConnected)o=svgOut(window.__lvSvg);}catch(x){}parent.postMessage({lvSvg:1,svg:o},'*');}
 else if(d.lvDo==='back')history.back();
+else if(d.lvDo==='scrollTo')scrollTo(d.x||0,d.y||0);
 else if(d.lvDo==='repaint'){var x=scrollX,y=scrollY,dy=y>0?-1:1;scrollTo(x,y+dy);scrollTo(x,y);var r=document.documentElement;r.style.opacity='0.999';requestAnimationFrame(function(){r.style.opacity='';});}});
 window.addEventListener('message',function(e){var d=e.data;if(!d||!d.lvFind)return;
 if(d.lvFind==='clear')clear();else if(d.q!==last){build(d.q);go(1);}else if(d.dir)go(d.dir);
