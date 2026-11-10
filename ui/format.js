@@ -12,6 +12,7 @@
     ["strike", "<s>S</s>", "취소선"],
     ["code", I('<path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5"/>'), "인라인 코드"],
     ["link", I('<path d="M6.5 9.5a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8M9.5 6.5a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.8-.8"/>'), "링크"],
+    ["image", I('<rect x="1.8" y="2.5" width="12.4" height="11" rx="1.4"/><circle cx="5.6" cy="6.2" r="1.1"/><path d="m2.2 12.2 3.9-3.9 2.6 2.6 1.8-1.8 3.3 3.3"/>'), "그림 넣기"],
     "|",
     ["h1", "H1", "제목 1"],
     ["h2", "H2", "제목 2"],
@@ -99,6 +100,7 @@
       block(ta, t, [2, 2 + h[0].length]);
     },
     hr: (ta) => block(ta, "---"),
+    image: (ta) => window.lvPickImage?.(ta),
   };
   // 제목: 같은 단계면 떼고, 다른 단계면 바꾼다
   function heading(ta, n) {
@@ -137,6 +139,7 @@
       block(ta, t, [18, 18 + h[0].length]);
     },
     hr: (ta) => block(ta, "<hr>"),
+    image: (ta) => window.lvPickImage?.(ta),
   };
   function wrapLine(ta, name) {
     const [a, b] = lineRange(ta);
@@ -231,5 +234,19 @@
     H.reset();
     return H;
   }
-  window.EditFormat = { toolbarHtml, apply, history };
+  // 그림 넣기 — items = [{rel, alt}] (rel = 문서 기준 상대 경로). 선택한 글자가 있으면 첫 그림의 설명이 된다.
+  // 한 그림 = 한 단락(앞뒤 빈 줄). 띄어쓰기·괄호가 든 경로는 Markdown 에서 <…> 로 감싼다.
+  function insertImages(ta, kind, items) {
+    if (!items.length) return;
+    const sel = ta.value.slice(ta.selectionStart, ta.selectionEnd).trim();
+    const one = (x, i) => {
+      const alt = (i === 0 && sel) || x.alt;
+      if (kind === "html") return `<img src="${esc2(x.rel)}" alt="${esc2(alt)}">`;
+      const src = /[\s()<>]/.test(x.rel) ? `<${x.rel}>` : x.rel;
+      return `![${alt.replace(/[[\]]/g, "\\$&")}](${src})`;
+    };
+    if (ta._hist) ta._hist.nextKind = "fmt";
+    block(ta, items.map(one).join("\n\n"));
+  }
+  window.EditFormat = { toolbarHtml, apply, history, insertImages };
 })();

@@ -551,7 +551,7 @@ fn scan() -> Vec<Doc> {
             }
             let name = e.file_name().to_string_lossy().to_string();
             let Some(kind) = doc_kind(&name) else { continue };
-            if !conf.formats.iter().any(|f| f == kind) || excluded(&name, &conf) || !seen.insert(e.path().to_path_buf()) {
+            if !conf.formats.iter().any(|f| f == kind) || excluded(&name, &conf) || (kind == "image" && in_assets_dir(e.path())) || !seen.insert(e.path().to_path_buf()) {
                 continue;
             }
             let Ok(meta) = e.metadata() else { continue };
@@ -871,6 +871,70 @@ fn editable(p: &Path) -> Result<(), String> {
     } else {
         Err("편집할 수 있는 형식이 아님(.md·.html·.txt)".into())
     }
+}
+
+// ── 문서에 넣는 그림 ─────────────────────────────────────────────────────
+// 그림은 문서 옆 `<문서 이름>.assets/` 폴더에 둔다(Typora 방식). 이 폴더 안 그림은 목록에 따로 올리지 않는다.
+const ASSET_EXTS: [&str; 6] = ["png", "jpg", "jpeg", "gif", "svg", "webp"];
+
+/// 그림이 문서 딸림 폴더(`*.assets`) 안에 있는가
+fn in_assets_dir(p: &Path) -> bool {
+    p.parent().and_then(|d| d.file_name()).is_some_and(|n| n.to_string_lossy().to_lowercase().ends_with(".assets"))
+}
+
+/// 파일 이름을 안전하게: 경로 구분·제어 문자를 빼고, 확장자가 그림이 아니면 거부
+fn asset_name(name: &str) -> Result<String, String> {
+    let base = name.rsplit(['/', '\\']).next().unwrap_or("").trim();
+    let clean: String = base.chars().map(|c| if c.is_control() || r#":*?"<>|"#.contains(c) { '_' } else { c }).collect();
+    let clean = clean.trim_start_matches('.').to_string();
+    let ext = clean.rsplit_once('.').map(|x| x.1.to_lowercase()).unwrap_or_default();
+    if clean.is_empty() || !ASSET_EXTS.contains(&ext.as_str()) {
+        return Err(format!("그림 파일만 넣을 수 있음(png·jpg·gif·svg·webp): {name}"));
+    }
+    Ok(clean)
+}
+
+/// 문서 딸림 폴더에 그림을 쓰고 문서 기준 상대 경로를 돌려준다.
+/// 같은 이름이 있으면 내용이 같을 때 그대로 쓰고, 다르면 `이름-2.png` 처럼 번호를 붙인다.
+fn put_asset(doc: &str, name: &str, data: &[u8]) -> Result<String, String> {
+    let doc = in_reports(doc)?;
+    editable(&doc)?;
+    let stem = doc.file_stem().map(|s| s.to_string_lossy().into_owned()).ok_or("문서 이름이 없음")?;
+    let folder = format!("{stem}.assets");
+    let dir = doc.parent().ok_or("문서 폴더가 없음")?.join(&folder);
+    let name = asset_name(name)?;
+    let (s, e) = name.rsplit_once('.').unwrap();
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut n = 1;
+    loop {
+        let file = if n == 1 { name.clone() } else { format!("{s}-{n}.{e}") };
+        let path = dir.join(&file);
+        match fs::read(&path) {
+            Ok(old) if old == data => return Ok(format!("{folder}/{file}")),
+            Ok(_) => n += 1,
+            Err(_) => {
+                fs::write(&path, data).map_err(|e| e.to_string())?;
+                return Ok(format!("{folder}/{file}"));
+            }
+        }
+    }
+}
+
+/// 붙여넣은 그림(바이트) 저장 — 본문은 날 바이트, 문서 경로·파일 이름은 머리(x-doc·x-name, %인코딩)로 받는다
+#[tauri::command]
+fn save_asset(request: tauri::ipc::Request<'_>) -> Result<String, String> {
+    let tauri::ipc::InvokeBody::Raw(data) = request.body() else { return Err("그림 바이트가 아님".into()) };
+    let h = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).map(pct_decode).ok_or(format!("{k} 없음"));
+    put_asset(&h("x-doc")?, &h("x-name")?, data)
+}
+
+/// 고르거나 끌어 놓은 그림 파일을 문서 딸림 폴더로 복사
+#[tauri::command]
+fn copy_asset(doc: String, src: String) -> Result<String, String> {
+    let name = Path::new(&src).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    asset_name(&name)?;
+    let data = fs::read(&src).map_err(|e| format!("{src}: {e}"))?;
+    put_asset(&doc, &name, &data)
 }
 
 /// 편집기용 원문
@@ -1528,7 +1592,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            list_docs, search, render_md, find_js, render_md_text, open_with, initial_path, watch_status,
+            list_docs, search, render_md, save_asset, copy_asset, find_js, render_md_text, open_with, initial_path, watch_status,
             read_text, write_text, create_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts, external_doc, app_info
         ])
         .run(tauri::generate_context!())
@@ -1742,6 +1806,28 @@ mod tests {
         assert!(rename_doc(n.clone(), " ".into()).is_err(), "빈 이름");
         assert!(rename_doc("/etc/hostname".into(), "h".into()).is_err(), "폴더 밖");
         assert!(trash_doc("/etc/hostname".into()).is_err(), "폴더 밖은 휴지통도 거부");
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn assets_saved_beside_doc_and_hidden_from_list() {
+        let tmp = std::env::temp_dir().join(format!("letsview-asset-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        fs::write(tmp.join("노트 1.md"), "# 노트").unwrap();
+        fs::write(tmp.join("top.png"), b"x").unwrap();
+        let _g = use_root(&tmp);
+        let doc = tmp.join("노트 1.md").to_string_lossy().into_owned();
+        assert_eq!(put_asset(&doc, "shot.png", b"aa").unwrap(), "노트 1.assets/shot.png");
+        assert_eq!(put_asset(&doc, "shot.png", b"aa").unwrap(), "노트 1.assets/shot.png", "같은 내용이면 그대로");
+        assert_eq!(put_asset(&doc, "../x/shot.png", b"bb").unwrap(), "노트 1.assets/shot-2.png", "경로는 떼고 다른 내용이면 번호");
+        assert!(put_asset(&doc, "evil.sh", b"cc").is_err(), "그림만");
+        assert!(put_asset(tmp.join("top.png").to_str().unwrap(), "a.png", b"dd").is_err(), "그림 문서에는 못 넣음");
+        let names: Vec<String> = scan().into_iter().map(|d| d.rel).collect();
+        assert!(names.contains(&"top.png".to_string()) && !names.iter().any(|n| n.contains(".assets/")), "{names:?}");
+        // 띄어쓰기 든 경로는 <…> 로 넣는다 — 렌더 결과는 %20 으로 인코딩된 src
+        let html = md_to_html("![a](<노트 1.assets/shot.png>)");
+        assert!(html.contains(r#"src="%EB%85%B8%ED%8A%B8%201.assets/shot.png""#), "{html}");
         let _ = fs::remove_dir_all(&tmp);
     }
 

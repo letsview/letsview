@@ -64,6 +64,7 @@ const KIND_OF = (p) => { const e = p.split(".").pop().toLowerCase(); return e ==
 const MD_CSS = `<style>
 :focus,:focus-visible{outline:none}
 body{margin:0;padding:24px 28px;font:15px/1.65 'Noto Sans CJK KR','Malgun Gothic',system-ui,sans-serif;color:#1d232b;background:#fff;max-width:980px}
+img{max-width:100%;height:auto}.lv-broken{display:inline-block;margin:4px 0;padding:6px 10px;border:1px dashed currentColor;border-radius:4px;opacity:.65;font-size:.88em;overflow-wrap:anywhere} /* 넓은 그림은 본문 폭에 맞춰 줄인다 · 못 찾은 그림 자리 */
 h1{font-size:1.6em;border-bottom:1px solid #d9dee5;padding-bottom:6px}h2{font-size:1.2em;border-bottom:1px solid #d9dee5;padding-bottom:4px;margin-top:28px}h3{font-size:1em} /* GitHub 처럼 제목 1·2 에 밑줄 */
 table{border-collapse:collapse;margin:8px 0;font-size:.93em}th,td{border:1px solid #d9dee5;padding:5px 8px;vertical-align:top}th{background:#f6f8fa}
 code{font-family:ui-monospace,monospace;font-size:.9em;background:#f3f5f8;padding:1px 4px;border-radius:3px}
@@ -114,7 +115,10 @@ b.onclick=function(){parent.postMessage({lvCopy:c.textContent},'*');};c.parentNo
 });})();<\/script>`;
 // 설정 '본문 글꼴' — MD_CSS 뒤에 덮어쓴다(제목·표는 em 이라 본문 크기를 따라간다)
 const mdFontCss = () => !CONF ? "" : `<style>body{${CONF.body_font ? `font-family:${cssFont(CONF.body_font)};` : ""}font-size:${CONF.body_font_size || 15}px}</style>`;
-const mdPage = (body, base) => `<!doctype html><meta charset="utf-8">${base ? `<base href="${base}">` : ""}${MD_CSS}${mdFontCss()}${body.includes('class="language-mermaid"') ? MERMAID_CSS : ""}${hasMath(body) ? katexHead() : ""}${hasCode(body) ? hljsHead() : ""}<body>${body}${body.includes('class="language-mermaid"') ? mermaidRun() : ""}${hasMath(body) ? katexRun() : ""}${hasCode(body) ? hljsRun() : ""}<script>${FIND_JS}<\/script></body>`;
+// 못 찾은 그림은 깨진 표시 대신 설명·경로를 적은 자리로 바꾼다(문서 쓰는 사람이 무엇이 빠졌는지 보게)
+const brokenImgJs = () => `<script>(function(){var L=${JSON.stringify(tx("그림을 찾을 수 없음"))};function b(i){if(i.dataset.lvBroken||!i.getAttribute('src'))return;i.dataset.lvBroken=1;var s=document.createElement('span');s.className='lv-broken';s.textContent=L+': '+(i.alt?i.alt+' — ':'')+(function(u){try{return decodeURIComponent(u)}catch(_){return u}})(i.getAttribute('src'));i.replaceWith(s);}
+document.addEventListener('error',function(e){if(e.target.tagName==='IMG')b(e.target)},true);document.addEventListener('DOMContentLoaded',function(){for(var i of [].slice.call(document.images))if(i.complete&&!i.naturalWidth)b(i)})})()<\/script>`;
+const mdPage = (body, base) => `<!doctype html><meta charset="utf-8">${base ? `<base href="${base}">` : ""}${MD_CSS}${brokenImgJs()}${mdFontCss()}${body.includes('class="language-mermaid"') ? MERMAID_CSS : ""}${hasMath(body) ? katexHead() : ""}${hasCode(body) ? hljsHead() : ""}<body>${body}${body.includes('class="language-mermaid"') ? mermaidRun() : ""}${hasMath(body) ? katexRun() : ""}${hasCode(body) ? hljsRun() : ""}<script>${FIND_JS}<\/script></body>`;
 
 function toast(msg) {
   const t = $("toast");
@@ -493,6 +497,65 @@ function preview(t) {
   }, 300);
 }
 
+// ── 편집기 그림 넣기: 그림은 문서 옆 `<문서 이름>.assets/` 에 저장하고 상대 경로로 넣는다 ──
+const IMG_RE = /\.(png|jpe?g|gif|svg|webp)$/i;
+const IMG_TYPE_EXT = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp", "image/svg+xml": "svg" };
+const stamp = () => { const d = new Date(), z = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`; };
+const altOf = (rel) => rel.split("/").pop().replace(/\.[^.]+$/, "");
+async function copyImages(t, paths) {
+  const items = [];
+  for (const src of paths) {
+    try { const rel = await invoke("copy_asset", { doc: t.path, src }); items.push({ rel, alt: altOf(rel) }); }
+    catch (e) { toast(String(e)); }
+  }
+  return items;
+}
+function insertImages(t, items) {
+  if (!items.length) return;
+  EditFormat.insertImages(t.ed.ta, t.doc.kind, items);
+  toast(tx("그림 {n}개를 넣었습니다", { n: items.length }));
+}
+// 도구 막대 '그림 넣기' — 파일을 골라 복사
+window.lvPickImage = async (ta) => {
+  const t = TABS.find((x) => x.ed?.ta === ta);
+  if (!t) return;
+  const ps = await window.__TAURI__.dialog.open({
+    multiple: true,
+    defaultPath: t.path.slice(0, t.path.lastIndexOf("/")),
+    filters: [{ name: tx("그림"), extensions: ["png", "jpg", "jpeg", "gif", "svg", "webp"] }],
+  });
+  const list = (ps == null ? [] : Array.isArray(ps) ? ps : [ps]).map((p) => (typeof p === "string" ? p : p.path));
+  ta.focus();
+  insertImages(t, await copyImages(t, list));
+};
+// 붙여넣기 — 스크린샷(그림 바이트) 또는 파일 관리자에서 복사한 그림 파일
+async function pasteImages(t, e) {
+  const cd = e.clipboardData;
+  if (!cd) return;
+  const files = [...cd.files].filter((f) => IMG_TYPE_EXT[f.type]);
+  const uris = files.length ? [] : (cd.getData("text/uri-list") || "").split(/\r?\n/).filter((u) => u.startsWith("file://") && IMG_RE.test(u));
+  if (!files.length && !uris.length) return;
+  e.preventDefault();
+  const items = [];
+  for (const f of files) {
+    const name = f.name && !/^image\.\w+$/i.test(f.name) && IMG_RE.test(f.name) ? f.name : `image-${stamp()}.${IMG_TYPE_EXT[f.type]}`;
+    try {
+      const rel = await invoke("save_asset", new Uint8Array(await f.arrayBuffer()), { headers: { "x-doc": encodeURIComponent(t.path), "x-name": encodeURIComponent(name) } });
+      items.push({ rel, alt: altOf(rel) });
+    } catch (err) { toast(String(err)); }
+  }
+  items.push(...(await copyImages(t, uris.map((u) => decodeURIComponent(new URL(u).pathname)))));
+  insertImages(t, items);
+}
+// 끌어 놓기 — 창에 떨군 파일은 Tauri 가 경로로 넘긴다. 편집 중인 탭이면 그림을 커서 자리에 넣는다
+listen("tauri://drag-drop", async (e) => {
+  const t = activeTab();
+  const paths = (e.payload?.paths || []).filter((p) => IMG_RE.test(p));
+  if (!t || t.special || t.mode !== "edit" || !paths.length) return;
+  t.ed.ta.focus();
+  insertImages(t, await copyImages(t, paths));
+});
+
 async function enterEdit(t) {
   pinTab(t); // 편집하면 탭 확정
   if (!t.ed) {
@@ -519,6 +582,7 @@ async function enterEdit(t) {
         t.autosave = setTimeout(() => t.dirty && save(t, true), 1500);
       }
     });
+    t.ed.ta.addEventListener("paste", (e) => pasteImages(t, e));
     t.ed.ta.addEventListener("keydown", (e) => {
       if (e.key === "Tab" && !e.ctrlKey) {
         e.preventDefault();
