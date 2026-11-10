@@ -89,6 +89,13 @@ function toggleBm(p) {
   toast(on ? tx("책갈피를 달았습니다") : tx("책갈피를 뗐습니다"));
   renderList();
 }
+// 초점 테두리는 키보드로 옮겨 다닐 때만 — 마우스로 누른 버튼, 대화상자를 닫아 초점이 돌아온 버튼에는 그리지 않는다
+// (WebKit 은 Esc·Enter 로 닫은 뒤 돌아온 초점을 :focus-visible 로 본다). Tab·방향키를 누르면 kbd, 누르기(포인터)면 mouse
+document.documentElement.dataset.input = "mouse";
+addEventListener("keydown", (e) => {
+  if (e.key === "Tab" || (e.key.startsWith("Arrow") && !e.target.closest?.("input,textarea,select,[contenteditable]"))) document.documentElement.dataset.input = "kbd";
+}, true);
+addEventListener("pointerdown", () => { document.documentElement.dataset.input = "mouse"; }, true);
 const store = {
   get: (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
   set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
