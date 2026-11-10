@@ -5,7 +5,7 @@ const $ = (id) => document.getElementById(id);
 const win = window.__TAURI__.window.getCurrentWindow();
 // 버튼 SVG 아이콘(index.html 의 svg.i 와 같은 꼴)
 const ICON = {
-  x: '<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>',
+  x: '<svg class="i ix" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3L3 9"/></svg>',
   tabs: '<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.5h11v8h-11zM4.5 2.5h7"/></svg>',
 };
 // 화면 오류는 터미널로(개발·진단용)
