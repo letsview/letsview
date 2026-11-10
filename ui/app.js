@@ -64,7 +64,7 @@ const KIND_OF = (p) => { const e = p.split(".").pop().toLowerCase(); return e ==
 const MD_CSS = `<style>
 :focus,:focus-visible{outline:none}
 body{margin:0;padding:24px 28px;font:15px/1.65 'Noto Sans CJK KR','Malgun Gothic',system-ui,sans-serif;color:#1d232b;background:#fff;max-width:980px}
-img{max-width:100%;height:auto;cursor:zoom-in}a img{cursor:pointer}.lv-lb{position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center;cursor:zoom-out}.lv-lb img{max-width:96vw;max-height:96vh;cursor:zoom-in;background:#fff;box-shadow:0 4px 24px rgba(0,0,0,.5)}.lv-lb.full{display:block;overflow:auto}.lv-lb.full img{max-width:none;max-height:none;margin:16px auto;display:block;cursor:zoom-out} /* 그림 크게 보기 */.lv-broken{display:inline-block;margin:4px 0;padding:6px 10px;border:1px dashed currentColor;border-radius:4px;opacity:.65;font-size:.88em;overflow-wrap:anywhere} /* 넓은 그림은 본문 폭에 맞춰 줄인다 · 못 찾은 그림 자리 */
+img{max-width:100%;height:auto;cursor:zoom-in}a img{cursor:pointer}/* 그림 크게 보기는 앱 창 전체(#lightbox)에서 */.lv-broken{display:inline-block;margin:4px 0;padding:6px 10px;border:1px dashed currentColor;border-radius:4px;opacity:.65;font-size:.88em;overflow-wrap:anywhere} /* 넓은 그림은 본문 폭에 맞춰 줄인다 · 못 찾은 그림 자리 */
 h1{font-size:1.6em;border-bottom:1px solid #d9dee5;padding-bottom:6px}h2{font-size:1.2em;border-bottom:1px solid #d9dee5;padding-bottom:4px;margin-top:28px}h3{font-size:1em} /* GitHub 처럼 제목 1·2 에 밑줄 */
 table{border-collapse:collapse;margin:8px 0;font-size:.93em}th,td{border:1px solid #d9dee5;padding:5px 8px;vertical-align:top}th{background:#f6f8fa}
 code{font-family:ui-monospace,monospace;font-size:.9em;background:#f3f5f8;padding:1px 4px;border-radius:3px}
@@ -116,15 +116,9 @@ b.onclick=function(){parent.postMessage({lvCopy:c.textContent},'*');};c.parentNo
 // 설정 '본문 글꼴' — MD_CSS 뒤에 덮어쓴다(제목·표는 em 이라 본문 크기를 따라간다)
 const mdFontCss = () => !CONF ? "" : `<style>body{${CONF.body_font ? `font-family:${cssFont(CONF.body_font)};` : ""}font-size:${CONF.body_font_size || 15}px}</style>`;
 // 못 찾은 그림은 깨진 표시 대신 설명·경로를 적은 자리로 바꾼다(문서 쓰는 사람이 무엇이 빠졌는지 보게)
-// 그림 크게 보기(마크다운만): 누르면 화면에 맞춰 띄우고, 그림을 한 번 더 누르면 원본 크기(스크롤), 배경·Esc·(맞춤일 때) 휠로 닫는다.
-// 링크로 감싼 그림은 링크 동작 그대로. Esc 는 문서 단축키 전달(FIND_JS)보다 먼저 가로챈다
-const lightboxJs = `<script>(function(){var lb=null;function close(){if(lb){lb.remove();lb=null;}}
-document.addEventListener('click',function(e){var i=e.target;if(lb||i.tagName!=='IMG'||i.closest('a[href]')||e.button!==0)return;e.preventDefault();
-lb=document.createElement('div');lb.className='lv-lb';var c=document.createElement('img');c.src=i.currentSrc||i.src;c.alt=i.alt;lb.appendChild(c);
-lb.addEventListener('click',function(ev){if(ev.target===c){lb.classList.toggle('full');}else close();});
-lb.addEventListener('wheel',function(ev){if(!lb.classList.contains('full')){ev.preventDefault();close();}},{passive:false});
-document.body.appendChild(lb);});
-window.addEventListener('keydown',function(e){if(lb&&e.key==='Escape'){e.preventDefault();e.stopPropagation();close();}},true);})()<\/script>`;
+// 그림 크게 보기(마크다운만): 누른 그림의 주소·자리·크기를 앱에 알리면 앱이 창 전체에 띄운다(#lightbox). 링크로 감싼 그림은 링크 동작 그대로
+const lightboxJs = `<script>document.addEventListener('click',function(e){var i=e.target;if(i.tagName!=='IMG'||i.closest('a[href]')||e.button!==0||!i.naturalWidth)return;e.preventDefault();
+var r=i.getBoundingClientRect();parent.postMessage({lvZoom:1,src:i.currentSrc||i.src,alt:i.alt,w:i.naturalWidth,h:i.naturalHeight,x:r.left,y:r.top,rw:r.width,rh:r.height},'*');});<\/script>`;
 const brokenImgJs = () => `<script>(function(){var L=${JSON.stringify(tx("그림을 찾을 수 없음"))};function b(i){if(i.dataset.lvBroken||!i.getAttribute('src'))return;i.dataset.lvBroken=1;var s=document.createElement('span');s.className='lv-broken';s.textContent=L+': '+(i.alt?i.alt+' — ':'')+(function(u){try{return decodeURIComponent(u)}catch(_){return u}})(i.getAttribute('src'));i.replaceWith(s);}
 document.addEventListener('error',function(e){if(e.target.tagName==='IMG')b(e.target)},true);document.addEventListener('DOMContentLoaded',function(){for(var i of [].slice.call(document.images))if(i.complete&&!i.naturalWidth)b(i)})})()<\/script>`;
 const mdPage = (body, base) => `<!doctype html><meta charset="utf-8">${base ? `<base href="${base}">` : ""}${MD_CSS}${brokenImgJs()}${lightboxJs}${mdFontCss()}${body.includes('class="language-mermaid"') ? MERMAID_CSS : ""}${hasMath(body) ? katexHead() : ""}${hasCode(body) ? hljsHead() : ""}<body>${body}${body.includes('class="language-mermaid"') ? mermaidRun() : ""}${hasMath(body) ? katexRun() : ""}${hasCode(body) ? hljsRun() : ""}<script>${FIND_JS}<\/script></body>`;
@@ -2450,12 +2444,72 @@ document.addEventListener("keyup", (e) => {
   if (e.key === "Alt" && altAlone) { altAlone = false; menuOpen >= 0 ? closeMenu() : openMenu(0, 0); }
 });
 // 문서(iframe) 안에서 누른 단축키 — 문서에 넣은 스크립트가 넘겨 준다(PDF 뷰어 안은 불가)
+// ── 그림 크게 보기(앱 창 전체) — 문서 속 그림 자리에서 커지며 열리고, 닫을 때 그 자리로 돌아간다 ──
+// 그림 누르기 = 화면 맞춤 ↔ 원본 크기(스크롤), 배경·Esc·(맞춤일 때) 휠 = 닫기
+const LB = { el: null, img: null, from: null };
+function lbAnimate(img, from, dur = 260) {
+  // FLIP: 새 자리에서 옛 자리(from)로 되돌린 변환을 주고, 다음 틀에 변환을 풀어 미끄러지게
+  const to = img.getBoundingClientRect();
+  if (!from || !to.width || !to.height) return;
+  img.style.transition = "none";
+  img.style.transform = `translate(${from.left - to.left}px,${from.top - to.top}px) scale(${from.width / to.width},${from.height / to.height})`;
+  img.getBoundingClientRect();
+  img.style.transition = `transform ${dur}ms cubic-bezier(.2,.8,.2,1)`;
+  img.style.transform = "";
+}
+function openLightbox(src, d) {
+  const fr = [...document.querySelectorAll("iframe")].find((f) => f.contentWindow === src);
+  if (!fr || LB.el) return;
+  closePopups();
+  const r = fr.getBoundingClientRect();
+  LB.from = new DOMRect(r.left + d.x, r.top + d.y, d.rw, d.rh);
+  const el = document.createElement("div");
+  el.id = "lightbox";
+  el.tabIndex = -1;
+  const img = new Image();
+  img.src = d.src;
+  img.alt = d.alt || "";
+  img.style.visibility = "hidden"; // 크기를 알기 전(디코드 전)에는 숨겨 두었다가 제자리에서 커지게
+  el.append(img);
+  document.body.append(el);
+  LB.el = el;
+  LB.img = img;
+  el.focus(); // 문서(iframe)에 있던 초점을 가져와 Esc 를 앱이 받는다
+  requestAnimationFrame(() => el.classList.add("on"));
+  img.decode().catch(() => {}).then(() => {
+    if (LB.img !== img) return;
+    img.style.visibility = "";
+    lbAnimate(img, LB.from);
+  });
+  el.addEventListener("click", (e) => {
+    if (e.target !== img) return closeLightbox();
+    const from = img.getBoundingClientRect();
+    el.classList.toggle("full");
+    lbAnimate(img, from, 220);
+  });
+  el.addEventListener("wheel", (e) => { if (!el.classList.contains("full")) { e.preventDefault(); closeLightbox(); } }, { passive: false });
+}
+function closeLightbox() {
+  const { el, img, from } = LB;
+  if (!el) return;
+  LB.el = LB.img = null;
+  el.classList.remove("on");
+  const to = img.getBoundingClientRect();
+  img.style.transition = "transform 220ms cubic-bezier(.4,0,.2,1)";
+  img.style.transformOrigin = "0 0";
+  img.style.transform = `translate(${from.left - to.left}px,${from.top - to.top}px) scale(${from.width / to.width},${from.height / to.height})`;
+  setTimeout(() => el.remove(), 230);
+}
+window.addEventListener("keydown", (e) => { if (LB.el && e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); closeLightbox(); } }, true);
+
 window.addEventListener("message", (e) => {
   const d = e.data;
   if (d && d.lvClick) return closePopups();
   if (d && typeof d.lvCopy === "string") return copyText(d.lvCopy, tx("복사됨")); // 코드 블록 복사 버튼
   if (d && d.lvCtx) return openDocCtx(e.source, d);
+  if (d && d.lvZoom) return openLightbox(e.source, d);
   if (!d || !d.lvKey) return;
+  if (LB.el && d.key === "Escape") return closeLightbox();
   if (ctxKey(d) || menuKey(d)) return;
   if (d.key === "Escape") {
     if (!$("palette").hidden) palClose(); // 초점이 문서 안에 있을 때의 Esc

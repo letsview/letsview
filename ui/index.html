@@ -243,6 +243,12 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 ::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--mut) 35%,transparent);border-radius:6px;border:2px solid transparent;background-clip:padding-box}
 ::-webkit-scrollbar-thumb:hover{background-color:color-mix(in srgb,var(--mut) 60%,transparent)}
 ::-webkit-scrollbar-corner{background:transparent}
+/* 그림 크게 보기 — 창 전체. 그림은 transform-origin 0 0 기준으로 문서 속 자리에서 커진다 */
+#lightbox{position:fixed;inset:0;z-index:10000;display:grid;overflow:hidden;background:rgba(0,0,0,0);transition:background .22s;cursor:zoom-out;outline:none}
+#lightbox.on{background:rgba(0,0,0,.86)}
+#lightbox img{margin:auto;max-width:calc(100vw - 48px);max-height:calc(100vh - 48px);width:auto;height:auto;transform-origin:0 0;cursor:zoom-in;background:#fff;box-shadow:0 6px 30px rgba(0,0,0,.45)}
+#lightbox.full{overflow:auto}
+#lightbox.full img{max-width:none;max-height:none;margin:auto;cursor:zoom-out}
 /* 앱이 직접 그리는 툴팁(WebKitGTK 기본 툴팁은 옆 버튼으로 옮겨 가면 자리를 못 고친다) */
 #tip{position:fixed;z-index:9999;pointer-events:none;max-width:420px;padding:3px 8px;border-radius:4px;font-size:12px;line-height:1.45;background:var(--fg);color:var(--bg);white-space:pre-line;overflow-wrap:anywhere;box-shadow:0 2px 6px rgba(0,0,0,.18)}
 #tip[hidden]{display:none}
