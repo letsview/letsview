@@ -1712,6 +1712,9 @@ $("tabs").addEventListener("scroll", () => closeCtx());
 window.addEventListener("resize", () => closeCtx());
 
 $("q").addEventListener("input", onQuery);
+// 검색어 지우기 × — 누르는 동안 검색칸 초점 유지, 지운 뒤 목록 복귀
+$("qclear").addEventListener("mousedown", (e) => e.preventDefault());
+$("qclear").onclick = () => { $("q").value = ""; onQuery(); $("q").focus(); };
 $("q").addEventListener("keydown", (e) => { if (e.key === "Enter" && ROWS.length) openFromList(ROWS[0]); });
 $("kind").addEventListener("change", renderList);
 $("rootf").addEventListener("change", renderList);
