@@ -76,7 +76,7 @@
     // 편집·새 문서
     "{kind} 는 보기만 됩니다": "{kind} files are view-only", "저장됨": "Saved", "만들었습니다": "Created",
     "켜 둔 문서 폴더가 없습니다 — 설정에서 켜세요": "No document folder is enabled — enable one in Settings",
-    "새 문서": "New document", "하위 폴더 (비우면 맨 위 · 없으면 만든다)": "Subfolder (empty = top level · created if missing)",
+    "새 문서": "New document", "새 문서 (Ctrl+N)": "New document (Ctrl+N)", "하위 폴더 (비우면 맨 위 · 없으면 만든다)": "Subfolder (empty = top level · created if missing)",
     "예: notes_2026-11 — ↓ 로 기존 폴더 고르기": "e.g. notes_2026-11 — ↓ to pick an existing folder",
     "파일 이름": "File name", "예: NOTE_2026-11-08": "e.g. NOTE_2026-11-08", "종류": "Type", "제목 (첫 줄)": "Title (first line)",
     "비우면 파일 이름": "Empty = file name", "만들고 편집": "Create and edit", "항목 없음": "No items",

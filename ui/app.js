@@ -430,6 +430,7 @@ function closeTabList() {
   $("tablist").hidden = true;
   updateTabOverflow();
 }
+$("tabnew").onclick = () => newDoc();
 $("tabmore").onclick = () => ($("tablist").hidden ? openTabList() : closeTabList());
 $("tlq").addEventListener("input", () => { tlSel = 0; renderTabList(); });
 $("tlq").addEventListener("keydown", (e) => {
