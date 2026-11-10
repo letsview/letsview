@@ -388,7 +388,7 @@ function activate(p) {
   $("btn-save").hidden = !t || t.mode !== "edit";
   $("ptitle").textContent = t ? (t.special ? tx("설정") : t.doc.title) : tx("문서를 고르세요");
   setTitle(t);
-  $("ptitle").title = t ? t.path : "";
+  // 문서 머리 제목에는 툴팁을 달지 않는다 — 경로는 상태바(st-doc)에 있고, 머리 위를 지날 때마다 떠서 걸리적거렸다
   renderTabs();
   renderList();
   showFindFor(t);
