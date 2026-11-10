@@ -73,12 +73,12 @@ mark{background:#fde68a;color:inherit;border-radius:2px}
 /* 탭 글자 굵기가 탭마다 달라 보이던 것(합성 레이어별 글자 다듬기 차이) — 탭 막대를 한 레이어로 */
 #tabs{transform:translateZ(0)}
 /* 가려진 탭이 있는 쪽 끝 — 흐림 + 넘기기 화살표 */
-.tfade{position:absolute;top:0;bottom:0;width:46px;display:flex;align-items:center;cursor:pointer;color:var(--fg);font-size:16px;z-index:2;user-select:none}
+.tfade{position:absolute;top:0;bottom:0;width:46px;display:flex;align-items:center;cursor:pointer;color:var(--mut);font-size:16px;z-index:2;user-select:none}
 .tfade.l{left:0;justify-content:flex-start;padding-left:6px;background:linear-gradient(to right,var(--bar) 45%,transparent)}
 .tfade.r{right:0;justify-content:flex-end;padding-right:6px;background:linear-gradient(to left,var(--bar) 45%,transparent)}
-.tfade:hover{color:var(--acc)}
-#tabmore{flex:none;border:0;border-left:1px solid var(--line);background:var(--bar);color:var(--fg);padding:0 10px;cursor:pointer;font:inherit;font-size:12.5px;white-space:nowrap}
-#tabmore:hover{color:var(--acc)}
+.tfade:hover{color:var(--fg)}
+#tabmore{flex:none;border:0;border-left:1px solid var(--line);background:var(--bar);color:var(--mut);padding:0 10px;cursor:pointer;font:inherit;font-size:12.5px;white-space:nowrap}
+#tabmore:hover{color:var(--fg)}
 #tablist{position:absolute;right:6px;top:36px;z-index:20;width:min(560px,80vw);max-height:60vh;display:flex;flex-direction:column;background:var(--bg);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 28px #0004}
 #tlq{margin:8px}
 #tlitems{overflow:auto;padding-bottom:6px}
@@ -106,18 +106,23 @@ body.tabdrag,body.tabdrag *{cursor:grabbing!important;user-select:none}
 .tab .k{width:6px;height:6px;border-radius:50%;background:var(--mut);flex:none} .tab .k.html{background:var(--acc)} .tab .k.pdf{background:#c2410c} .tab .k.image{background:#7c3aed}
 #head{padding:6px 12px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center;min-height:40px}
 #ptitle{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#acts{display:flex;gap:6px}
+#acts{display:flex;gap:2px}
 /* 버튼 SVG 아이콘(16px 선, 글자색을 따라감) */
-svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+/* 아이콘 버튼 — 편집 도구 막대(.edb)처럼 테두리 없이 평평하게. 평소 흐린 글자색, 올리면 바탕만 살짝 */
+button.ib{height:28px;min-width:28px;padding:0 6px;display:inline-flex;align-items:center;justify-content:center;gap:3px;border:0;border-radius:6px;background:transparent;color:var(--mut);cursor:pointer}
+button.ib:hover{background:var(--line);color:var(--fg)} button.ib:active{background:color-mix(in srgb,var(--acc) 18%,var(--line))}
+button.ib:focus-visible{box-shadow:0 0 0 3px var(--ring)}
+button.ib.on{color:var(--acc);background:color-mix(in srgb,var(--acc) 14%,transparent)} button.ib.on:hover{background:color-mix(in srgb,var(--acc) 22%,transparent)}
+button.ib .chev{color:inherit;opacity:.7}
 #btn-edit .i-view,#btn-edit.on .i-edit{display:none} #btn-edit.on .i-view{display:block}
-#btn-openwith:not(.bare){padding:0 8px;gap:4px}
 .x svg.i,.tfade svg.i{pointer-events:none} .x svg.i{width:14px;height:14px;vertical-align:middle} .tfade svg.i{width:18px;height:18px}
 #tabmore{display:inline-flex;align-items:center;gap:4px} #tabmore svg.i{width:14px;height:14px}
-#findbar{display:flex;gap:6px;align-items:center;padding:5px 12px;border-bottom:1px solid var(--line);background:var(--card)}
+#findbar{display:flex;gap:4px;align-items:center;padding:5px 12px;border-bottom:1px solid var(--line);background:var(--card)}
 #fq{flex:0 1 420px;background:var(--bg)}
 #fq.none{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 8%,var(--bg))}
 #fcount{font-size:12px;color:var(--mut);min-width:64px}
-#findbar button{background:var(--bg)}
+#findbar button:not(.ib){background:var(--bg)}
 #frames{flex:1;position:relative;min-height:0}
 #frames iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff}
 #empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--mut)}
@@ -251,8 +256,8 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
     <div id="tabwrap"><div id="tabin"><div class="tfade l" id="tfl" hidden title="왼쪽 탭"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 4 6 8l4 4"/></svg></div><div id="tabs"></div><div class="tfade r" id="tfr" hidden title="오른쪽 탭"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg></div></div><button class="bare" id="tabmore" hidden title="열린 탭 목록 (Ctrl+Shift+A)"></button>
       <div id="tablist" hidden><input id="tlq" placeholder="열린 탭에서 찾기 — Enter 열기 · Esc 닫기" autocomplete="off"><div id="tlitems"></div></div></div>
     <div id="head"><div id="ptitle">문서를 고르세요</div>
-      <div id="acts" hidden><button class="ic" id="btn-edit" title="편집 (Ctrl+E)"><svg class="i i-edit" viewBox="0 0 16 16" aria-hidden="true"><path d="M11.2 2.3a1.5 1.5 0 0 1 2.1 2.1L5.6 12.1l-3 .9.9-3z"/><path d="m10 3.5 2.1 2.1"/></svg><svg class="i i-view" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg></button><button class="ic" id="btn-save" title="저장 (Ctrl+S)" hidden><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5a1 1 0 0 1 1-1h7.6l2.4 2.4v7.6a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z"/><path d="M5.2 2.5v3h4.8v-3M5 13.5V9.5h6v4"/></svg></button><button class="ic" data-how="folder" title="담긴 폴더를 파일 관리자로 (Ctrl+Shift+O)"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.8 4a1 1 0 0 1 1-1h3.4l1.5 1.6h5.5a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H2.8a1 1 0 0 1-1-1z"/></svg></button><button id="btn-openwith" title="VS Code·기본 브라우저로 열기 (Ctrl+Shift+E / Ctrl+Shift+B)"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 7.5 8.5"/><path d="M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3"/></svg><svg class="chev" viewBox="0 0 10 6" width="10" height="6"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div></div>
-    <div id="findbar" hidden><input id="fq" placeholder="문서에서 찾기 (Enter 다음 · Shift+Enter 이전 · Esc 닫기)" autocomplete="off" spellcheck="false"><span id="fcount"></span><button class="ic" id="fprev" title="이전 (Shift+F3)"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 10 4-4 4 4"/></svg></button><button class="ic" id="fnext" title="다음 (F3)"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button><button class="ic" id="fclose" title="닫기 (Esc)"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></button></div>
+      <div id="acts" hidden><button class="bare ib" id="btn-edit" title="편집 (Ctrl+E)"><svg class="i i-edit" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13l.8-3.2L10.6 3 13 5.4l-6.8 6.8z"/></svg><svg class="i i-view" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8c1.8-3 4-4.5 6.5-4.5s4.7 1.5 6.5 4.5c-1.8 3-4 4.5-6.5 4.5S3.3 11 1.5 8z"/><circle cx="8" cy="8" r="1.8"/></svg></button><button class="bare ib" id="btn-save" title="저장 (Ctrl+S)" hidden><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.8h7.6L13 5.2v8H3z"/><path d="M5.6 2.8v3h4.2"/></svg></button><button class="bare ib" data-how="folder" title="담긴 폴더를 파일 관리자로 (Ctrl+Shift+O)"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5h4l1.5 1.5H14v7.5H2z"/></svg></button><button class="bare ib" id="btn-openwith" title="VS Code·기본 브라우저로 열기 (Ctrl+Shift+E / Ctrl+Shift+B)"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 8 8M12 9.5v4H2.5V4h4"/></svg><svg class="chev" viewBox="0 0 10 6" width="8" height="5"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div></div>
+    <div id="findbar" hidden><input id="fq" placeholder="문서에서 찾기 (Enter 다음 · Shift+Enter 이전 · Esc 닫기)" autocomplete="off" spellcheck="false"><span id="fcount"></span><button class="bare ib" id="fprev" title="이전 (Shift+F3)"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 10 4-4 4 4"/></svg></button><button class="bare ib" id="fnext" title="다음 (F3)"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button><button class="bare ib" id="fclose" title="닫기 (Esc)"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></button></div>
     <div id="frames"><div id="empty">왼쪽 목록에서 문서를 고르면 탭으로 열립니다 · 새 문서는 Ctrl+N</div></div>
   </div>
 </div>

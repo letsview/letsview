@@ -6,7 +6,7 @@ const win = window.__TAURI__.window.getCurrentWindow();
 // 버튼 SVG 아이콘(index.html 의 svg.i 와 같은 꼴)
 const ICON = {
   x: '<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>',
-  tabs: '<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.2"/><path d="M2 6.2h12M6.5 3v3.2"/></svg>',
+  tabs: '<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.5h11v8h-11zM4.5 2.5h7"/></svg>',
 };
 // 화면 오류는 터미널로(개발·진단용)
 const uiLog = (m) => window.__TAURI__.core.invoke("ui_log", { msg: String(m) }).catch(() => {});
