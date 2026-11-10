@@ -1729,6 +1729,13 @@ $("btn-openwith").addEventListener("mousedown", (e) => {
 $("btn-edit").onclick = toggleEdit;
 $("btn-save").onclick = () => save(); // save(이벤트)로 부르면 이벤트가 탭 자리로 들어가 아무것도 안 했다
 
+// 정보 창 버전 줄 — "버전 0.1.0 · 267cfab (2026-11-10)"
+function showVersion() {
+  invoke("app_info").then((v) => {
+    $("about-ver").textContent = `${tx("버전")} ${v.version}` + (v.git ? ` · ${v.git}${v.date ? ` (${v.date})` : ""}` : "");
+  }).catch(uiLog);
+}
+
 function openWith(how, t = activeTab()) {
   if (!t || t.gone) return;
   invoke("open_with", { path: t.path, how }).catch((e) => toast(String(e)));
@@ -1792,7 +1799,7 @@ const MENU = {
   reload_tab: () => { const t = activeTab(); if (t && t.mode === "view") load(t, true); },
   shortcuts: () => { renderKeys(); $("dlg-keys").showModal(); },
   palette: () => ($("palette").hidden ? palOpen("cmd") : palClose()),
-  about: () => { $("about-path").textContent = tx("문서 폴더: {p}", { p: enabledRoots().map((r) => `${r.name}(${tilde(r.path)})`).join(", ") }); $("dlg-about").showModal(); },
+  about: () => { showVersion(); $("about-path").textContent = tx("문서 폴더: {p}", { p: enabledRoots().map((r) => `${r.name}(${tilde(r.path)})`).join(", ") }); $("dlg-about").showModal(); },
 };
 async function doZoom(action) {
   ZOOM = await invoke("zoom", { action });

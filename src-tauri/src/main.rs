@@ -623,6 +623,12 @@ fn under_external_dir(p: &Path) -> bool {
 }
 
 /// 문서 폴더 밖 파일을 열 수 있게 등록하고 문서 정보를 돌려준다. 문서 폴더 안 파일이면 등록 없이 그대로(external=false).
+/// 정보 창용 빌드 정보: 버전(Cargo.toml)·커밋·커밋 날짜(build.rs 가 넣음).
+#[tauri::command]
+fn app_info() -> serde_json::Value {
+    serde_json::json!({ "version": env!("CARGO_PKG_VERSION"), "git": env!("LV_GIT"), "date": env!("LV_GIT_DATE") })
+}
+
 #[tauri::command]
 fn external_doc(path: String) -> Result<Doc, String> {
     let real = fs::canonicalize(&path).map_err(|_| format!("파일이 없음: {path}"))?;
@@ -1523,7 +1529,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             list_docs, search, render_md, find_js, render_md_text, open_with, initial_path, watch_status,
-            read_text, write_text, create_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts, external_doc
+            read_text, write_text, create_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts, external_doc, app_info
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
