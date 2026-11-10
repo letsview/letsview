@@ -697,11 +697,24 @@ if(k==='Control'||k==='Shift'||k==='Alt'||k==='Meta')return;
 e.preventDefault();parent.postMessage({lvKey:1,key:k,code:e.code,ctrl:c,shift:e.shiftKey,alt:e.altKey},'*');},true);
 document.addEventListener('mousedown',function(){parent.postMessage({lvClick:1},'*');},true);
 document.addEventListener('contextmenu',function(e){var t=e.target;if(t.closest&&t.closest('input,textarea,select,[contenteditable]'))return;e.preventDefault();
-var a=t.closest&&t.closest('a[href]'),im=t.closest&&t.closest('img');
-parent.postMessage({lvCtx:1,x:e.clientX,y:e.clientY,sel:String(getSelection()),link:a?a.href:'',img:im?im.src:''},'*');},true);
+var a=t.closest&&t.closest('a[href]'),im=t.closest&&t.closest('img'),sv=t.closest&&t.closest('svg');while(sv&&sv.ownerSVGElement)sv=sv.ownerSVGElement;window.__lvSvg=sv||null;
+parent.postMessage({lvCtx:1,x:e.clientX,y:e.clientY,sel:String(getSelection()),link:a?a.href:'',img:im?im.src:'',svg:!!sv},'*');},true);
+function svgOut(sv){var NS='http://www.w3.org/2000/svg',c=sv.cloneNode(true),r=sv.getBoundingClientRect();
+var P=['fill','fill-opacity','fill-rule','stroke','stroke-width','stroke-opacity','stroke-dasharray','stroke-linecap','stroke-linejoin','font-family','font-size','font-weight','font-style','text-anchor','dominant-baseline','letter-spacing','visibility','color','opacity','display','stop-color','stop-opacity'];
+var OWN={opacity:1,display:1,'stop-color':1,'stop-opacity':1},SKIP={STYLE:1,SCRIPT:1,TITLE:1,DESC:1,METADATA:1};
+var a=[sv].concat([].slice.call(sv.querySelectorAll('*'))),b=[c].concat([].slice.call(c.querySelectorAll('*')));
+for(var i=0;i<a.length;i++){var el=a[i];if(SKIP[el.tagName.toUpperCase()]||el.namespaceURI!==NS)continue;var cs=getComputedStyle(el),ps=i&&el.parentElement?getComputedStyle(el.parentElement):null,st='';
+for(var j=0;j<P.length;j++){var k=P[j],v=cs.getPropertyValue(k);if(!v||(ps&&!OWN[k]&&ps.getPropertyValue(k)===v)||(OWN[k]&&i&&(v==='1'||v==='inline'||v==='block'||v==='rgb(0, 0, 0)')))continue;st+=k+':'+v+';';}
+if(st)b[i].setAttribute('style',st+(b[i].getAttribute('style')||''));}
+[].slice.call(c.querySelectorAll('script')).forEach(function(x){x.remove()});
+c.setAttribute('xmlns',NS);if(c.innerHTML.indexOf('xlink:')>=0)c.setAttribute('xmlns:xlink','http://www.w3.org/1999/xlink');
+var w=Math.round(r.width),h=Math.round(r.height);if(!c.getAttribute('viewBox')&&w&&h)c.setAttribute('viewBox','0 0 '+w+' '+h);c.setAttribute('width',w);c.setAttribute('height',h);
+var tt=sv.querySelector('title'),bg=getComputedStyle(document.body).backgroundColor;if(!bg||bg==='rgba(0, 0, 0, 0)'||bg==='transparent')bg='#ffffff';
+return{text:'<?xml version="1.0" encoding="UTF-8"?>\n'+new XMLSerializer().serializeToString(c),w:w,h:h,name:(tt&&tt.textContent.trim())||sv.id||'',bg:bg};}
 window.addEventListener('message',function(e){var d=e.data;if(!d||!d.lvDo)return;
 if(d.lvDo==='selectAll'&&document.body)getSelection().selectAllChildren(document.body);
 else if(d.lvDo==='imgToggle'&&document.body)document.body.classList.toggle('full');
+else if(d.lvDo==='svgGet'){var o=null;try{if(window.__lvSvg&&window.__lvSvg.isConnected)o=svgOut(window.__lvSvg);}catch(x){}parent.postMessage({lvSvg:1,svg:o},'*');}
 else if(d.lvDo==='back')history.back();
 else if(d.lvDo==='repaint'){var x=scrollX,y=scrollY,dy=y>0?-1:1;scrollTo(x,y+dy);scrollTo(x,y);var r=document.documentElement;r.style.opacity='0.999';requestAnimationFrame(function(){r.style.opacity='';});}});
 window.addEventListener('message',function(e){var d=e.data;if(!d||!d.lvFind)return;
@@ -926,6 +939,20 @@ fn save_asset(request: tauri::ipc::Request<'_>) -> Result<String, String> {
     let tauri::ipc::InvokeBody::Raw(data) = request.body() else { return Err("그림 바이트가 아님".into()) };
     let h = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).map(pct_decode).ok_or(format!("{k} 없음"));
     put_asset(&h("x-doc")?, &h("x-name")?, data)
+}
+
+/// 문서 속 SVG 를 SVG·PNG 파일로 내보내기 — 경로는 사용자가 저장 대화상자에서 고른 곳(x-path, %인코딩), 본문은 날 바이트.
+/// 확장자는 .svg·.png 만 받는다(이 명령으로 다른 종류의 파일을 쓰지 못하게)
+#[tauri::command]
+fn export_file(request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    let tauri::ipc::InvokeBody::Raw(data) = request.body() else { return Err("내보낼 바이트가 아님".into()) };
+    let path = request.headers().get("x-path").and_then(|v| v.to_str().ok()).map(pct_decode).ok_or("x-path 없음")?;
+    let p = PathBuf::from(&path);
+    let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    if !p.is_absolute() || !(ext == "svg" || ext == "png") {
+        return Err(format!("SVG·PNG 파일로만 저장할 수 있음: {path}"));
+    }
+    fs::write(&p, data).map_err(|e| format!("{path}: {e}"))
 }
 
 /// 고르거나 끌어 놓은 그림 파일을 문서 딸림 폴더로 복사
@@ -1651,7 +1678,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            list_docs, search, render_md, save_asset, copy_asset, find_js, render_md_text, open_with, initial_path, watch_status,
+            list_docs, search, render_md, save_asset, copy_asset, export_file, find_js, render_md_text, open_with, initial_path, watch_status,
             read_text, write_text, create_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts, external_doc, app_info
         ])
         .run(tauri::generate_context!())

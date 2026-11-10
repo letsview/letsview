@@ -1565,6 +1565,62 @@ function webSearch(q) {
   const url = "https://www.google.com/search?q=" + encodeURIComponent(q.slice(0, 500));
   invoke("open_url", { url }).catch((e) => toast(String(e)));
 }
+// ── 문서 속 <svg> 내보내기(오른쪽 클릭 메뉴) — 문서 스크립트가 페이지 CSS 로 칠한 색·선·글꼴을 svg 안에 넣어 직렬화해 준다 ──
+function svgFromDoc(fr) {
+  return new Promise((res) => {
+    const on = (e) => {
+      if (e.source !== fr.contentWindow || !e.data?.lvSvg) return;
+      window.removeEventListener("message", on);
+      clearTimeout(to);
+      res(e.data.svg);
+    };
+    const to = setTimeout(() => { window.removeEventListener("message", on); res(null); }, 3000);
+    window.addEventListener("message", on);
+    fr.contentWindow.postMessage({ lvDo: "svgGet" }, "*");
+  });
+}
+// PNG = 화면 크기의 2배 해상도, 바탕은 문서 바탕색(투명이면 흰색) — 메신저 어두운 화면에서도 글자가 보이게
+async function svgToPng(o, scale = 2) {
+  const url = URL.createObjectURL(new Blob([o.text], { type: "image/svg+xml" }));
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(o.w * scale));
+    c.height = Math.max(1, Math.round(o.h * scale));
+    const g = c.getContext("2d");
+    g.fillStyle = o.bg;
+    g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(img, 0, 0, c.width, c.height);
+    const blob = await new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error("toBlob"))), "image/png"));
+    return new Uint8Array(await blob.arrayBuffer());
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+async function exportSvg(t, fr, fmt) {
+  const o = await svgFromDoc(fr);
+  if (!o) return toast(tx("SVG를 읽지 못했습니다"));
+  const stem = t.path.split("/").pop().replace(/\.[^.]+$/, "");
+  const base = (o.name || `${stem}-svg`).replace(/[\/\\:*?"<>|\x00-\x1f]/g, "_").slice(0, 80);
+  const dir = t.path.slice(0, t.path.lastIndexOf("/"));
+  const picked = await window.__TAURI__.dialog.save({ defaultPath: `${dir}/${base}.${fmt}`, filters: [{ name: fmt.toUpperCase(), extensions: [fmt] }] });
+  if (!picked) return;
+  const file = picked.toLowerCase().endsWith("." + fmt) ? picked : `${picked}.${fmt}`;
+  let bytes;
+  try {
+    bytes = fmt === "svg" ? new TextEncoder().encode(o.text) : await svgToPng(o);
+  } catch (e) {
+    return toast(tx("PNG로 바꾸지 못했습니다: {e}", { e: String(e?.message || e) }));
+  }
+  try {
+    await invoke("export_file", bytes, { headers: { "x-path": encodeURIComponent(file) } });
+    toast(tx("저장했습니다: {p}", { p: tilde(file) }));
+  } catch (e) {
+    toast(String(e));
+  }
+}
 function docMenuItems(t, fr, d) {
   const live = !t.gone, img = t.doc.kind === "image", inEdit = t.mode === "edit";
   const sel = d.sel.trim().replace(/\s+/g, " ");
@@ -1584,6 +1640,11 @@ function docMenuItems(t, fr, d) {
     const idoc = ip && DOCS.find((x) => x.path === ip);
     if (idoc) items.push([tx("그림을 새 탭으로 열기"), "", () => openDoc(idoc)]);
     items.push([tx("그림 경로 복사"), "", () => copyText(ip || d.img, tx("그림 경로 복사됨"))]);
+    items.push("-");
+  }
+  if (d.svg && !img) {
+    items.push([tx("SVG로 저장…"), "", () => exportSvg(t, fr, "svg")]);
+    items.push([tx("PNG로 저장…"), "", () => exportSvg(t, fr, "png")]);
     items.push("-");
   }
   if (img) {

@@ -68,7 +68,7 @@
     "다시 열 탭이 없습니다": "No closed tabs to reopen",
     // 찾기
     "문서에서 찾기 (Enter 다음 · Shift+Enter 이전 · Esc 닫기)": "Find in document (Enter next · Shift+Enter previous · Esc close)",
-    "이전 (Shift+F3)": "Previous (Shift+F3)", "다음 (F3)": "Next (F3)", "닫기 (Esc)": "Close (Esc)", "없음": "None", "검색어 지우기 (Esc)": "Clear search (Esc)", "그림 넣기": "Insert image", "그림": "Images", "그림 {n}개를 넣었습니다": "Inserted {n} image(s)", "그림을 찾을 수 없음": "Image not found", "버전": "Version",
+    "이전 (Shift+F3)": "Previous (Shift+F3)", "다음 (F3)": "Next (F3)", "닫기 (Esc)": "Close (Esc)", "없음": "None", "검색어 지우기 (Esc)": "Clear search (Esc)", "그림 넣기": "Insert image", "SVG로 저장…": "Save as SVG…", "PNG로 저장…": "Save as PNG…", "SVG를 읽지 못했습니다": "Could not read the SVG", "PNG로 바꾸지 못했습니다: {e}": "Could not convert to PNG: {e}", "저장했습니다: {p}": "Saved: {p}", "SVG·PNG 파일로만 저장할 수 있음: {p}": "Can only save as SVG or PNG: {p}", "그림": "Images", "그림 {n}개를 넣었습니다": "Inserted {n} image(s)", "그림을 찾을 수 없음": "Image not found", "버전": "Version",
     "PDF 는 뷰어 왼쪽 위 돋보기(찾기)를 쓰세요": "For PDFs, use the viewer's magnifier (top left)",
     "'{q}' 첫 일치 {p}쪽 — 뷰어 돋보기(왼쪽 위)로 찾기": "First match for '{q}' on page {p} — use the viewer's magnifier (top left)",
     // 이미지·문서 표시
