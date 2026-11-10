@@ -64,7 +64,7 @@ const KIND_OF = (p) => { const e = p.split(".").pop().toLowerCase(); return e ==
 const MD_CSS = `<style>
 :focus,:focus-visible{outline:none}
 body{margin:0;padding:24px 28px;font:15px/1.65 'Noto Sans CJK KR','Malgun Gothic',system-ui,sans-serif;color:#1d232b;background:#fff;max-width:980px}
-img{max-width:100%;height:auto}.lv-broken{display:inline-block;margin:4px 0;padding:6px 10px;border:1px dashed currentColor;border-radius:4px;opacity:.65;font-size:.88em;overflow-wrap:anywhere} /* 넓은 그림은 본문 폭에 맞춰 줄인다 · 못 찾은 그림 자리 */
+img{max-width:100%;height:auto;cursor:zoom-in}a img{cursor:pointer}.lv-lb{position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center;cursor:zoom-out}.lv-lb img{max-width:96vw;max-height:96vh;cursor:zoom-in;background:#fff;box-shadow:0 4px 24px rgba(0,0,0,.5)}.lv-lb.full{display:block;overflow:auto}.lv-lb.full img{max-width:none;max-height:none;margin:16px auto;display:block;cursor:zoom-out} /* 그림 크게 보기 */.lv-broken{display:inline-block;margin:4px 0;padding:6px 10px;border:1px dashed currentColor;border-radius:4px;opacity:.65;font-size:.88em;overflow-wrap:anywhere} /* 넓은 그림은 본문 폭에 맞춰 줄인다 · 못 찾은 그림 자리 */
 h1{font-size:1.6em;border-bottom:1px solid #d9dee5;padding-bottom:6px}h2{font-size:1.2em;border-bottom:1px solid #d9dee5;padding-bottom:4px;margin-top:28px}h3{font-size:1em} /* GitHub 처럼 제목 1·2 에 밑줄 */
 table{border-collapse:collapse;margin:8px 0;font-size:.93em}th,td{border:1px solid #d9dee5;padding:5px 8px;vertical-align:top}th{background:#f6f8fa}
 code{font-family:ui-monospace,monospace;font-size:.9em;background:#f3f5f8;padding:1px 4px;border-radius:3px}
@@ -116,9 +116,18 @@ b.onclick=function(){parent.postMessage({lvCopy:c.textContent},'*');};c.parentNo
 // 설정 '본문 글꼴' — MD_CSS 뒤에 덮어쓴다(제목·표는 em 이라 본문 크기를 따라간다)
 const mdFontCss = () => !CONF ? "" : `<style>body{${CONF.body_font ? `font-family:${cssFont(CONF.body_font)};` : ""}font-size:${CONF.body_font_size || 15}px}</style>`;
 // 못 찾은 그림은 깨진 표시 대신 설명·경로를 적은 자리로 바꾼다(문서 쓰는 사람이 무엇이 빠졌는지 보게)
+// 그림 크게 보기(마크다운만): 누르면 화면에 맞춰 띄우고, 그림을 한 번 더 누르면 원본 크기(스크롤), 배경·Esc·(맞춤일 때) 휠로 닫는다.
+// 링크로 감싼 그림은 링크 동작 그대로. Esc 는 문서 단축키 전달(FIND_JS)보다 먼저 가로챈다
+const lightboxJs = `<script>(function(){var lb=null;function close(){if(lb){lb.remove();lb=null;}}
+document.addEventListener('click',function(e){var i=e.target;if(lb||i.tagName!=='IMG'||i.closest('a[href]')||e.button!==0)return;e.preventDefault();
+lb=document.createElement('div');lb.className='lv-lb';var c=document.createElement('img');c.src=i.currentSrc||i.src;c.alt=i.alt;lb.appendChild(c);
+lb.addEventListener('click',function(ev){if(ev.target===c){lb.classList.toggle('full');}else close();});
+lb.addEventListener('wheel',function(ev){if(!lb.classList.contains('full')){ev.preventDefault();close();}},{passive:false});
+document.body.appendChild(lb);});
+window.addEventListener('keydown',function(e){if(lb&&e.key==='Escape'){e.preventDefault();e.stopPropagation();close();}},true);})()<\/script>`;
 const brokenImgJs = () => `<script>(function(){var L=${JSON.stringify(tx("그림을 찾을 수 없음"))};function b(i){if(i.dataset.lvBroken||!i.getAttribute('src'))return;i.dataset.lvBroken=1;var s=document.createElement('span');s.className='lv-broken';s.textContent=L+': '+(i.alt?i.alt+' — ':'')+(function(u){try{return decodeURIComponent(u)}catch(_){return u}})(i.getAttribute('src'));i.replaceWith(s);}
 document.addEventListener('error',function(e){if(e.target.tagName==='IMG')b(e.target)},true);document.addEventListener('DOMContentLoaded',function(){for(var i of [].slice.call(document.images))if(i.complete&&!i.naturalWidth)b(i)})})()<\/script>`;
-const mdPage = (body, base) => `<!doctype html><meta charset="utf-8">${base ? `<base href="${base}">` : ""}${MD_CSS}${brokenImgJs()}${mdFontCss()}${body.includes('class="language-mermaid"') ? MERMAID_CSS : ""}${hasMath(body) ? katexHead() : ""}${hasCode(body) ? hljsHead() : ""}<body>${body}${body.includes('class="language-mermaid"') ? mermaidRun() : ""}${hasMath(body) ? katexRun() : ""}${hasCode(body) ? hljsRun() : ""}<script>${FIND_JS}<\/script></body>`;
+const mdPage = (body, base) => `<!doctype html><meta charset="utf-8">${base ? `<base href="${base}">` : ""}${MD_CSS}${brokenImgJs()}${lightboxJs}${mdFontCss()}${body.includes('class="language-mermaid"') ? MERMAID_CSS : ""}${hasMath(body) ? katexHead() : ""}${hasCode(body) ? hljsHead() : ""}<body>${body}${body.includes('class="language-mermaid"') ? mermaidRun() : ""}${hasMath(body) ? katexRun() : ""}${hasCode(body) ? hljsRun() : ""}<script>${FIND_JS}<\/script></body>`;
 
 function toast(msg) {
   const t = $("toast");
