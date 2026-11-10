@@ -74,7 +74,7 @@
     // 이미지·문서 표시
     "클릭: 화면 맞춤 ↔ 원본 크기": "Click: fit ↔ actual size", "이미지를 열 수 없음": "Cannot open image", "열 수 없음: {e}": "Cannot open: {e}",
     // 편집·새 문서
-    "{kind} 는 보기만 됩니다": "{kind} files are view-only", "저장됨": "Saved", "편집 중": "Editing", "만들었습니다": "Created",
+    "{kind} 는 보기만 됩니다": "{kind} files are view-only", "저장됨": "Saved", "열 수 없는 링크: {p}": "Cannot open link: {p}", "편집 중": "Editing", "만들었습니다": "Created",
     "켜 둔 문서 폴더가 없습니다 — 설정에서 켜세요": "No document folder is enabled — enable one in Settings",
     "새 문서": "New document", "새 문서 (Ctrl+N)": "New document (Ctrl+N)", "새 문서 (이름·위치 지정)…": "New document (choose name and place)…",
     "이름·위치 정하기": "Name and place", "이름·위치 정하기…": "Name and place…", "옮기기": "Move", "옮겼습니다": "Moved", "이 폴더에 새 문서": "New document in this folder",

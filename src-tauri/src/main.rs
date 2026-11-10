@@ -704,12 +704,22 @@ if(c&&!e.shiftKey&&!e.altKey&&/^[acvxzy]$/i.test(k))return;
 if(k==='Control'||k==='Shift'||k==='Alt'||k==='Meta')return;
 e.preventDefault();parent.postMessage({lvKey:1,key:k,code:e.code,ctrl:c,shift:e.shiftKey,alt:e.altKey},'*');},true);
 document.addEventListener('mousedown',function(){parent.postMessage({lvClick:1},'*');},true);
-document.addEventListener('click',function(e){if(e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey)return;var a=e.target.closest&&e.target.closest('a[href]');if(!a)return;var h=a.getAttribute('href')||'';if(h.charAt(0)!=='#')return;
-var id=h.slice(1);try{id=decodeURIComponent(id);}catch(x){}if(!id){e.preventDefault();scrollTo(0,0);return;}
+function __lvJump(id){if(!id){scrollTo(0,0);return true;}
 var slug=function(t){return t.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu,'').replace(/\s/g,'-');};
 var el=document.getElementById(id)||document.getElementsByName(id)[0];
 if(!el){var hs=document.querySelectorAll('h1,h2,h3,h4,h5,h6'),k=slug(id);for(var i=0;i<hs.length;i++){if(slug(hs[i].textContent)===k){el=hs[i];break;}}}
-if(!el)return;e.preventDefault();el.scrollIntoView({block:'start'});try{history.replaceState(null,'','#'+encodeURIComponent(id));}catch(x){}},false);
+if(!el)return false;el.scrollIntoView({block:'start'});try{history.replaceState(null,'','#'+encodeURIComponent(id));}catch(x){}return true;}
+function __lvLink(e){if(e.defaultPrevented)return;var a=e.target.closest&&e.target.closest('a[href]');if(!a)return;var h=(a.getAttribute('href')||'').trim();
+if(h.charAt(0)==='#'){if(e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey)return;var id=h.slice(1);try{id=decodeURIComponent(id);}catch(x){}if(__lvJump(id))e.preventDefault();return;}
+if(/^javascript:/i.test(h)||a.hasAttribute('download'))return;
+e.preventDefault();parent.postMessage({lvLink:1,href:a.href,nt:!!(e.button===1||e.ctrlKey||e.metaKey||e.shiftKey)},'*');}
+document.addEventListener('click',function(e){if(e.button===0)__lvLink(e);},false);
+document.addEventListener('mousedown',function(e){if(e.button===1&&e.target.closest&&e.target.closest('a[href]'))e.preventDefault();},true);
+document.addEventListener('mouseup',function(e){if(e.button===1)__lvLink(e);},false);
+document.addEventListener('auxclick',function(e){if(e.target.closest&&e.target.closest('a[href]'))e.preventDefault();},true);
+document.addEventListener('click',function(e){if(e.button===1&&e.target.closest&&e.target.closest('a[href]'))e.preventDefault();},true);
+document.addEventListener('mouseover',function(e){var a=e.target.closest&&e.target.closest('a[href]');if(a&&(a.getAttribute('href')||'').charAt(0)!=='#')parent.postMessage({lvHover:a.href},'*');},true);
+document.addEventListener('mouseout',function(e){var a=e.target.closest&&e.target.closest('a[href]');if(a&&!(e.relatedTarget&&a.contains(e.relatedTarget)))parent.postMessage({lvHover:''},'*');},true);
 var __lvSt=0;addEventListener('scroll',function(){clearTimeout(__lvSt);__lvSt=setTimeout(function(){parent.postMessage({lvScroll:1,x:scrollX,y:scrollY},'*');},250);},{passive:true});
 document.addEventListener('contextmenu',function(e){var t=e.target;if(t.closest&&t.closest('input,textarea,select,[contenteditable]'))return;e.preventDefault();
 var a=t.closest&&t.closest('a[href]'),im=t.closest&&t.closest('img'),sv=t.closest&&t.closest('svg');while(sv&&sv.ownerSVGElement)sv=sv.ownerSVGElement;window.__lvSvg=sv||null;
@@ -731,6 +741,7 @@ if(d.lvDo==='selectAll'&&document.body)getSelection().selectAllChildren(document
 else if(d.lvDo==='imgToggle'&&document.body)document.body.classList.toggle('full');
 else if(d.lvDo==='svgGet'){var o=null;try{if(window.__lvSvg&&window.__lvSvg.isConnected)o=svgOut(window.__lvSvg);}catch(x){}parent.postMessage({lvSvg:1,svg:o},'*');}
 else if(d.lvDo==='back')history.back();
+else if(d.lvDo==='jump')__lvJump(d.id||'');
 else if(d.lvDo==='scrollTo')scrollTo(d.x||0,d.y||0);
 else if(d.lvDo==='repaint'){var x=scrollX,y=scrollY,dy=y>0?-1:1;scrollTo(x,y+dy);scrollTo(x,y);var r=document.documentElement;r.style.opacity='0.999';requestAnimationFrame(function(){r.style.opacity='';});}});
 window.addEventListener('message',function(e){var d=e.data;if(!d||!d.lvFind)return;
@@ -1482,6 +1493,9 @@ fn sync_now(root: String, force: bool, skip: Vec<String>, stamp: String) -> Resu
 /// 문서 안 링크(http/https)를 설정의 브라우저 명령으로 연다 — 본문 오른쪽 클릭 메뉴
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
+    if url.starts_with("mailto:") {
+        return run_cmd("xdg-open", Path::new(&url)); // 메일 주소는 기본 메일 앱으로
+    }
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         return Err(format!("http(s) 주소만 열 수 있음: {url}"));
     }

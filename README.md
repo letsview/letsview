@@ -20,6 +20,7 @@ If you keep reports, notes and generated HTML pages in a few folders, LetsView g
 - **Several document folders**, exclude patterns, size limits and list order — all in a Settings tab that applies changes immediately.
 - **Open with** VS Code, the default browser or the file manager.
 - **File actions** — right-click a document in the list to open, edit, copy its path, rename (F2), move it to the Trash (Delete) or create a new document next to it.
+- **Links in documents** — web and mail links open in the default browser or mail app; links to other documents (Markdown, HTML, PDF, images) open as LetsView tabs (`doc.md#section` jumps to that section). Ctrl+click or middle-click opens a tab in the background; hovering a link shows its target at the bottom left.
 - **Same look on every platform** — the title bar, menus, buttons and other controls are drawn by the app, with light and dark themes.
 - **Korean and English** UI (or follow the system language).
 - **WebDAV sync** — two-way sync of a document folder with a WebDAV server (Nextcloud, NAS…). Nothing is overwritten: if a file changed on both sides, the server version is kept as a `(충돌 …)` copy next to yours; deletions go to the Trash; large deletions ask first. The password is kept in the system keyring.

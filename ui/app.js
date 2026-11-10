@@ -345,6 +345,7 @@ function openDoc(d, preview = false, background = false) {
       const t = TABS.find((x) => x.frame === frame);
       if (t?.loaded && t.scroll) { try { frame.contentWindow.postMessage({ lvDo: "scrollTo", x: t.scroll[0], y: t.scroll[1] }, "*"); } catch {} }
       if (t && t.mode === "view") refindOnLoad(t); // 다시 불러오면 칠이 사라진다
+      if (t?.jump != null) { try { frame.contentWindow.postMessage({ lvDo: "jump", id: t.jump }, "*"); } catch {} t.jump = null; } // 링크로 연 문서의 #섹션
     });
     $("frames").appendChild(frame);
     t = { path: d.path, doc: d, frame, gone: false, mode: "view", ed: null, base: 0, dirty: false, conflict: false, preview };
@@ -352,6 +353,7 @@ function openDoc(d, preview = false, background = false) {
     load(t); // 보이지 않으면(배경 열기) 읽기를 미룬다
   }
   if (!background) activate(d.path);
+  else { renderTabs(); persist(); } // 뒤에 연 탭도 탭 줄·복원 목록에
   return t;
 }
 
@@ -1778,6 +1780,47 @@ function openDocCtx(src, d) {
   const r = fr.getBoundingClientRect();
   openCtx(r.left + d.x, r.top + d.y, docMenuItems(t, fr, d));
 }
+// ── 문서 속 링크(문서 스크립트가 가로채 알려 준다) ──
+// http·https·mailto → 기본 브라우저·메일 앱 / 다른 문서(md·html·pdf·그림) → LetsView 탭(Ctrl·가운데 클릭 = 뒤에 새 탭), #섹션이면 거기로 / 그 밖 → 안내만
+async function onDocLink(src, d) {
+  showLinkHint("");
+  const fr = [...document.querySelectorAll("iframe")].find((f) => f.contentWindow === src);
+  const from = fr && TABS.find((x) => x.frame === fr || x.ed?.pv === fr);
+  let u;
+  try { u = new URL(d.href); } catch { return toast(tx("열 수 없는 링크: {p}", { p: d.href })); }
+  if (/^(https?|mailto):$/.test(u.protocol)) return invoke("open_url", { url: d.href }).catch((e) => toast(tMsg(String(e))));
+  if (u.protocol !== "rdoc:") return toast(tx("열 수 없는 링크: {p}", { p: d.href }));
+  const p = decodeURIComponent(u.pathname);
+  let id = null;
+  if (u.hash) { id = u.hash.slice(1); try { id = decodeURIComponent(id); } catch {} }
+  if (from && p === from.path) { if (id != null) src.postMessage({ lvDo: "jump", id }, "*"); return; } // 같은 문서
+  const doc = await docAt(p, false);
+  if (!doc) return toast(tx("열 수 없는 링크: {p}", { p: shortPath(p) }));
+  const had = tabOf(doc.path);
+  const t = openDoc(doc, false, !!d.nt);
+  if (id == null) return;
+  if (had && t.frame.dataset.loaded && !t.pending) { try { t.frame.contentWindow.postMessage({ lvDo: "jump", id }, "*"); } catch {} }
+  else t.jump = id;
+}
+// 경로를 짧게 — 문서 폴더 안이면 "폴더이름/나머지", 아니면 ~ 경로
+function shortPath(p) {
+  const tp = tilde(p); // 설정의 경로는 ~ 로 적혀 있을 수 있다 — 둘 다 ~ 형태로 맞춰 비교
+  for (const r of enabledRoots()) {
+    const rp = tilde(r.path).replace(/\/$/, "");
+    if (tp.startsWith(rp + "/")) return r.name + "/" + tp.slice(rp.length + 1);
+  }
+  return tp;
+}
+// 링크 위에 마우스를 올리면 문서 영역 왼쪽 아래에 주소를 보여 준다(브라우저처럼)
+function showLinkHint(href) {
+  let el = $("linkhint");
+  if (!href) { if (el) el.hidden = true; return; }
+  if (!el) { el = document.createElement("div"); el.id = "linkhint"; $("frames").appendChild(el); }
+  let s = href;
+  try { const u = new URL(href); if (u.protocol === "rdoc:") s = shortPath(decodeURIComponent(u.pathname)) + (u.hash ? decodeURIComponent(u.hash) : ""); } catch {}
+  el.textContent = s;
+  el.hidden = false;
+}
 // 고른 글자를 기본 브라우저의 Google 검색으로 연다(너무 길면 앞 500 자만)
 function webSearch(q) {
   const url = "https://www.google.com/search?q=" + encodeURIComponent(q.slice(0, 500));
@@ -2785,10 +2828,12 @@ window.addEventListener("keydown", (e) => { if (LB.el && e.key === "Escape") { e
 
 window.addEventListener("message", (e) => {
   const d = e.data;
-  if (d && d.lvClick) return closePopups();
+  if (d && d.lvClick) { showLinkHint(""); return closePopups(); }
   if (d && typeof d.lvCopy === "string") return copyText(d.lvCopy, tx("복사됨")); // 코드 블록 복사 버튼
   if (d && d.lvCtx) return openDocCtx(e.source, d);
   if (d && d.lvZoom) return openLightbox(e.source, d);
+  if (d && d.lvLink) return onDocLink(e.source, d).catch(uiLog);
+  if (d && typeof d.lvHover === "string") return showLinkHint(d.lvHover);
   if (!d || !d.lvKey) return;
   if (LB.el && d.key === "Escape") return closeLightbox();
   if (ctxKey(d) || menuKey(d)) return;
