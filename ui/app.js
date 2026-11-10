@@ -115,27 +115,32 @@ let FIND_JS = "";
 const APP_ORIGIN = location.origin;
 const MERMAID_CSS = `<style>.lv-mermaid{margin:14px 0;text-align:center;overflow-x:auto}.lv-mermaid svg{max-width:100%;height:auto}
 .lv-merr{color:#cf222e;font-size:13px;text-align:left;margin-bottom:4px}.lv-mermaid.err pre{text-align:left}</style>`;
+// 편집 미리보기는 본문만 바꿔 끼우고 같은 함수를 다시 부른다(__lvMer 등) — 그린 도표는 원문별로 기억해 두었다가 그대로 쓴다
 const mermaidRun = () => `<script src="${APP_ORIGIN}/vendor/mermaid.min.js"><\/script><script>(function(){
-var blocks=document.querySelectorAll('pre > code.language-mermaid');
+var inited=false,n=0,C={};
+window.__lvMer=function(root){
+var blocks=root.querySelectorAll('pre > code.language-mermaid');
 if(!blocks.length)return;
 if(!window.mermaid){blocks.forEach(function(c){c.parentNode.insertAdjacentHTML('beforebegin','<div class="lv-merr">'+${JSON.stringify(tx("Mermaid 를 불러오지 못했습니다"))}+'</div>');});return;}
-mermaid.initialize({startOnLoad:false,securityLevel:'strict',theme:'default',suppressErrorRendering:true,fontFamily:"'Noto Sans CJK KR','Malgun Gothic',system-ui,sans-serif"});
-var n=0;blocks.forEach(function(code){
+if(!inited){inited=true;mermaid.initialize({startOnLoad:false,securityLevel:'strict',theme:'default',suppressErrorRendering:true,fontFamily:"'Noto Sans CJK KR','Malgun Gothic',system-ui,sans-serif"});}
+blocks.forEach(function(code){
 var pre=code.parentNode,src=code.textContent,box=document.createElement('div');box.className='lv-mermaid';pre.replaceWith(box);
-mermaid.render('lvm'+(n++)+'_'+Date.now(),src).then(function(r){box.innerHTML=r.svg;}).catch(function(e){
+if(C[src]){box.innerHTML=C[src];return;}
+mermaid.render('lvm'+(n++)+'_'+Date.now(),src).then(function(r){C[src]=r.svg;box.innerHTML=r.svg;}).catch(function(e){
 box.className='lv-mermaid err';var m=document.createElement('div');m.className='lv-merr';
 m.textContent=${JSON.stringify(tx("Mermaid 오류"))}+': '+String(e&&e.message||e).split('\\n')[0];
-var p=document.createElement('pre');var c=document.createElement('code');c.textContent=src;p.appendChild(c);box.replaceChildren(m,p);});});
+var p=document.createElement('pre');var c=document.createElement('code');c.textContent=src;p.appendChild(c);box.replaceChildren(m,p);});});};
+__lvMer(document);
 })();<\/script>`;
 // KaTeX 수식 — Markdown 변환기가 $…$ 를 span.math-inline, $$…$$ 를 span.math-display 로 내보내면 그 자리에 그린다.
 // 오프라인(ui/vendor/katex, 글꼴 포함). 틀린 식은 빨간 원문으로(throwOnError:false). 숨은 MathML 은 안 넣어 찾기에 겹치지 않게
 const hasMath = (b) => b.includes('class="math math-');
 const katexHead = () => `<link rel="stylesheet" href="${APP_ORIGIN}/vendor/katex/katex.min.css"><style>.math-display{display:block;margin:12px 0;overflow-x:auto;overflow-y:hidden}</style>`;
-const katexRun = () => `<script src="${APP_ORIGIN}/vendor/katex/katex.min.js"><\/script><script>(function(){
-if(!window.katex)return;
-document.querySelectorAll('span.math').forEach(function(el){
+const katexRun = () => `<script src="${APP_ORIGIN}/vendor/katex/katex.min.js"><\/script><script>
+window.__lvKatex=function(root){if(!window.katex)return;
+root.querySelectorAll('span.math').forEach(function(el){
 try{katex.render(el.textContent,el,{displayMode:el.classList.contains('math-display'),throwOnError:false,output:'html'});}catch(e){el.title=String(e);}
-});})();<\/script>`;
+});};__lvKatex(document);<\/script>`;
 // 코드 블록 색칠(highlight.js, 공통 36 개 언어, 오프라인) + 복사 버튼. 언어를 적은 블록만 칠하고,
 // 언어 없는 블록은 설정(code_autodetect)이 켜져 있을 때만 짐작해 칠한다. mermaid 블록은 차트가 맡는다
 const hasCode = (b) => b.includes("<pre><code");
@@ -144,13 +149,13 @@ const hljsHead = () => `<link rel="stylesheet" href="${APP_ORIGIN}/vendor/hljs/g
 pre:hover .lv-copy,.lv-copy:focus{opacity:1}.lv-copy:hover{color:#1d232b;border-color:#1d6fd1}</style>`;
 const hljsRun = () => `<script src="${APP_ORIGIN}/vendor/hljs/highlight.min.js"><\/script><script>(function(){
 var auto=${CONF?.code_autodetect ? "true" : "false"},label=${JSON.stringify(tx("복사"))};
-document.querySelectorAll('pre > code').forEach(function(c){
+window.__lvHljs=function(root){root.querySelectorAll('pre > code').forEach(function(c){
 if(c.classList.contains('language-mermaid'))return;
 var m=/language-([\\w+#.-]+)/.exec(c.className);
 if(window.hljs){if(m){if(hljs.getLanguage(m[1]))hljs.highlightElement(c);}else if(auto){hljs.highlightElement(c);}}
 var b=document.createElement('button');b.className='lv-copy';b.type='button';b.textContent=label;
 b.onclick=function(){parent.postMessage({lvCopy:c.textContent},'*');};c.parentNode.appendChild(b);
-});})();<\/script>`;
+});};__lvHljs(document);})();<\/script>`;
 // 설정 '본문 글꼴' — MD_CSS 뒤에 덮어쓴다(제목·표는 em 이라 본문 크기를 따라간다)
 const mdFontCss = () => !CONF ? "" : `<style>body{${CONF.body_font ? `font-family:${cssFont(CONF.body_font)};` : ""}font-size:${CONF.body_font_size || 15}px}</style>`;
 // 못 찾은 그림은 깨진 표시 대신 설명·경로를 적은 자리로 바꾼다(문서 쓰는 사람이 무엇이 빠졌는지 보게)
@@ -159,7 +164,7 @@ const lightboxJs = `<script>document.addEventListener('click',function(e){var i=
 var r=i.getBoundingClientRect();parent.postMessage({lvZoom:1,src:i.currentSrc||i.src,alt:i.alt,w:i.naturalWidth,h:i.naturalHeight,x:r.left,y:r.top,rw:r.width,rh:r.height},'*');});<\/script>`;
 const brokenImgJs = () => `<script>(function(){var L=${JSON.stringify(tx("그림을 찾을 수 없음"))};function b(i){if(i.dataset.lvBroken||!i.getAttribute('src'))return;i.dataset.lvBroken=1;var s=document.createElement('span');s.className='lv-broken';s.textContent=L+': '+(i.alt?i.alt+' — ':'')+(function(u){try{return decodeURIComponent(u)}catch(_){return u}})(i.getAttribute('src'));i.replaceWith(s);}
 document.addEventListener('error',function(e){if(e.target.tagName==='IMG')b(e.target)},true);document.addEventListener('DOMContentLoaded',function(){for(var i of [].slice.call(document.images))if(i.complete&&!i.naturalWidth)b(i)})})()<\/script>`;
-const mdPage = (body, base) => `<!doctype html><meta charset="utf-8">${base ? `<base href="${base}">` : ""}${MD_CSS}${brokenImgJs()}${lightboxJs}${mdFontCss()}${body.includes('class="language-mermaid"') ? MERMAID_CSS : ""}${hasMath(body) ? katexHead() : ""}${hasCode(body) ? hljsHead() : ""}<body>${body}${body.includes('class="language-mermaid"') ? mermaidRun() : ""}${hasMath(body) ? katexRun() : ""}${hasCode(body) ? hljsRun() : ""}<script>${FIND_JS}<\/script></body>`;
+const mdPage = (body, base) => `<!doctype html><meta charset="utf-8">${base ? `<base href="${base}">` : ""}${MD_CSS}${brokenImgJs()}${lightboxJs}${mdFontCss()}${body.includes('class="language-mermaid"') ? MERMAID_CSS : ""}${hasMath(body) ? katexHead() : ""}${hasCode(body) ? hljsHead() : ""}<body><div id="lvmd">${body}</div>${body.includes('class="language-mermaid"') ? mermaidRun() : ""}${hasMath(body) ? katexRun() : ""}${hasCode(body) ? hljsRun() : ""}<script>${FIND_JS}<\/script></body>`;
 
 function toast(msg) {
   const t = $("toast");
@@ -530,12 +535,40 @@ function persist() {
 
 // ── 편집 ───────────────────────────────────────────────────────────────────
 let pvTimer = null;
+// 미리보기 부분 갱신 — 문서를 통째로 다시 만들면(srcdoc) 스크립트·스타일을 매번 다시 읽어 54~200 ms 화면이 멈췄다(11-10 측정).
+// 같은 바탕(기준 주소·글꼴·설정·불러온 라이브러리)이면 본문(#lvmd)만 바꿔 끼우고 수식·색칠·도표를 그 부분에만 다시 입힌다.
+// 새 본문이 아직 안 불러온 라이브러리(수식·코드·도표)를 쓰기 시작하면 통째로 다시 만든다.
+function pvKey(t, html) {
+  const need = (html.includes('class="language-mermaid"') ? "M" : "") + (hasMath(html) ? "K" : "") + (hasCode(html) ? "C" : "");
+  return { base: dirUrl(t.path), style: mdFontCss() + CONF?.code_autodetect + tx("복사"), need };
+}
+function patchPreview(t, html) {
+  const k = t.ed.pvKey, n = pvKey(t, html);
+  let doc, root;
+  try { doc = t.ed.pv.contentDocument; root = doc?.getElementById("lvmd"); } catch { return false; }
+  if (!root || !k || k.base !== n.base || k.style !== n.style || [...n.need].some((c) => !k.need.includes(c))) return false;
+  const a = performance.now();
+  root.innerHTML = html;
+  const w = t.ed.pv.contentWindow;
+  w.__lvMer?.(root);
+  w.__lvKatex?.(root);
+  w.__lvHljs?.(root);
+  perfMark("preview patch", performance.now() - a);
+  if (t.mode === "edit") refindOnLoad(t); // 바꿔 끼우며 사라진 찾기 표시를 다시
+  return true;
+}
 function preview(t) {
   clearTimeout(pvTimer);
   pvTimer = setTimeout(async () => {
     const text = t.ed.ta.value;
     t.ed.pvAt = performance.now();
-    if (t.doc.kind === "md") t.ed.pv.srcdoc = mdPage(await perfTime("render_md_text", () => invoke("render_md_text", { text })), dirUrl(t.path));
+    if (t.doc.kind === "md") {
+      const html = await perfTime("render_md_text", () => invoke("render_md_text", { text }));
+      if (!patchPreview(t, html)) {
+        t.ed.pvKey = pvKey(t, html);
+        t.ed.pv.srcdoc = mdPage(html, dirUrl(t.path));
+      }
+    }
     else {
       // HTML 원문 미리보기 — 상대 링크가 풀리게 <base> 를 넣는다
       const base = `<base href="${dirUrl(t.path)}">`;
