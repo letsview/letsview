@@ -2227,6 +2227,67 @@ function putBack({ el, text, at }) {
   el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: text }));
 }
 
+// ── 툴팁: WebKitGTK 기본 툴팁은 떠 있는 채 옆 버튼으로 옮기면 새 글자를 옛 자리(또는 엉뚱한 곳)에 띄운다 ──
+// 마우스가 올라간 요소의 title 을 잠시 data-lvtip 으로 옮겨 기본 툴팁을 막고, 요소 바로 아래에 직접 그린다.
+// 이미 툴팁이 떠 있던 중이면(또는 막 닫혔으면) 옆 요소로 옮길 때 기다리지 않고 그 요소 자리에 바로 띄운다.
+{
+  const tip = document.createElement("div");
+  tip.id = "tip";
+  tip.hidden = true;
+  document.body.append(tip);
+  let cur = null, timer = 0, lastHide = 0;
+  // 떠 있는 동안 코드가 title 을 바꾸면(예: 편집↔보기 버튼) 기본 툴팁이 다시 끼어들지 않게 다시 옮긴다
+  const mo = new MutationObserver(() => {
+    const t = cur?.getAttribute("title");
+    if (t == null) return;
+    cur.dataset.lvtip = t;
+    cur.removeAttribute("title");
+    if (!tip.hidden) show();
+  });
+  const release = (el) => {
+    mo.disconnect();
+    if (!el) return;
+    if (!el.hasAttribute("title")) el.setAttribute("title", el.dataset.lvtip ?? "");
+    delete el.dataset.lvtip;
+  };
+  const hide = () => {
+    clearTimeout(timer);
+    if (!tip.hidden) lastHide = Date.now();
+    tip.hidden = true;
+  };
+  const show = () => {
+    if (!cur?.isConnected) return hide();
+    const text = cur.getAttribute("title") || cur.dataset.lvtip;
+    if (!text) return hide();
+    tip.textContent = text;
+    tip.hidden = false;
+    const r = cur.getBoundingClientRect(), tw = tip.offsetWidth, th = tip.offsetHeight;
+    const x = Math.max(4, Math.min(r.left + r.width / 2 - tw / 2, innerWidth - tw - 4));
+    let y = r.bottom + 6;
+    if (y + th > innerHeight - 4) y = Math.max(4, r.top - th - 6);
+    tip.style.left = x + "px";
+    tip.style.top = y + "px";
+  };
+  document.addEventListener("mouseover", (e) => {
+    const el = e.target.closest?.("[title]:not([title='']),[data-lvtip]");
+    if (el === cur) return;
+    const warm = !tip.hidden || Date.now() - lastHide < 400;
+    release(cur);
+    hide();
+    cur = el;
+    if (!el) return;
+    el.dataset.lvtip = el.getAttribute("title");
+    el.removeAttribute("title");
+    mo.observe(el, { attributes: true, attributeFilter: ["title"] });
+    if (warm) show();
+    else timer = setTimeout(show, 600);
+  });
+  const leave = () => { release(cur); cur = null; hide(); };
+  document.addEventListener("mouseout", (e) => { if (!e.relatedTarget) leave(); }); // 창 밖·본문 iframe 으로 나감
+  for (const ev of ["mousedown", "wheel", "keydown"]) document.addEventListener(ev, () => { hide(); lastHide = 0; }, true);
+  window.addEventListener("blur", leave);
+}
+
 // 앱 화면(입력칸 밖)에서는 브라우저 기본 오른쪽 메뉴(Back·Reload…)를 띄우지 않는다
 document.addEventListener("contextmenu", (e) => {
   if (!e.target.closest("input,textarea,[contenteditable]")) e.preventDefault();

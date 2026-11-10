@@ -243,6 +243,9 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 ::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--mut) 35%,transparent);border-radius:6px;border:2px solid transparent;background-clip:padding-box}
 ::-webkit-scrollbar-thumb:hover{background-color:color-mix(in srgb,var(--mut) 60%,transparent)}
 ::-webkit-scrollbar-corner{background:transparent}
+/* 앱이 직접 그리는 툴팁(WebKitGTK 기본 툴팁은 옆 버튼으로 옮겨 가면 자리를 못 고친다) */
+#tip{position:fixed;z-index:9999;pointer-events:none;max-width:420px;padding:3px 8px;border-radius:4px;font-size:12px;line-height:1.45;background:var(--fg);color:var(--bg);white-space:pre-line;overflow-wrap:anywhere;box-shadow:0 2px 6px rgba(0,0,0,.18)}
+#tip[hidden]{display:none}
 #toast{position:fixed;bottom:34px;left:50%;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:6px 14px;border-radius:6px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none}
 #toast.on{opacity:.92}
 </style></head><body>
