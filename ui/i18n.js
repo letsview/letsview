@@ -33,7 +33,7 @@
     "열린 탭에서 찾기 — Enter 열기 · Esc 닫기": "Find in open tabs — Enter to open · Esc to close",
     "일치하는 탭 없음": "No matching tabs", "설정": "Settings", " (삭제됨)": " (deleted)", "닫기 (Ctrl+W)": "Close (Ctrl+W)",
     "문서를 고르세요": "Pick a document", "편집": "Edit", "보기": "View", "저장": "Save",
-    "편집 / 보기 전환 (Ctrl+E)": "Toggle edit / view (Ctrl+E)", "저장 (Ctrl+S)": "Save (Ctrl+S)",
+    "편집 / 보기 전환 (Ctrl+E)": "Toggle edit / view (Ctrl+E)", "편집 (Ctrl+E)": "Edit (Ctrl+E)", "보기로 전환 (Ctrl+E)": "Switch to view (Ctrl+E)", "저장 (Ctrl+S)": "Save (Ctrl+S)",
     "담긴 폴더를 파일 관리자로 (Ctrl+Shift+O)": "Open the containing folder (Ctrl+Shift+O)", "폴더 열기": "Open folder",
     "VS Code 로 열기 (Ctrl+Shift+E)": "Open in VS Code (Ctrl+Shift+E)", "기본 브라우저로 열기 (Ctrl+Shift+B)": "Open in default browser (Ctrl+Shift+B)",
     "브라우저": "Browser", "다른 앱으로 열기": "Open with", "Mermaid 오류": "Mermaid error", "언어 없는 코드 블록 색칠": "Highlight code blocks without a language", "Markdown 에서 언어를 적지 않은 코드 블록도 내용을 보고 언어를 짐작해 색칠한다(로그·출력이 엉뚱하게 칠해질 수 있음)": "Guess the language of Markdown code blocks that don't name one and highlight them (logs and output may be colored oddly)", "Mermaid 를 불러오지 못했습니다": "Could not load Mermaid", "동기화": "Sync", "동기화할 파일": "Files to sync", "문서와 딸린 웹 파일(CSS·JS·글꼴)": "Documents and their web files (CSS, JS, fonts)",

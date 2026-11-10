@@ -3,6 +3,11 @@ const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 const $ = (id) => document.getElementById(id);
 const win = window.__TAURI__.window.getCurrentWindow();
+// 버튼 SVG 아이콘(index.html 의 svg.i 와 같은 꼴)
+const ICON = {
+  x: '<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>',
+  tabs: '<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.2"/><path d="M2 6.2h12M6.5 3v3.2"/></svg>',
+};
 // 화면 오류는 터미널로(개발·진단용)
 const uiLog = (m) => window.__TAURI__.core.invoke("ui_log", { msg: String(m) }).catch(() => {});
 window.addEventListener("error", (e) => uiLog(`오류 ${e.message} @${e.lineno}:${e.colno}`));
@@ -296,7 +301,7 @@ function activate(p) {
   $("empty").hidden = !!t;
   $("acts").hidden = !t || t.gone || !!t.special;
   $("btn-edit").hidden = !!t && !t.special && viewOnly(t.doc);
-  $("btn-edit").textContent = t && t.mode === "edit" ? tx("보기") : tx("편집");
+  $("btn-edit").title = t && t.mode === "edit" ? tx("보기로 전환 (Ctrl+E)") : tx("편집 (Ctrl+E)");
   $("btn-edit").classList.toggle("on", !!t && t.mode === "edit");
   $("btn-save").hidden = !t || t.mode !== "edit";
   $("ptitle").textContent = t ? (t.special ? tx("설정") : t.doc.title) : tx("문서를 고르세요");
@@ -376,7 +381,7 @@ function renderTabs() {
   requestAnimationFrame(updateTabOverflow);
   if (!$("tablist").hidden) renderTabList();
   $("tabs").innerHTML = TABS.map((t) => `<div class="tab${t.path === ACTIVE ? " on" : ""}${t.gone ? " gone" : ""}${t.preview ? " preview" : ""}" data-p="${esc(t.path)}" title="${esc(t.special ? tx("설정") : docLabel(t.doc))}${t.gone ? tx(" (삭제됨)") : ""}${t.preview ? esc(tx(" (미리보기 — 두 번 눌러 계속 열어 두기)")) : ""}">
-    <span class="k ${t.special ? "set" : t.doc.kind}"></span><span class="tt">${t.mode === "edit" ? "✎ " : ""}${esc(t.special ? tx("설정") : t.doc.title)}</span>${t.dirty ? `<span class="dirty" title="${tx("저장 안 됨")}">●</span>` : ""}<span class="x" title="${tx("닫기 (Ctrl+W)")}">×</span></div>`).join("");
+    <span class="k ${t.special ? "set" : t.doc.kind}"></span><span class="tt">${t.mode === "edit" ? "✎ " : ""}${esc(t.special ? tx("설정") : t.doc.title)}</span>${t.dirty ? `<span class="dirty" title="${tx("저장 안 됨")}">●</span>` : ""}<span class="x" title="${tx("닫기 (Ctrl+W)")}">${ICON.x}</span></div>`).join("");
 }
 
 // ── 탭 막대 넘침: 스크롤 막대는 숨기고, 양끝 흐림·화살표와 "▾ 개수" 버튼으로 보여 준다 ─────────
@@ -386,7 +391,7 @@ function updateTabOverflow() {
   $("tfl").hidden = !(over && el.scrollLeft > 2);
   $("tfr").hidden = !(over && el.scrollLeft < el.scrollWidth - el.clientWidth - 2);
   $("tabmore").hidden = !over && $("tablist").hidden;
-  $("tabmore").textContent = `▾ ${TABS.length}`;
+  $("tabmore").innerHTML = `${ICON.tabs}<span>${TABS.length}</span>`;
 }
 $("tabs").addEventListener("scroll", updateTabOverflow);
 window.addEventListener("resize", updateTabOverflow);
@@ -408,7 +413,7 @@ function renderTabList() {
   tlSel = Math.min(tlSel, Math.max(0, rows.length - 1));
   $("tlitems").innerHTML = rows.map((t, i) => `<div class="tli${t.path === ACTIVE ? " on" : ""}${i === tlSel ? " sel" : ""}" data-p="${esc(t.path)}">
     <span class="k ${t.special ? "set" : t.doc.kind}"></span><span class="tt">${esc(t.special ? tx("설정") : t.doc.title)}${t.dirty ? " ●" : ""}</span>
-    <span class="tp">${esc(t.special ? "" : docLabel(t.doc))}</span><span class="x" title="${tx("닫기")}">×</span></div>`).join("") ||
+    <span class="tp">${esc(t.special ? "" : docLabel(t.doc))}</span><span class="x" title="${tx("닫기")}">${ICON.x}</span></div>`).join("") ||
     `<div class="tli" style="color:var(--mut)">${tx("일치하는 탭 없음")}</div>`;
   return rows;
 }
