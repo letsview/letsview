@@ -12,6 +12,44 @@ const ICON = {
 const uiLog = (m) => window.__TAURI__.core.invoke("ui_log", { msg: String(m) }).catch(() => {});
 window.addEventListener("error", (e) => uiLog(`오류 ${e.message} @${e.lineno}:${e.colno}`));
 window.addEventListener("unhandledrejection", (e) => uiLog(`거부 ${e.reason}`));
+// ── 성능 기록(진단용, 기본 꺼짐) — Ctrl+Alt+Shift+P 로 켜고 끈다. 켜 있으면 화면 프레임이 40 ms 넘게 멈춘 때를
+// 그 사이에 돈 작업(이름·걸린 시간)과 입력 지연과 함께 로그([ui] perf …)로 남기고, 10 초마다 요약한다
+const PERF = { on: false, marks: [], last: 0, t0: 0, frames: 0, stalls: 0, worst: 0, lat: 0, latMax: 0 };
+const perfMark = (name, ms) => { if (PERF.on) PERF.marks.push(ms == null ? name : `${name} ${Math.round(ms)}ms`); };
+async function perfTime(name, fn) {
+  if (!PERF.on) return fn();
+  const a = performance.now();
+  try { return await fn(); } finally { perfMark(name, performance.now() - a); }
+}
+function perfFrame(now) {
+  if (!PERF.on) return;
+  const gap = now - PERF.last;
+  PERF.last = now;
+  PERF.frames++;
+  if (gap > 40) {
+    PERF.stalls++;
+    PERF.worst = Math.max(PERF.worst, gap);
+    uiLog(`perf stall ${Math.round(gap)}ms inputLag=${Math.round(PERF.lat)}ms [${PERF.marks.join(", ")}] focus=${document.activeElement?.tagName} tab=${activeTab()?.mode || "-"}`);
+  }
+  PERF.marks.length = 0;
+  PERF.latMax = Math.max(PERF.latMax, PERF.lat);
+  PERF.lat = 0;
+  if (now - PERF.t0 > 10000) {
+    const t = activeTab();
+    uiLog(`perf 10s frames=${PERF.frames} stalls=${PERF.stalls} worst=${Math.round(PERF.worst)}ms inputLagMax=${Math.round(PERF.latMax)}ms tabs=${TABS.length} edit=${t?.mode === "edit" ? t.ed.ta.value.length + "자" : "-"} docs=${DOCS.length}`);
+    Object.assign(PERF, { t0: now, frames: 0, stalls: 0, worst: 0, latMax: 0 });
+  }
+  requestAnimationFrame(perfFrame);
+}
+// 입력 지연 = 이벤트가 생긴 때부터 처리기가 받을 때까지(그 사이 화면 스레드가 다른 일을 하고 있었음)
+for (const ev of ["mousemove", "keydown", "input"]) document.addEventListener(ev, (e) => { if (PERF.on) PERF.lat = Math.max(PERF.lat, performance.now() - e.timeStamp); }, true);
+function togglePerf() {
+  PERF.on = !PERF.on;
+  if (PERF.on) { PERF.last = PERF.t0 = performance.now(); requestAnimationFrame(perfFrame); }
+  uiLog(`perf ${PERF.on ? "on" : "off"} ua=${navigator.userAgent}`);
+  toast(PERF.on ? "성능 기록 켬 (Ctrl+Alt+Shift+P 로 끔)" : "성능 기록 끔");
+}
+window.addEventListener("keydown", (e) => { if (e.ctrlKey && e.altKey && e.shiftKey && e.code === "KeyP") { e.preventDefault(); e.stopImmediatePropagation(); togglePerf(); } }, true);
 
 // 문서 URL — 앱의 rdoc 프로토콜(문자셋 보장, 상대 링크 유지). v 는 다시 불러오기용(서버는 무시)
 const enc = (p) => p.split("/").map(encodeURIComponent).join("/");
@@ -171,6 +209,11 @@ function renderRootFilter() {
   $("rootf").value = rs.some((r) => r.name === cur) ? cur : "";
 }
 function renderList() {
+  const a = PERF.on ? performance.now() : 0;
+  renderListInner();
+  if (PERF.on) perfMark("renderList", performance.now() - a);
+}
+function renderListInner() {
   const ws = words();
   const k = $("kind").value;
   const rf = $("rootf").value;
@@ -301,6 +344,7 @@ function repaintFrame(f) {
 }
 
 function activate(p) {
+  perfMark("activate");
   ACTIVE = p && tabOf(p) ? p : null;
   if (ACTIVE) { tabOf(ACTIVE).seen = Date.now(); enforceTabLimit(); }
   for (const t of TABS) showPane(t, t.path === ACTIVE);
@@ -490,7 +534,8 @@ function preview(t) {
   clearTimeout(pvTimer);
   pvTimer = setTimeout(async () => {
     const text = t.ed.ta.value;
-    if (t.doc.kind === "md") t.ed.pv.srcdoc = mdPage(await invoke("render_md_text", { text }), dirUrl(t.path));
+    t.ed.pvAt = performance.now();
+    if (t.doc.kind === "md") t.ed.pv.srcdoc = mdPage(await perfTime("render_md_text", () => invoke("render_md_text", { text })), dirUrl(t.path));
     else {
       // HTML 원문 미리보기 — 상대 링크가 풀리게 <base> 를 넣는다
       const base = `<base href="${dirUrl(t.path)}">`;
@@ -575,7 +620,7 @@ async function enterEdit(t) {
       const b = e.target.closest(".edb");
       if (b) EditFormat.apply(t.ed.ta, t.doc.kind, b.dataset.fmt);
     });
-    t.ed.pv.addEventListener("load", () => { if (t.mode === "edit") refindOnLoad(t); }); // 미리보기를 다시 그리면 다시 찾기
+    t.ed.pv.addEventListener("load", () => { perfMark("preview load", performance.now() - (t.ed.pvAt || 0)); if (t.mode === "edit") refindOnLoad(t); }); // 미리보기를 다시 그리면 다시 찾기
     applyEditorStyle(t);
     t.ed.ta.addEventListener("input", () => {
       if (!t.dirty) { t.dirty = true; renderTabs(); renderStatus(); }
@@ -632,6 +677,7 @@ function applyEditorStyle(t) {
 }
 
 async function save(t = activeTab(), auto = false) {
+  perfMark(auto ? "autosave" : "save");
   if (!t || !TABS.includes(t)) t = activeTab(); // 탭이 아닌 값(클릭 이벤트 등)이 오면 지금 탭
   if (!t || t.mode !== "edit") return;
   const args = { path: t.path, text: t.ed.ta.value, baseMtime: t.base, force: false };
@@ -1255,7 +1301,7 @@ function renderStatus() {
 const fmtMB = (kb) => (kb >= 1024 * 1024 ? (kb / 1024 / 1024).toFixed(2) + " GB" : Math.round(kb / 1024) + " MB");
 async function updateMem() {
   let parts;
-  try { parts = await invoke("mem_usage"); } catch { parts = []; }
+  try { parts = await perfTime("mem_usage", () => invoke("mem_usage")); } catch { parts = []; }
   const el = $("st-mem");
   if (!parts.length) { el.hidden = true; return; }
   // 같은 이름(화면 프로세스가 여럿일 때)은 합친다
@@ -1283,7 +1329,8 @@ function setWatch(state) {
 
 // ── 데이터 ─────────────────────────────────────────────────────────────────
 async function reload(fromWatch) {
-  DOCS = await invoke("list_docs");
+  perfMark("reload(watch=" + !!fromWatch + ")");
+  DOCS = await perfTime("list_docs", () => invoke("list_docs"));
   const byPath = new Map(DOCS.map((d) => [d.path, d]));
   for (const t of TABS) {
     if (t.special) continue;
