@@ -44,7 +44,10 @@ html{-webkit-font-smoothing:antialiased}
 #qwrap{position:relative;flex:1;min-width:0;display:flex} #q{flex:1;min-width:0;padding-right:28px}
 /* 검색어 지우기 × — 검색어가 있을 때만(placeholder 가 보이면 숨김) */
 #qclear{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:5px;background:transparent;color:var(--mut);cursor:pointer;padding:0}
-#qclear:hover{background:var(--line);color:var(--fg)} #q:placeholder-shown + #qclear{display:none}
+#qclear:hover{color:var(--fg)}
+/* 닫기 X 와 구분 — 채운 원 안에 바탕색 X(검색칸 지우기 관례) */
+#qclear svg.qx{width:15px;height:15px} #qclear .qx circle{fill:currentColor;opacity:.55} #qclear:hover .qx circle{opacity:.8}
+#qclear .qx path{stroke:var(--card);stroke-width:1.6;stroke-linecap:round;fill:none} #q:placeholder-shown + #qclear{display:none}
 #kind-dd{flex:none;width:96px}
 #rootbar{padding:0 10px 8px;border-bottom:1px solid var(--line)} #rootf-dd{width:100%}
 .it .rt{color:var(--acc);font-weight:500}
@@ -255,7 +258,7 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 <div class="rz nw" data-d="NorthWest"></div><div class="rz ne" data-d="NorthEast"></div><div class="rz sw" data-d="SouthWest"></div><div class="rz se" data-d="SouthEast"></div>
 <div id="wrap">
   <div id="side">
-    <div id="bar"><span id="qwrap"><input id="q" placeholder="검색 — 제목·경로·본문 (Ctrl+K)" autocomplete="off"><button class="bare" id="qclear" type="button" tabindex="-1" title="검색어 지우기 (Esc)"><svg class="i ix" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3L3 9"/></svg></button></span><select id="kind"><option value="">전체</option><option value="html">HTML</option><option value="md">MD</option><option value="pdf">PDF</option><option value="image">이미지</option></select></div>
+    <div id="bar"><span id="qwrap"><input id="q" placeholder="검색 — 제목·경로·본문 (Ctrl+K)" autocomplete="off"><button class="bare" id="qclear" type="button" tabindex="-1" title="검색어 지우기 (Esc)"><svg class="qx" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7"/><path d="M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8"/></svg></button></span><select id="kind"><option value="">전체</option><option value="html">HTML</option><option value="md">MD</option><option value="pdf">PDF</option><option value="image">이미지</option></select></div>
     <div id="rootbar" hidden><select id="rootf" title="문서 폴더"></select></div>
     <div id="count"></div>
     <div id="list"></div>
