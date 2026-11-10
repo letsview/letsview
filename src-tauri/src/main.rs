@@ -1302,12 +1302,30 @@ fn relink_assets(text: &str, old: &str, new: &str) -> String {
 
 /// 문서를 시스템 휴지통으로 — 영구 삭제하지 않아 휴지통에서 되살릴 수 있다
 #[tauri::command(async)]
-fn trash_doc(path: String) -> Result<(), String> {
+fn trash_doc(path: String) -> Result<Option<String>, String> {
     let p = in_reports(&path)?;
     if !p.is_file() {
         return Err("문서 폴더 밖 파일".into());
     }
-    trash::delete(&p).map_err(|e| format!("휴지통으로 옮기지 못함: {e}"))
+    let assets = assets_of(&p);
+    trash::delete(&p).map_err(|e| format!("휴지통으로 옮기지 못함: {e}"))?;
+    // 딸린 그림 폴더도 함께. 문서는 이미 옮겼으니 실패하면 오류 대신 경고로 돌려준다
+    Ok(assets.and_then(|a| trash::delete(&a).err().map(|e| format!("그림 폴더를 휴지통으로 옮기지 못함: {} ({e})", a.display()))))
+}
+
+/// 문서(.md·.html)에 딸린 그림 폴더 `<이름>.assets` — 있을 때만
+fn assets_of(p: &Path) -> Option<PathBuf> {
+    editable(p).ok()?;
+    let stem = p.file_stem()?.to_string_lossy();
+    Some(p.with_file_name(format!("{stem}.assets"))).filter(|a| a.is_dir())
+}
+
+/// 휴지통 확인 창에 알릴 딸린 그림 폴더: (폴더 이름, 파일 수)
+#[tauri::command]
+fn doc_assets(path: String) -> Option<(String, usize)> {
+    let a = assets_of(&in_reports(&path).ok()?)?;
+    let n = WalkDir::new(&a).into_iter().flatten().filter(|e| e.file_type().is_file()).count();
+    Some((a.file_name()?.to_string_lossy().into_owned(), n))
 }
 
 // ── WebDAV 동기화 ────────────────────────────────────────────────────────
@@ -1679,7 +1697,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             list_docs, search, render_md, save_asset, copy_asset, export_file, find_js, render_md_text, open_with, initial_path, watch_status,
-            read_text, write_text, create_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts, external_doc, app_info
+            read_text, write_text, create_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, doc_assets, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts, external_doc, app_info
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -1892,6 +1910,12 @@ mod tests {
         assert!(rename_doc(n.clone(), " ".into()).is_err(), "빈 이름");
         assert!(rename_doc("/etc/hostname".into(), "h".into()).is_err(), "폴더 밖");
         assert!(trash_doc("/etc/hostname".into()).is_err(), "폴더 밖은 휴지통도 거부");
+        // 휴지통 확인 창용 딸린 그림 폴더 정보(.md·.html 만, 폴더가 있을 때만)
+        fs::create_dir_all(root.join("b.assets/sub")).unwrap();
+        fs::write(root.join("b.assets/a.png"), b"x").unwrap();
+        fs::write(root.join("b.assets/sub/c.png"), b"x").unwrap();
+        assert_eq!(doc_assets(root.join("b.md").to_string_lossy().into_owned()), Some(("b.assets".into(), 2)));
+        assert_eq!(doc_assets(n.clone()), None, "그림 폴더 없음");
         // 딸린 그림 폴더도 함께 바뀌고 문서 속 경로가 고쳐진다
         fs::write(root.join("c.md"), "![x](c.assets/a.png)\n![y](<c.assets/b c.png>)\n<img src=\"./c.assets/d.png\">\nabc.assets/z 는 그대로").unwrap();
         fs::create_dir_all(root.join("c.assets")).unwrap();

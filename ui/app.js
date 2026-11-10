@@ -1401,9 +1401,12 @@ async function trashDoc(d) {
   const msg = t?.dirty
     ? tx("'{title}' 에 저장하지 않은 변경이 있습니다. 변경을 버리고 휴지통으로 옮길까요?", { title: d.title })
     : tx("'{title}' 을(를) 휴지통으로 옮길까요?", { title: d.title });
-  if (!(await ask(msg, tx("휴지통으로"), tx("휴지통으로 옮기기")))) return;
+  const as = await invoke("doc_assets", { path: d.path }).catch(() => null);
+  const more = as ? " " + tx("딸린 그림 폴더 '{f}' (파일 {n}개)도 함께 옮깁니다.", { f: as[0], n: as[1] }) : "";
+  if (!(await ask(msg + more, tx("휴지통으로"), tx("휴지통으로 옮기기")))) return;
+  let warn = null;
   try {
-    await invoke("trash_doc", { path: d.path });
+    warn = await invoke("trash_doc", { path: d.path });
   } catch (e) {
     return toast(String(e));
   }
@@ -1418,7 +1421,7 @@ async function trashDoc(d) {
   DOCS = await invoke("list_docs");
   if (words().length) onQuery();
   activate(ACTIVE);
-  toast(tx("휴지통으로 옮겼습니다"));
+  toast(warn || tx("휴지통으로 옮겼습니다"));
 }
 // 목록에 초점이 있을 때 F2 = 이름 바꾸기, Delete = 휴지통 (목록에서 지금 고른 문서)
 $("list").tabIndex = -1;
