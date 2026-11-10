@@ -169,7 +169,7 @@
     "{n} 명령이 비어 있음": "{n} command is empty", "브라우저": "Browser", "폴더": "Folder", "{n}쪽": "{n} pages",
     "문서 폴더 밖 파일": "File outside the document folders", "편집할 수 있는 형식이 아님(.md·.html·.txt)": "Not an editable format (.md, .html, .txt)",
     "파일 이름이 올바르지 않음": "Invalid file name", "폴더 경로에 .. 나 절대 경로는 쓸 수 없음": "Folder paths cannot use .. or be absolute",
-    "켜 둔 문서 폴더에 없음: {r}": "Not among the enabled document folders: {r}", "이미 있음: {p}": "Already exists: {p}", "문서 폴더 밖": "Outside the document folders",
+    "켜 둔 문서 폴더에 없음: {r}": "Not among the enabled document folders: {r}", "이미 있음: {p}": "Already exists: {p}", "그림 폴더가 이미 있음: {p}": "Image folder already exists: {p}", "그림 폴더 이름을 바꾸지 못함: {e}": "Could not rename the image folder: {e}", "그림 폴더는 옮겼으나 문서 속 경로를 고치지 못함: {p}": "Moved the image folder but could not update the image paths in: {p}", "그림 파일만 넣을 수 있음(png·jpg·gif·svg·webp): {n}": "Only image files can be inserted (png·jpg·gif·svg·webp): {n}", "문서 폴더 밖": "Outside the document folders",
     "명령이 비어 있음": "Command is empty", "서버 주소는 http:// 또는 https:// 로 시작해야 함": "The server address must start with http:// or https://",
     "동기화 사용자 이름이 비어 있음": "The sync user name is empty", "동기화 주기(0–1440분)": "Sync interval (0–1440 min)", "동기화 범위": "Sync scope", "동기화 파일 크기 상한(1–2000 MB)": "Sync file size limit (1–2000 MB)", "저장된 비밀번호가 없음": "No saved password",
     "이 문서 폴더는 동기화를 쓰지 않음": "This document folder has no sync set up", "서버 인증 실패(사용자·비밀번호 확인)": "Server authentication failed (check user and password)",

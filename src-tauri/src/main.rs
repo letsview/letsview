@@ -1201,8 +1201,34 @@ fn rename_doc(path: String, name: String) -> Result<String, String> {
     if np.exists() {
         return Err(format!("이미 있음: {}", np.display()));
     }
+    // 딸린 그림 폴더(<이름>.assets) — 새 이름 폴더가 이미 있으면 아무것도 바꾸지 않고 거부
+    let stem = |q: &Path| q.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let (old_stem, new_stem) = (stem(&p), stem(&np));
+    let old_assets = p.with_file_name(format!("{old_stem}.assets"));
+    let new_assets = np.with_file_name(format!("{new_stem}.assets"));
+    let move_assets = old_assets.is_dir() && editable(&p).is_ok() && old_assets != new_assets;
+    if move_assets && new_assets.exists() {
+        return Err(format!("그림 폴더가 이미 있음: {}", new_assets.display()));
+    }
     let was_external = is_external(&p);
     fs::rename(&p, &np).map_err(|e| e.to_string())?;
+    if move_assets {
+        if let Err(e) = fs::rename(&old_assets, &new_assets) {
+            let _ = fs::rename(&np, &p); // 문서 이름도 되돌린다
+            return Err(format!("그림 폴더 이름을 바꾸지 못함: {e}"));
+        }
+        // 문서 속 그림 경로를 새 폴더 이름으로. 바꾸지 못하면 폴더는 옮겨졌으니 알리기만 한다
+        if let Ok(text) = fs::read_to_string(&np) {
+            let out = relink_assets(&text, &old_stem, &new_stem);
+            if out != text {
+                let tmp = np.with_file_name(format!(".{new_name}.letsview-tmp"));
+                if fs::write(&tmp, out.as_bytes()).and_then(|_| fs::rename(&tmp, &np)).is_err() {
+                    let _ = fs::remove_file(&tmp);
+                    return Err(format!("그림 폴더는 옮겼으나 문서 속 경로를 고치지 못함: {}", np.display()));
+                }
+            }
+        }
+    }
     if was_external {
         // 바뀐 이름도 계속 열 수 있게 — 허용 목록의 실제 경로를 바꾼다
         let mut ex = externals();
@@ -1212,6 +1238,39 @@ fn rename_doc(path: String, name: String) -> Result<String, String> {
         }
     }
     Ok(np.to_string_lossy().into_owned())
+}
+
+/// 문서 속 `<옛 이름>.assets/` 경로를 `<새 이름>.assets/` 로. 경로가 시작되는 자리(괄호·꺾쇠·따옴표·= ·공백·./ 뒤)만 바꾼다.
+/// Markdown 맨 링크 `(…)` 와 공백 뒤에는 띄어쓰기·괄호가 링크를 끊지 않게 %인코딩한 이름을 쓰고, `<…>`·따옴표 안에는 그대로 쓴다.
+/// 옛 이름은 그대로 쓴 것·%20 만 바꾼 것·전부 %인코딩한 것을 모두 찾는다.
+fn relink_assets(text: &str, old: &str, new: &str) -> String {
+    let light = |s: &str| s.replace('%', "%25").replace(' ', "%20").replace('(', "%28").replace(')', "%29").replace('<', "%3C").replace('>', "%3E");
+    let mut olds = vec![old.to_string(), old.replace(' ', "%20"), urlencoding::encode(old).into_owned()];
+    olds.dedup();
+    let mut out = text.to_string();
+    for o in &olds {
+        let pat = format!("{o}.assets/");
+        let mut res = String::with_capacity(out.len());
+        let mut rest = out.as_str();
+        while let Some(i) = rest.find(&pat) {
+            let before = &rest[..i];
+            let prev = before.chars().last();
+            let dot_slash = before.ends_with("./");
+            let ok = dot_slash || matches!(prev, None | Some('(' | '<' | '"' | '\'' | '=' | ' ' | '\t' | '\n'));
+            res.push_str(before);
+            if ok {
+                let p0 = if dot_slash { before[..before.len() - 2].chars().last() } else { prev };
+                let raw = matches!(p0, Some('<' | '"' | '\'' | '='));
+                res.push_str(&format!("{}.assets/", if raw { new.to_string() } else { light(new) }));
+            } else {
+                res.push_str(&pat);
+            }
+            rest = &rest[i + pat.len()..];
+        }
+        res.push_str(rest);
+        out = res;
+    }
+    out
 }
 
 /// 문서를 시스템 휴지통으로 — 영구 삭제하지 않아 휴지통에서 되살릴 수 있다
@@ -1806,6 +1865,18 @@ mod tests {
         assert!(rename_doc(n.clone(), " ".into()).is_err(), "빈 이름");
         assert!(rename_doc("/etc/hostname".into(), "h".into()).is_err(), "폴더 밖");
         assert!(trash_doc("/etc/hostname".into()).is_err(), "폴더 밖은 휴지통도 거부");
+        // 딸린 그림 폴더도 함께 바뀌고 문서 속 경로가 고쳐진다
+        fs::write(root.join("c.md"), "![x](c.assets/a.png)\n![y](<c.assets/b c.png>)\n<img src=\"./c.assets/d.png\">\nabc.assets/z 는 그대로").unwrap();
+        fs::create_dir_all(root.join("c.assets")).unwrap();
+        let c2 = rename_doc(root.join("c.md").to_string_lossy().into_owned(), "새 노트".into()).unwrap();
+        assert!(root.join("새 노트.assets").is_dir() && !root.join("c.assets").exists());
+        assert_eq!(fs::read_to_string(&c2).unwrap(), "![x](새%20노트.assets/a.png)\n![y](<새 노트.assets/b c.png>)\n<img src=\"./새 노트.assets/d.png\">\nabc.assets/z 는 그대로");
+        // 되돌리기 — %20 으로 쓴 경로도 찾는다
+        let c3 = rename_doc(c2, "c".into()).unwrap();
+        assert_eq!(fs::read_to_string(&c3).unwrap(), "![x](c.assets/a.png)\n![y](<c.assets/b c.png>)\n<img src=\"./c.assets/d.png\">\nabc.assets/z 는 그대로");
+        // 새 이름의 그림 폴더가 이미 있으면 거부하고 아무것도 안 바꾼다
+        fs::create_dir_all(root.join("e.assets")).unwrap();
+        assert!(rename_doc(c3.clone(), "e".into()).is_err() && Path::new(&c3).exists() && root.join("c.assets").is_dir());
         let _ = fs::remove_dir_all(&tmp);
     }
 

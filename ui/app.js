@@ -1379,6 +1379,15 @@ async function renameDoc(d) {
     t.doc = nd;
     if (wasActive) ACTIVE = newPath;
     if (t.mode === "view") load(t, true);
+    else if (!t.dirty) {
+      // 그림 폴더(.assets)를 함께 옮기며 문서 속 경로가 바뀌었을 수 있다 — 편집기 글을 파일에서 다시 읽는다
+      try {
+        t.ed.ta.value = await invoke("read_text", { path: newPath });
+        t.ed.hist.reset();
+        t.base = nd.mtime;
+        preview(t);
+      } catch (e) { toast(String(e)); }
+    }
   }
   activate(ACTIVE);
   toast(tx("이름을 바꿨습니다"));
