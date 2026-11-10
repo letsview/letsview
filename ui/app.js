@@ -2236,19 +2236,35 @@ function putBack({ el, text, at }) {
   tip.hidden = true;
   document.body.append(tip);
   let cur = null, timer = 0, lastHide = 0;
-  // 떠 있는 동안 코드가 title 을 바꾸면(예: 편집↔보기 버튼) 기본 툴팁이 다시 끼어들지 않게 다시 옮긴다
+  // 포인터 아래 title 요소 사슬 전부(예: 탭과 그 안의 닫기 X)의 title 을 붙잡아 둔다 —
+  // 안쪽 요소로 옮겨 갈 때 바깥 요소 title 을 되돌리면 그 기본 툴팁이 겹쳐 뜬다
+  const held = new Set();
+  // 붙잡은 동안 코드가 title 을 바꾸면(예: 편집↔보기 버튼) 기본 툴팁이 다시 끼어들지 않게 다시 옮긴다
   const mo = new MutationObserver(() => {
-    const t = cur?.getAttribute("title");
-    if (t == null) return;
-    cur.dataset.lvtip = t;
-    cur.removeAttribute("title");
-    if (!tip.hidden) show();
+    for (const el of held) {
+      const t = el.getAttribute("title");
+      if (t == null) continue;
+      el.dataset.lvtip = t;
+      el.removeAttribute("title");
+      if (el === cur && !tip.hidden) show();
+    }
   });
-  const release = (el) => {
+  const hold = (el) => {
+    if (held.has(el)) return;
+    held.add(el);
+    el.dataset.lvtip = el.getAttribute("title");
+    el.removeAttribute("title");
+    mo.observe(el, { attributes: true, attributeFilter: ["title"] });
+  };
+  const releaseAll = (keep = []) => {
+    for (const el of [...held]) {
+      if (keep.includes(el)) continue;
+      held.delete(el);
+      if (!el.hasAttribute("title")) el.setAttribute("title", el.dataset.lvtip ?? "");
+      delete el.dataset.lvtip;
+    }
     mo.disconnect();
-    if (!el) return;
-    if (!el.hasAttribute("title")) el.setAttribute("title", el.dataset.lvtip ?? "");
-    delete el.dataset.lvtip;
+    for (const el of held) mo.observe(el, { attributes: true, attributeFilter: ["title"] });
   };
   const hide = () => {
     clearTimeout(timer);
@@ -2268,21 +2284,22 @@ function putBack({ el, text, at }) {
     tip.style.left = x + "px";
     tip.style.top = y + "px";
   };
+  const SEL = "[title]:not([title='']),[data-lvtip]";
   document.addEventListener("mouseover", (e) => {
-    const el = e.target.closest?.("[title]:not([title='']),[data-lvtip]");
+    const chain = [];
+    for (let n = e.target.closest?.(SEL); n; n = n.parentElement?.closest(SEL)) chain.push(n);
+    releaseAll(chain);
+    chain.forEach(hold);
+    const el = chain[0] || null;
     if (el === cur) return;
     const warm = !tip.hidden || Date.now() - lastHide < 400;
-    release(cur);
     hide();
     cur = el;
     if (!el) return;
-    el.dataset.lvtip = el.getAttribute("title");
-    el.removeAttribute("title");
-    mo.observe(el, { attributes: true, attributeFilter: ["title"] });
     if (warm) show();
     else timer = setTimeout(show, 600);
   });
-  const leave = () => { release(cur); cur = null; hide(); };
+  const leave = () => { releaseAll(); cur = null; hide(); };
   document.addEventListener("mouseout", (e) => { if (!e.relatedTarget) leave(); }); // 창 밖·본문 iframe 으로 나감
   for (const ev of ["mousedown", "wheel", "keydown"]) document.addEventListener(ev, () => { hide(); lastHide = 0; }, true);
   window.addEventListener("blur", leave);
