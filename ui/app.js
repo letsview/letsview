@@ -7,7 +7,10 @@ const win = window.__TAURI__.window.getCurrentWindow();
 const ICON = {
   x: '<svg class="i ix" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3L3 9"/></svg>',
   tabs: '<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.5h11v8h-11zM4.5 2.5h7"/></svg>',
+  pen: '<svg class="i ipen" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 2.5l3 3-7.5 7.5H3v-3z"/><path d="M9 4l3 3"/></svg>',
 };
+// 탭의 편집 표시 — 편집 중이면 흐린 연필, 저장 안 된 변경이 있으면 강조색 연필(예전의 ✎ 접두·● 대신)
+const penMark = (t) => (t.dirty || t.mode === "edit" ? `<span class="pen${t.dirty ? " dirty" : ""}" title="${t.dirty ? tx("저장 안 됨") : tx("편집 중")}">${ICON.pen}</span>` : "");
 // 화면 오류는 터미널로(개발·진단용)
 const uiLog = (m) => window.__TAURI__.core.invoke("ui_log", { msg: String(m) }).catch(() => {});
 window.addEventListener("error", (e) => uiLog(`오류 ${e.message} @${e.lineno}:${e.colno}`));
@@ -461,7 +464,7 @@ function renderTabs() {
   requestAnimationFrame(updateTabOverflow);
   if (!$("tablist").hidden) renderTabList();
   $("tabs").innerHTML = TABS.map((t) => `<div class="tab${t.path === ACTIVE ? " on" : ""}${t.gone ? " gone" : ""}${t.preview ? " preview" : ""}" data-p="${esc(t.path)}" title="${esc(t.special ? tx("설정") : docLabel(t.doc))}${t.gone ? tx(" (삭제됨)") : ""}${t.preview ? esc(tx(" (미리보기 — 두 번 눌러 계속 열어 두기)")) : ""}">
-    <span class="k ${t.special ? "set" : t.doc.kind}"></span><span class="tt">${t.mode === "edit" ? "✎ " : ""}${esc(t.special ? tx("설정") : t.doc.title)}</span>${t.dirty ? `<span class="dirty" title="${tx("저장 안 됨")}">●</span>` : ""}<span class="x" title="${tx("닫기 (Ctrl+W)")}">${ICON.x}</span></div>`).join("");
+    <span class="k ${t.special ? "set" : t.doc.kind}"></span><span class="tt">${esc(t.special ? tx("설정") : t.doc.title)}</span>${penMark(t)}<span class="x" title="${tx("닫기 (Ctrl+W)")}">${ICON.x}</span></div>`).join("");
 }
 
 // ── 탭 막대 넘침: 스크롤 막대는 숨기고, 양끝 흐림·화살표와 "▾ 개수" 버튼으로 보여 준다 ─────────
@@ -492,7 +495,7 @@ function renderTabList() {
   const rows = TABS.filter((t) => !q || ((t.special ? tx("설정") : t.doc.title) + " " + (t.special ? "" : docLabel(t.doc))).toLowerCase().includes(q));
   tlSel = Math.min(tlSel, Math.max(0, rows.length - 1));
   $("tlitems").innerHTML = rows.map((t, i) => `<div class="tli${t.path === ACTIVE ? " on" : ""}${i === tlSel ? " sel" : ""}" data-p="${esc(t.path)}">
-    <span class="k ${t.special ? "set" : t.doc.kind}"></span><span class="tt">${esc(t.special ? tx("설정") : t.doc.title)}${t.dirty ? " ●" : ""}</span>
+    <span class="k ${t.special ? "set" : t.doc.kind}"></span><span class="tt">${esc(t.special ? tx("설정") : t.doc.title)}</span>${penMark(t)}
     <span class="tp">${esc(t.special ? "" : docLabel(t.doc))}</span><span class="x" title="${tx("닫기")}">${ICON.x}</span></div>`).join("") ||
     `<div class="tli" style="color:var(--mut)">${tx("일치하는 탭 없음")}</div>`;
   return rows;
