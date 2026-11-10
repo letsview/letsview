@@ -68,7 +68,7 @@
     "다시 열 탭이 없습니다": "No closed tabs to reopen",
     // 찾기
     "문서에서 찾기 (Enter 다음 · Shift+Enter 이전 · Esc 닫기)": "Find in document (Enter next · Shift+Enter previous · Esc close)",
-    "이전 (Shift+F3)": "Previous (Shift+F3)", "다음 (F3)": "Next (F3)", "닫기 (Esc)": "Close (Esc)", "없음": "None", "검색어 지우기 (Esc)": "Clear search (Esc)", "버전": "Version",
+    "이전 (Shift+F3)": "Previous (Shift+F3)", "다음 (F3)": "Next (F3)", "닫기 (Esc)": "Close (Esc)", "없음": "None", "검색어 지우기 (Esc)": "Clear search (Esc)", "목록 폭 조절 (더블클릭: 기본 폭)": "Resize list (double-click: default width)", "버전": "Version",
     "PDF 는 뷰어 왼쪽 위 돋보기(찾기)를 쓰세요": "For PDFs, use the viewer's magnifier (top left)",
     "'{q}' 첫 일치 {p}쪽 — 뷰어 돋보기(왼쪽 위)로 찾기": "First match for '{q}' on page {p} — use the viewer's magnifier (top left)",
     // 이미지·문서 표시

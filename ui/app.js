@@ -34,7 +34,7 @@ const SETTINGS = "lv:settings"; // 설정 탭의 경로 자리 표시
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const day = (t) => new Date(t * 1000).toLocaleString(I18N.locale(), { year: "2-digit", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 const size = (b) => (b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(1)} MB`);
-const LS = { tabs: "lv.tabs", active: "lv.active", side: "lv.side" };
+const LS = { tabs: "lv.tabs", active: "lv.active", side: "lv.side", sideW: "lv.sideW" };
 // ── 실험실: 책갈피(문서 단위) — 경로 목록(최근 단 것이 앞)을 이 PC 의 localStorage 에 둔다 ──
 const BM_KEY = "lv.bookmarks";
 const labsBm = () => !!CONF?.labs_bookmarks;
@@ -1765,6 +1765,36 @@ async function copyText(text, msg) {
     ta.remove();
   }
   toast(msg);
+}
+// ── 목록 폭 조절: 경계 손잡이를 끌어 바꾸고 이 PC 에 기억한다(더블클릭 = 기본 380px) ──
+const SIDE_W0 = 380;
+const clampSideW = (w) => Math.round(Math.max(200, Math.min(w, window.innerWidth * 0.7)));
+function setSideW(w, save) {
+  $("side").style.width = clampSideW(w) + "px";
+  if (save) store.set(LS.sideW, w === SIDE_W0 ? null : clampSideW(w));
+}
+{
+  const g = $("sgrip"), saved = store.get(LS.sideW);
+  if (typeof saved === "number") setSideW(saved, false);
+  g.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    g.setPointerCapture(e.pointerId);
+    const x0 = e.clientX, w0 = $("side").getBoundingClientRect().width;
+    document.body.classList.add("sdrag");
+    const move = (ev) => setSideW(w0 + ev.clientX - x0, false);
+    const up = () => {
+      g.removeEventListener("pointermove", move);
+      document.body.classList.remove("sdrag");
+      setSideW($("side").getBoundingClientRect().width, true);
+    };
+    g.addEventListener("pointermove", move);
+    g.addEventListener("pointerup", up, { once: true });
+    g.addEventListener("pointercancel", up, { once: true });
+  });
+  g.addEventListener("dblclick", () => setSideW(SIDE_W0, true));
+  // 창을 줄였을 때 목록이 화면을 다 먹지 않게
+  window.addEventListener("resize", () => { const w = store.get(LS.sideW); if (typeof w === "number") setSideW(w, false); });
 }
 function toggleSide() {
   $("side").hidden = !$("side").hidden;
