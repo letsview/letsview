@@ -676,6 +676,8 @@ fn pct_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// ③ 문서 안 `#` 링크(목차 등): WebKitGTK 의 rdoc:// 틀에서 같은 문서 안 이동이 되지 않고, 미리보기는 <base> 때문에 폴더로 간다 —
+/// 대상(id·name, 없으면 제목 글자로 만든 GitHub 식 이름)을 찾아 직접 스크롤한다. 대상이 없으면 문서의 기본 동작(해시 라우터 등)에 맡긴다.
 /// 문서 안 보조 스크립트 ① 단축키 전달: 문서(iframe) 안에 초점이 있어도 앱 단축키가 먹도록 Ctrl/Alt/F키·Esc 를 부모에 넘긴다
 /// (복사·붙여넣기 등 Ctrl+A/C/V/X/Z/Y 는 그대로 둔다). ② 문서 안 찾기(Ctrl+F) — 앱이 다른 출처(rdoc://)의 문서를 직접 만질 수 없어, 문서에 넣어 두고
 /// postMessage({lvFind, q, dir}) 로 부린다. 일치를 <mark> 로 감싸고 현재 위치로 스크롤, {lvFound, n, i} 로 답한다.
@@ -702,6 +704,12 @@ if(c&&!e.shiftKey&&!e.altKey&&/^[acvxzy]$/i.test(k))return;
 if(k==='Control'||k==='Shift'||k==='Alt'||k==='Meta')return;
 e.preventDefault();parent.postMessage({lvKey:1,key:k,code:e.code,ctrl:c,shift:e.shiftKey,alt:e.altKey},'*');},true);
 document.addEventListener('mousedown',function(){parent.postMessage({lvClick:1},'*');},true);
+document.addEventListener('click',function(e){if(e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey)return;var a=e.target.closest&&e.target.closest('a[href]');if(!a)return;var h=a.getAttribute('href')||'';if(h.charAt(0)!=='#')return;
+var id=h.slice(1);try{id=decodeURIComponent(id);}catch(x){}if(!id){e.preventDefault();scrollTo(0,0);return;}
+var slug=function(t){return t.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu,'').replace(/\s/g,'-');};
+var el=document.getElementById(id)||document.getElementsByName(id)[0];
+if(!el){var hs=document.querySelectorAll('h1,h2,h3,h4,h5,h6'),k=slug(id);for(var i=0;i<hs.length;i++){if(slug(hs[i].textContent)===k){el=hs[i];break;}}}
+if(!el)return;e.preventDefault();el.scrollIntoView({block:'start'});try{history.replaceState(null,'','#'+encodeURIComponent(id));}catch(x){}},false);
 var __lvSt=0;addEventListener('scroll',function(){clearTimeout(__lvSt);__lvSt=setTimeout(function(){parent.postMessage({lvScroll:1,x:scrollX,y:scrollY},'*');},250);},{passive:true});
 document.addEventListener('contextmenu',function(e){var t=e.target;if(t.closest&&t.closest('input,textarea,select,[contenteditable]'))return;e.preventDefault();
 var a=t.closest&&t.closest('a[href]'),im=t.closest&&t.closest('img'),sv=t.closest&&t.closest('svg');while(sv&&sv.ownerSVGElement)sv=sv.ownerSVGElement;window.__lvSvg=sv||null;
