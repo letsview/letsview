@@ -148,7 +148,7 @@
     "목록을 다시 읽었습니다": "List rescanned", "문서 폴더: {p}": "Document folders: {p}",
     "문서 폴더 밖이거나 목록에 넣지 않는 파일이라 열 수 없습니다: {p}": "Cannot open — outside the document folders or not a listed format: {p}",
     "Let's view — 문서 폴더의 HTML·Markdown 문서를 찾고 보고 고치는 앱.": "Let's view — find, view and edit the HTML and Markdown documents in your folders.",
-    "Tauri v2 · WebKitGTK · 폴더 변화 실시간 반영": "Tauri v2 · WebKitGTK · live folder updates",
+    "Tauri v2 · 폴더 변화 실시간 반영": "Tauri v2 · live folder updates", "웹뷰 {e}": "Webview {e}", "엔진 우회: {t}": "engine workarounds: {t}", "'{q}' 첫 일치 {p}쪽으로 열었습니다": "Opened at the first match of '{q}' (page {p})",
     // 단축키 표
     "문서 목록 검색(제목·경로·본문) · Esc 지우기": "Search the list (title, path, content) · Esc to clear",
     "열린 문서 안에서 찾기 · F3 / Shift+F3 다음·이전": "Find in the open document · F3 / Shift+F3 next/previous",

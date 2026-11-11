@@ -645,7 +645,8 @@ fn external_doc(path: String) -> Result<Doc, String> {
 }
 
 
-/// ③ 문서 안 `#` 링크(목차 등): WebKitGTK 의 rdoc:// 틀에서 같은 문서 안 이동이 되지 않고, 미리보기는 <base> 때문에 폴더로 간다 —
+/// ③ 문서 안 `#` 링크(목차 등): 엔진과 무관하게 앱이 직접 처리한다 — 사용자 프로토콜 틀에서 같은 문서 안 이동이 엔진마다 다르고(WebKitGTK 는 안 됨),
+/// 미리보기는 <base> 때문에 폴더로 간다 —
 /// 대상(id·name, 없으면 제목 글자로 만든 GitHub 식 이름)을 찾아 직접 스크롤한다. 대상이 없으면 문서의 기본 동작(해시 라우터 등)에 맡긴다.
 /// 문서 안 보조 스크립트 ① 단축키 전달: 문서(iframe) 안에 초점이 있어도 앱 단축키가 먹도록 Ctrl/Alt/F키·Esc 를 부모에 넘긴다
 /// (복사·붙여넣기 등 Ctrl+A/C/V/X/Z/Y 는 그대로 둔다). ② 문서 안 찾기(Ctrl+F) — 앱이 다른 출처(rdoc://)의 문서를 직접 만질 수 없어, 문서에 넣어 두고
@@ -752,9 +753,9 @@ fn mime_of(path: &Path) -> &'static str {
     }
 }
 
-/// rdoc://localhost/<절대경로> — ~/reports 아래 파일을 **문자셋을 붙여** 내준다.
-/// Tauri asset 프로토콜은 text/html 에 charset 을 안 붙여, <meta charset> 이 없는 보고서(5건)를 WebKitGTK 가
-/// Latin-1 로 읽어 한글이 깨졌다(11-08). 경로를 그대로 URL 경로로 쓰므로 문서 안 상대 링크·이미지도 풀린다.
+/// 문서 프로토콜 rdoc(리눅스·macOS rdoc://localhost/<경로>, Windows http://rdoc.localhost/<경로> — platform::paths 규칙) — 문서 폴더 아래 파일을 **문자셋을 붙여** 내준다.
+/// Tauri asset 프로토콜은 text/html 에 charset 을 안 붙여, <meta charset> 이 없는 보고서(5건)를 웹뷰가
+/// Latin-1 로 읽어 한글이 깨졌다(11-08, WebKitGTK). 엔진과 무관하게 UTF-8 을 붙인다. 경로를 그대로 URL 경로로 쓰므로 문서 안 상대 링크·이미지도 풀린다.
 fn serve_rdoc(request: &tauri::http::Request<Vec<u8>>) -> tauri::http::Response<Vec<u8>> {
     let path = platform::paths::from_url_path(request.uri().path());
     let resp = |code: u16, mime: &str, body: Vec<u8>| {
@@ -1155,8 +1156,7 @@ fn open_with(path: String, how: String) -> Result<(), String> {
     }
 }
 
-/// 앱 메모리 사용량 — 본체 + WebKit 하위 프로세스(화면·네트워크)의 PSS 합(공유 라이브러리를 나눠 센 값).
-/// RSS 를 더하면 공유 부분이 겹쳐 세어진다. 반환: [(이름, kB)], 리눅스 밖에서는 빈 목록
+/// 앱 메모리 사용량 — platform::memory(본체 + 웹뷰 하위 프로세스). 반환: [(이름, kB)], 미지원 OS 는 빈 목록
 #[tauri::command(async)]
 fn mem_usage() -> Vec<(String, u64)> {
     platform::memory::process_tree_usage()

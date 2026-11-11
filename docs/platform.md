@@ -63,9 +63,37 @@ Tauri 는 Windows 에서 사용자 프로토콜을 `http://<이름>.localhost` �
 - 리눅스: 단위 시험(`cargo test`) + 격리 인스턴스로 실제 동작(공백·한글 경로 문서 열기, 열기 명령 3종의 인자, 상대 문서 링크, 글꼴 직접 읽기 155개 중 154개가 fontconfig 와 일치).
 - Windows·macOS: `platform` 중 Tauri 에 묶이지 않는 모듈(paths·launch·tools·fonts·memory)을 각 대상으로 `cargo check` 만 했다. `window` 와 앱 전체 빌드·실행은 확인하지 않았다. 경로·주소 규칙은 `ui/path.js` 를 Windows 정보로 돌려 확인했다.
 
+## 웹뷰 엔진 차이
+
+Tauri 는 OS 마다 다른 웹뷰를 쓴다(리눅스 WebKitGTK · macOS WKWebView · Windows WebView2). 백엔드 `platform::webview_engine` 이 엔진 이름을 `platform_info.webview` 로 넘기고, 화면은 엔진 이름 대신 **특성**으로 판단한다(`ui/webview.js` 의 `LVWebview.has("특성")`).
+
+**엔진 특성 — 그 엔진에서만 우회를 켠다**
+
+| 특성 | 엔진 | 증상 | 우회 |
+|---|---|---|---|
+| `imeLosesCompositionOnPointer` | webkitgtk | 한글 조합 중 다른 곳을 누르면 조합 글자가 지워지고 확정 글자가 새로 누른 칸으로 새거나 사라진다(ibus-hangul) | `app.js` IME — 친 자리에 되돌려 넣기 |
+| `staleHiddenFrame` | webkitgtk | 숨겼던 문서 틀을 다시 보이면 흰 화면으로 남을 때가 있다 | `repaintFrame` — 1 px 스크롤 왕복·불투명도 한 프레임 |
+| `pdfPageFragment` | webview2 | 내장 PDF 뷰어가 `#page=N` 을 따른다(WebKitGTK 는 무시) | 본문 검색으로 연 PDF 를 첫 일치 쪽으로 연다. 없으면 쪽 번호만 알린다 |
+
+- 확인한 엔진만 적는다. 모르는 엔진은 특성이 없는 것으로 본다(우회를 끈 기본 동작).
+- 시험용으로 `localStorage["lv.webviewTraits"] = {"특성": true|false}` 로 덮어쓸 수 있다. 지금 켜진 특성은 정보 창(LetsView 정보)에 나온다.
+
+**앱 공통 동작 — 엔진과 무관하게 같게 한다** (특정 엔진 문제로 시작했으나 다른 엔진에서도 해가 없고 동작이 같아지는 편이 낫다)
+
+| 동작 | 위치 | 이유 |
+|---|---|---|
+| 편집기 되돌리기 기록 | `format.js` `history` | 엔진의 textarea 되돌리기가 제각각(WebKitGTK 는 Ctrl+Z 미연결)이고, 서식 한 번을 한 단계로 묶어야 한다 |
+| 직접 그리는 툴팁·선택 목록 | `app.js` 툴팁, `controls.js` | 엔진·OS 기본 팝업은 꾸밀 수 없고 모양·자리가 제각각 |
+| 초점 테두리 판정 | `app.js` `data-input` | `:focus-visible` 판정이 엔진마다 다르다 |
+| 초점 거두기 | `app.js` `takeFocus` | `iframe.blur()` 만으로는 초점이 문서 안에 남을 때가 있다 |
+| 문서 안 링크·`#` 이동·가운데 클릭 | 백엔드 `FIND_JS` | 사용자 프로토콜 틀의 링크 동작이 엔진마다 다르다 |
+| 문서 응답에 UTF-8 문자셋 | 백엔드 `serve_rdoc` | 문자셋 없는 HTML 을 엔진이 Latin-1 로 읽는 경우 |
+| 입력기 조합 표시 켜기 | `platform::window` | 리눅스(WebKitGTK)만 할 일이 있고, 다른 OS 는 할 일 없음 |
+
+CSS 의 `-webkit-` 접두 속성(스크롤바·줄 수 제한·spin 버튼)은 WebKit 과 Chromium(WebView2) 모두 지원해 그대로 둔다.
+
 ## 이 계층 밖에 남은 플랫폼 의존
 
-- 화면의 WebKitGTK 동작 우회(되돌리기 기록, 한글 조합, 툴팁, 초점 테두리, select 직접 그리기, 문서 안 `#` 링크·가운데 클릭 처리 등) — 다른 웹뷰에서도 해가 없게 짜여 있으나 필요 여부는 OS 별로 다시 봐야 한다.
 - 설치·배포: `install.sh`(리눅스 사용자 설치), Tauri 번들 `deb` 만.
 - 글꼴: CSS 는 `Noto Sans CJK KR` → `Malgun Gothic` → `system-ui`, 앱 내장 글꼴 없음.
 
@@ -73,4 +101,5 @@ Tauri 는 Windows 에서 사용자 프로토콜을 `http://<이름>.localhost` �
 
 1. OS 에 닿는 일이면 `platform/` 의 해당 파일(없으면 새 파일)에 API 를 만들고, OS 별 구현을 `#[cfg]` 로 나눈다.
 2. 구현이 없는 OS 는 실패 대신 기능을 줄인 값을 돌려준다.
-3. 순수 규칙(경로 변환·명령 나누기 등)은 OS 를 인자로 받는 함수로 떼어 모든 OS 경우를 한 곳에서 시험한다(`paths::from_slash_abs` 참고).
+3. 웹뷰 엔진 차이는 엔진 이름으로 분기하지 말고 `ui/webview.js` 에 특성을 하나 더해 그 특성으로 분기한다.
+4. 순수 규칙(경로 변환·명령 나누기 등)은 OS 를 인자로 받는 함수로 떼어 모든 OS 경우를 한 곳에서 시험한다(`paths::from_slash_abs` 참고).

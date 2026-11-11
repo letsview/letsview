@@ -1,5 +1,5 @@
 // LetsView 공통 컨트롤 — 콤보박스(드롭다운) · 입력 제안 목록 · 숫자 증감 버튼.
-// 네이티브 GTK 팝업(select 펼침 목록·datalist)은 CSS 로 못 꾸미고 OS 마다 모양이 달라, 앱이 직접 그린다.
+// 엔진·OS 의 네이티브 팝업(select 펼침 목록·datalist — 리눅스 GTK, Windows·macOS 각자)은 CSS 로 못 꾸미고 모양이 제각각이라, 앱이 직접 그린다.
 // 원래 <select> 는 숨겨서 값 보관용으로 남긴다 — 기존 코드가 .value 를 읽고 쓰고 change 를 받는 방식은 그대로.
 (() => {
   const CHEV = '<svg class="chev" viewBox="0 0 10 6" width="10" height="6"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';

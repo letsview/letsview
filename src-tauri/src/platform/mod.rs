@@ -10,6 +10,7 @@
 //! | [`fonts`] | 설치된 글꼴 가족 이름 | fc-list, 없으면 글꼴 폴더 직접 읽기 | 같은 방식 | 글꼴 폴더 직접 읽기 |
 //! | [`memory`] | 앱(본체 + 웹뷰 자식) 메모리 | /proc PSS | 미지원(빈 목록) | 미지원(빈 목록) |
 //! | [`window`] | 창 앞으로, 입력기 조합 표시 | GTK·X11·WebKitGTK | 일반 API | 일반 API |
+//! | [`webview_engine`] | 웹뷰 엔진 이름(화면의 엔진 특성 표 ui/webview.js 가 쓴다) | webkitgtk | wkwebview | webview2 |
 //!
 //! 경로 규칙: **절대 경로는 OS 고유 형식 그대로**(화면에 넘길 때도), **문서 폴더 기준 상대 경로는 항상 `/`**.
 
@@ -31,8 +32,21 @@ pub struct Info {
     pub sep: &'static str,
     /// 홈 폴더(끝 구분자 없음)
     pub home: String,
+    /// 화면을 그리는 웹뷰 엔진 — Tauri 가 OS 마다 정해 쓴다. 화면(ui/webview.js)은 이 값으로 엔진 특성을 고른다
+    pub webview: &'static str,
+}
+
+/// Tauri v2 의 OS 별 웹뷰: 리눅스 WebKitGTK · macOS/iOS WKWebView · Windows WebView2(Chromium) · 안드로이드 시스템 WebView
+pub fn webview_engine() -> &'static str {
+    match std::env::consts::OS {
+        "linux" | "freebsd" | "dragonfly" | "netbsd" | "openbsd" => "webkitgtk",
+        "macos" | "ios" => "wkwebview",
+        "windows" => "webview2",
+        "android" => "android-webview",
+        _ => "unknown",
+    }
 }
 
 pub fn info() -> Info {
-    Info { os: std::env::consts::OS, sep: std::path::MAIN_SEPARATOR_STR, home: paths::home_dir().to_string_lossy().into_owned() }
+    Info { os: std::env::consts::OS, sep: std::path::MAIN_SEPARATOR_STR, home: paths::home_dir().to_string_lossy().into_owned(), webview: webview_engine() }
 }

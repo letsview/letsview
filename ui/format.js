@@ -177,8 +177,8 @@
   }
 
   // ── 되돌리기·다시 하기 기록 ──
-  // WebKitGTK 는 textarea 의 Ctrl+Z 를 편집 명령에 잇지 않고 execCommand("undo") 도 false 라(11-08 확인, 앱 없는 WebKit 창도 같음)
-  // 편집기 상태(글·선택)를 직접 쌓는다. 연속 타이핑·지우기는 1 s 안이면 한 단계로 묶고, 한글 조합 중에는 기록하지 않는다.
+  // 엔진의 textarea 기본 되돌리기는 엔진마다 다르고(WebKitGTK 는 Ctrl+Z 를 편집 명령에 잇지 않고 execCommand("undo") 도 false — 11-08 확인)
+  // 서식 도구의 한 번 바꾸기를 한 단계로 묶을 수도 없어, 엔진과 무관하게 편집기 상태(글·선택)를 직접 쌓는다. 연속 타이핑·지우기는 1 s 안이면 한 단계로 묶고, 한글 조합 중에는 기록하지 않는다.
   function history(ta) {
     const H = { stack: [], i: -1, at: 0, kind: "", busy: false, nextKind: null };
     const snap = () => ({ v: ta.value, s: ta.selectionStart, e: ta.selectionEnd });

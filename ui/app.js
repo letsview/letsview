@@ -93,7 +93,7 @@ function toggleBm(p) {
   renderList();
 }
 // 초점 테두리는 키보드로 옮겨 다닐 때만 — 마우스로 누른 버튼, 대화상자를 닫아 초점이 돌아온 버튼에는 그리지 않는다
-// (WebKit 은 Esc·Enter 로 닫은 뒤 돌아온 초점을 :focus-visible 로 본다). Tab·방향키를 누르면 kbd, 누르기(포인터)면 mouse
+// (:focus-visible 판정이 엔진마다 다르다 — WebKit 은 Esc·Enter 로 닫은 뒤 돌아온 초점을 키보드 초점으로 본다). 그래서 입력 방식을 앱이 직접 판정한다: Tab·방향키면 kbd, 누르기(포인터)면 mouse
 document.documentElement.dataset.input = "mouse";
 addEventListener("keydown", (e) => {
   if (e.key === "Tab" || (e.key.startsWith("Arrow") && !e.target.closest?.("input,textarea,select,[contenteditable]"))) document.documentElement.dataset.input = "kbd";
@@ -366,11 +366,11 @@ function showPane(t, on) {
   if (show && wasHidden) repaintFrame(t.frame);
   if (on && t.mode === "edit" && t.ed) repaintFrame(t.ed.pv);
 }
-// 숨겨 두었던 문서를 다시 보일 때 다시 그리기를 재촉한다 — 오래 안 본 탭으로 오면 흰 화면으로 있다가
+// 숨겨 두었던 문서를 다시 보일 때 다시 그리기를 재촉한다(엔진 특성 staleHiddenFrame 일 때만) — 오래 안 본 탭으로 오면 흰 화면으로 있다가
 // 스크롤 등 이벤트가 있어야 그려지던 것(사용자 보고, 11-08 시험 환경에선 재현 안 됨). 문서 안 1 px 스크롤 왕복 +
 // 틀 불투명도를 한 프레임 바꿨다 되돌림(스크립트를 못 넣는 PDF 도 다시 합성되게)
 function repaintFrame(f) {
-  if (!f) return;
+  if (!f || !LVWebview.has("staleHiddenFrame")) return;
   try { f.contentWindow?.postMessage({ lvDo: "repaint" }, "*"); } catch {}
   f.style.opacity = "0.999";
   requestAnimationFrame(() => requestAnimationFrame(() => { f.style.opacity = ""; }));
@@ -1461,7 +1461,7 @@ function renderStatus() {
   $("st-doc").title = t ? t.path : "";
   $("st-zoom").textContent = ZOOM !== 1 ? tx("배율 {p}%", { p: Math.round(ZOOM * 100) }) : "";
 }
-// 상태바 오른쪽 — 앱 메모리(본체 + WebKit 화면·네트워크 프로세스 PSS 합), 5 초마다
+// 상태바 오른쪽 — 앱 메모리(본체 + 웹뷰 화면·네트워크 프로세스, platform::memory), 5 초마다. 빈 목록이면(미지원 OS) 숨긴다
 const fmtMB = (kb) => (kb >= 1024 * 1024 ? (kb / 1024 / 1024).toFixed(2) + " GB" : Math.round(kb / 1024) + " MB");
 async function updateMem() {
   let parts;
@@ -1654,9 +1654,12 @@ function openFromList(d, preview = false) {
   const first = $("q").value.trim().split(/\s+/)[0]; // 입력한 그대로(대소문자 유지)
   if (!(HITS && HITS[d.path] && first)) return;
   if (d.kind === "pdf") {
-    // WebKitGTK 내장 PDF 뷰어는 주소의 #search·#page 를 무시한다(11-08 확인) — 첫 일치 쪽만 알려 준다
+    // 내장 PDF 뷰어가 #page= 를 따르면(엔진 특성 pdfPageFragment) 첫 일치 쪽으로 연다. 아니면(WebKitGTK) 쪽 번호만 알려 준다
     const pg = HITS[d.path].page;
-    toast(tx("'{q}' 첫 일치 {p}쪽 — 뷰어 돋보기(왼쪽 위)로 찾기", { q: first, p: pg || "?" }));
+    if (pg && LVWebview.has("pdfPageFragment")) {
+      t.frame.src = docUrl(d.path) + `#page=${pg}`;
+      toast(tx("'{q}' 첫 일치 {p}쪽으로 열었습니다", { q: first, p: pg }));
+    } else toast(tx("'{q}' 첫 일치 {p}쪽 — 뷰어 돋보기(왼쪽 위)로 찾기", { q: first, p: pg || "?" }));
   }
   else if (d.kind !== "image") findWhenLoaded(t, first);
 }
@@ -2143,6 +2146,8 @@ $("btn-save").onclick = () => save(); // save(이벤트)로 부르면 이벤트�
 function showVersion() {
   invoke("app_info").then((v) => {
     $("about-ver").textContent = `${tx("버전")} ${v.version}` + (v.git ? ` · ${v.git}${v.date ? ` (${v.date})` : ""}` : "");
+    const tr = LVWebview.active(); // 지금 켜진 엔진 특성(webview.js)
+    $("about-ver").textContent += ` · ${tx("웹뷰 {e}", { e: LVWebview.engine() })}` + (tr.length ? ` · ${tx("엔진 우회: {t}", { t: tr.join(", ") })}` : "");
   }).catch(uiLog);
 }
 
@@ -2584,21 +2589,23 @@ window.addEventListener("blur", () => setTimeout(() => {
   if (!document.hasFocus() || document.activeElement?.tagName === "IFRAME") closePopups();
 }, 0));
 // 메뉴를 열 때 초점이 문서(iframe)에 있으면 거둬 온다 — 그래야 다음 문서 클릭이 blur 로 잡힌다
-// (iframe.blur() 만으로는 WebKit 이 초점을 문서 안에 남겨 둘 때가 있어, 초점 받는 빈 요소로 옮긴다)
+// (iframe.blur() 만으로는 초점이 문서 안에 남을 때가 있어(WebKitGTK 확인) 엔진과 무관하게 초점 받는 빈 요소로 옮긴다)
 function takeFocus() {
   if (document.activeElement?.tagName === "IFRAME") $("focussink").focus({ preventScroll: true });
 }
-// ── 한글 조합 중 다른 곳을 눌렀을 때 마지막 글자 지키기 ──────────────────────────────
-// WebKitGTK + ibus-hangul: 누르는 순간 WebKit 이 조합 글자를 지우고 조합을 빈 값으로 끝낸 뒤(→ mousedown) 초점을
+// ── 한글 조합 중 다른 곳을 눌렀을 때 마지막 글자 지키기 — 엔진 특성 imeLosesCompositionOnPointer 일 때만 ──
+// (WebKitGTK + ibus-hangul) 누르는 순간 WebKit 이 조합 글자를 지우고 조합을 빈 값으로 끝낸 뒤(→ mousedown) 초점을
 // 옮기고, 그다음 입력기가 그 글자를 확정해 보낸다. 그래서 마지막 글자가 새로 누른 칸·자리에 들어가거나
 // (insertFromComposition), 입력칸이 아닌 곳을 눌렀으면 사라졌다(11-08 확인 — 앱 없는 WebKitGTK 창도 같음).
 // **마우스 누름이 뒤따른 경우에만** 끼어든다: 빈 값 종료는 Backspace 로 마지막 자모를 지울 때·음절이 넘어갈
 // 때도 나서, 그때 끼어들면 지운 자모가 되살아나고 다음 조합이 깨졌다(11-08 사용자 보고 "완성이 안 됨").
 const IME = { el: null, text: "", lost: null };
 const isField = (el) => el && (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && /^(text|search|)$/.test(el.type || "")));
-document.addEventListener("compositionstart", (e) => { IME.el = e.target; IME.text = ""; IME.lost = null; }, true);
-document.addEventListener("compositionupdate", (e) => { IME.text = e.data || ""; }, true);
+const imeGuard = () => LVWebview.has("imeLosesCompositionOnPointer");
+document.addEventListener("compositionstart", (e) => { if (!imeGuard()) return; IME.el = e.target; IME.text = ""; IME.lost = null; }, true);
+document.addEventListener("compositionupdate", (e) => { if (imeGuard()) IME.text = e.data || ""; }, true);
 document.addEventListener("compositionend", (e) => {
+  if (!imeGuard()) return;
   const el = IME.el;
   // 빈 값 종료 = 조합 글자가 지워짐. 바로 뒤에 누름이 오는지 mousedown 에서 판단한다
   IME.lost = !e.data && IME.text && isField(el) ? { el, text: IME.text, at: el.selectionStart, t: performance.now(), click: false } : null;
@@ -2629,7 +2636,7 @@ function putBack({ el, text, at }) {
   el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: text }));
 }
 
-// ── 툴팁: WebKitGTK 기본 툴팁은 떠 있는 채 옆 버튼으로 옮기면 새 글자를 옛 자리(또는 엉뚱한 곳)에 띄운다 ──
+// ── 툴팁: 앱이 직접 그린다 — 엔진·OS 기본 툴팁은 모양·지연이 제각각이고(WebKitGTK 는 떠 있는 채 옆 버튼으로 옮기면 새 글자를 옛 자리에 띄웠다) ──
 // 마우스가 올라간 요소의 title 을 잠시 data-lvtip 으로 옮겨 기본 툴팁을 막고, 요소 바로 아래에 직접 그린다.
 // 이미 툴팁이 떠 있던 중이면(또는 막 닫혔으면) 옆 요소로 옮길 때 기다리지 않고 그 요소 자리에 바로 띄운다.
 {
@@ -2740,7 +2747,7 @@ document.addEventListener("keydown", (e) => {
   const k = { key: e.key, ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey, alt: e.altKey };
   // 편집기 안: Ctrl+B 굵게 · Ctrl+I 기울임 (앱 단축키 Ctrl+B 목록 보이기보다 먼저)
   const ed = document.activeElement?.closest?.(".ed");
-  // 되돌리기·다시 하기 — WebKitGTK 가 Ctrl+Z 를 편집에 잇지 않아(앱 없는 WebKit 창도 같음) 편집기 기록(format.js)으로
+  // 되돌리기·다시 하기 — 엔진과 무관하게 편집기 기록(format.js history)으로(서식 한 번 = 한 단계, 한글 조합 묶기가 엔진마다 같게)
   if (ed && k.ctrl && !k.alt && (/^z$/i.test(e.key) || (!k.shift && /^y$/i.test(e.key)))) {
     e.preventDefault();
     e.stopPropagation();
@@ -2876,7 +2883,9 @@ function setTitle(t) {
 // ── 시작: 지난번 열어 둔 탭을 되살리고, 실행 인자로 받은 문서가 있으면 그것을 연다 ────────
 (async () => {
   if (store.get(LS.side) === false) $("side").hidden = true;
-  LVPath.init(await invoke("platform_info").catch(() => null)); // 경로 규칙(OS·구분자·홈)부터
+  const PI = await invoke("platform_info").catch(() => null);
+  LVPath.init(PI); // 경로 규칙(OS·구분자·홈)부터
+  LVWebview.init(PI); // 웹뷰 엔진 특성(webview.js)
   FIND_JS = await invoke("find_js");
   CONF_INFO = await invoke("get_config");
   CONF = CONF_INFO.config;
