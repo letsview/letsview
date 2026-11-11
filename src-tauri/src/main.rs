@@ -430,7 +430,7 @@ fn doc_kind(name: &str) -> Option<&'static str> {
 
 const KINDS: [&str; 4] = ["html", "md", "pdf", "image"];
 
-/// PDF 정보(제목·쪽수) — pdfinfo(poppler) 결과를 (경로, 수정시각)으로 기억한다. 없으면 None.
+/// PDF 정보(제목·쪽수) — lopdf 로 읽어 (경로, 수정시각)으로 기억한다. 없으면 None.
 static PDF_INFO: OnceLock<Mutex<HashMap<String, (u64, Option<String>, Option<u32>)>>> = OnceLock::new();
 
 fn pdf_info(path: &Path, mtime: u64) -> (Option<String>, Option<u32>) {
@@ -441,19 +441,11 @@ fn pdf_info(path: &Path, mtime: u64) -> (Option<String>, Option<u32>) {
             return (t.clone(), *n);
         }
     }
-    let (mut title, mut pages) = (None, None);
-    if let Some(out) = platform::tools::capture(platform::tools::Tool::PdfInfo, [path]) {
-        for line in String::from_utf8_lossy(&out).lines() {
-            if let Some(v) = line.strip_prefix("Title:") {
-                let v = v.trim();
-                if !v.is_empty() {
-                    title = Some(v.to_string());
-                }
-            } else if let Some(v) = line.strip_prefix("Pages:") {
-                pages = v.trim().parse().ok();
-            }
-        }
-    }
+    // lopdf 의 메타데이터 읽기 — 문서 전체가 아니라 트레일러·Info·쪽 트리만 읽는다. 암호·손상 등으로 못 읽으면 제목·쪽수 없이
+    let (title, pages) = match lopdf::Document::load_metadata(path) {
+        Ok(m) => (m.title.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()), (m.page_count > 0).then_some(m.page_count)),
+        Err(_) => (None, None),
+    };
     cache.lock().unwrap().insert(key, (mtime, title.clone(), pages));
     (title, pages)
 }
@@ -1706,21 +1698,20 @@ mod tests {
             assert_eq!(n, Some(104));
             assert!(pdf_text(&pdf).contains("HMI Framework"));
         }
-        let c = Config::default();
+        let c = test_config();
         assert!(apply_patch(&c, &serde_json::json!({"formats": []})).is_err());
         assert_eq!(apply_patch(&c, &serde_json::json!({"formats": ["pdf", "zip"]})).unwrap().formats, vec!["pdf"]);
     }
 
     #[test]
     fn fonts_config_and_list() {
-        let c = Config::default();
+        let c = test_config();
         assert_eq!((c.list_font_size, c.body_font_size), (14, 15));
         let ok = apply_patch(&c, &serde_json::json!({"list_font": "  Noto Serif CJK KR ", "body_font_size": 18})).unwrap();
         assert_eq!((ok.list_font.as_str(), ok.body_font_size), ("Noto Serif CJK KR", 18));
         assert!(apply_patch(&c, &serde_json::json!({"body_font": "x'; } body{color:red"})).is_err());
         assert!(apply_patch(&c, &serde_json::json!({"list_font_size": 9})).is_err());
         assert!(apply_patch(&c, &serde_json::json!({"body_font_size": 33})).is_err());
-        assert_eq!(platform::fonts::parse_fc_list("B Font,B 글꼴\n.Hidden\nA Font\nb font\nA Font\n"), vec!["A Font", "B Font", "b font"]);
     }
 
     #[test]
@@ -1761,6 +1752,14 @@ mod tests {
     /// 시험 동안 문서 폴더를 바꾼다(전역) — 시험은 --test-threads=1 로 돈다
     // 문서 폴더 설정은 전역이라, 그것을 바꾸는 시험끼리 동시에 돌면 서로의 폴더를 덮는다 — 차례로 돌린다
     static ROOT_TEST: Mutex<()> = Mutex::new(());
+    /// 시험용 기본 설정 — 문서 폴더를 임시 폴더로 둔다. Config::default() 의 ~/reports 는 개발 PC 에만 있어
+    /// 깨끗한 환경(CI)에서 apply_patch 가 "문서 폴더 …: No such file" 로 실패했다
+    fn test_config() -> Config {
+        let mut c = Config::default();
+        c.roots[0].path = std::env::temp_dir();
+        c
+    }
+
     fn use_root(p: &Path) -> std::sync::MutexGuard<'static, ()> {
         let g = ROOT_TEST.lock().unwrap_or_else(|e| e.into_inner());
         config_lock().write().unwrap().roots = vec![RootEntry { name: "t".into(), path: fs::canonicalize(p).unwrap(), enabled: true, sync: None }];
@@ -1772,7 +1771,7 @@ mod tests {
         assert!(glob_match(".*", ".git") && !glob_match(".*", "a.git"));
         assert!(glob_match("*.bak*", "x.html.bak-20261008") && glob_match("NODE_modules", "node_modules"));
         assert!(glob_match("run_??", "run_01") && !glob_match("run_??", "run_1"));
-        let cur = Config::default();
+        let cur = test_config();
         let c = apply_patch(&cur, &serde_json::json!({"max_size_mb": 50, "theme": "dark", "roots": [{"name": "", "path": "~", "enabled": true}]})).unwrap();
         assert_eq!((c.max_size_mb, c.theme.as_str(), c.roots[0].path.clone()), (50, "dark", fs::canonicalize(home()).unwrap()));
         assert!(!c.roots[0].name.is_empty(), "빈 이름은 폴더 이름으로");
@@ -1850,7 +1849,7 @@ mod tests {
 
     #[test]
     fn sync_conf_validation() {
-        let cur = Config::default();
+        let cur = test_config();
         let root = |sync: serde_json::Value| serde_json::json!({"roots": [{"name": "r", "path": "~", "enabled": true, "sync": sync}]});
         // 추가 형식은 점·공백 떼고 소문자, 이상한 글자·중복은 버림. 주소 끝에 / 를 붙인다
         let c = apply_patch(&cur, &root(serde_json::json!({"url": "https://h/dav", "user": "u", "scope": "custom", "extra": [" .JSON", "csv", "c s v", "json", ""], "max_mb": 100}))).unwrap();

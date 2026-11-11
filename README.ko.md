@@ -38,7 +38,7 @@
   ```sh
   sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
   ```
-- 선택: `poppler-utils`(`pdfinfo`, `pdftotext`) — PDF 제목·쪽수·본문 검색
+- 선택: `poppler-utils`(`pdftotext`) — PDF 본문 검색. PDF 제목·쪽수는 앱이 직접 읽는다
 - `install.sh` 용: Python 3 와 Pillow(아이콘 크기 변환)
 
 ## 릴리스에서 설치 (Ubuntu / Debian)
@@ -46,10 +46,10 @@
 [Releases](https://github.com/letsview/letsview/releases) 에서 `LetsView_<버전>_amd64.deb` 를 받아:
 
 ```sh
-sudo apt install ./LetsView_0.1.0_amd64.deb   # webkit2gtk·gtk3 를 함께 설치, poppler-utils 는 권장(PDF 제목·본문)
+sudo apt install ./LetsView_0.3.0_amd64.deb   # webkit2gtk·gtk3 를 함께 설치, poppler-utils 는 권장(PDF 본문 검색)
 ```
 
-`/usr/bin/letsview` 와 바탕화면 항목 **LetsView** 가 설치됩니다. 지울 때는 `sudo apt remove lets-view`.
+`/usr/bin/letsview` 와 바탕화면 항목 **LetsView** 가 설치됩니다. 지울 때는 `sudo apt remove lets-view`. Ubuntu 22.04 이상에서 설치됩니다.
 
 ## 빌드·설치
 
@@ -100,6 +100,21 @@ letsview path/to/doc.md  # 문서 열기(이미 떠 있으면 그 창에 탭으�
 | Ctrl+= / Ctrl+- / Ctrl+0 | 확대 / 축소 / 원래 크기 |
 | Alt 또는 F10 | 메뉴바 |
 | F1 | 단축키 전체 |
+
+## 릴리스 만들기
+
+`v*` 태그를 push 하면 GitHub Actions(`.github/workflows/release.yml`)가 Ubuntu 22.04 에서 단위 시험·deb 빌드를 하고 릴리스를 만들어 deb 와 `.sha256` 을 붙입니다.
+
+```sh
+# 1) 버전 올리기 — package.json · src-tauri/Cargo.toml · src-tauri/tauri.conf.json (Cargo.lock 은 빌드가 맞춤)
+git commit -am "v0.4.0"
+# 2) 주석 태그 — 첫 줄이 릴리스 제목, 나머지가 본문(설치 안내는 자동으로 붙음)
+git tag -a v0.4 -m "LetsView v0.4" -m "- 바뀐 점 …"
+# 3) push
+git push origin master v0.4
+```
+
+태그(`v0.4` ↔ `0.4.0`, `v0.4.1` ↔ `0.4.1`)와 세 파일의 버전이 다르면 빌드 전에 실패합니다. Actions 화면의 **Run workflow**(수동 실행)는 릴리스 없이 빌드·시험만 하고 deb 를 작업 산출물로 남깁니다.
 
 ## 동기화
 

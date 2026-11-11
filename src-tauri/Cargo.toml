@@ -27,6 +27,10 @@ urlencoding = "2"
 # OS 기본 앱으로 열기(리눅스 xdg-open·gio 등, macOS open, Windows ShellExecute) — platform::launch
 open = "5"
 keyring = { version = "3", features = ["async-secret-service", "async-io", "crypto-rust", "apple-native", "windows-native"] }
+# 시스템 글꼴 목록(fc-list 대신, 순수 Rust) — platform::fonts
+fontdb = "0.24.0"
+# PDF 제목·쪽수(pdfinfo 대신, 순수 Rust) — platform 밖 문서 처리. 기본 기능(chrono·rayon)은 쓰지 않는다
+lopdf = { version = "0.47.0", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # 두 번째 실행 때 창을 앞으로(X 서버 시각을 붙인 present) — tauri 가 쓰는 것과 같은 판

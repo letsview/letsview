@@ -38,7 +38,7 @@ It has been developed and tested on **Linux (Ubuntu 22.04, GNOME on X11)**. Wind
   ```sh
   sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
   ```
-- Optional: `poppler-utils` (`pdfinfo`, `pdftotext`) for PDF titles, page counts and content search
+- Optional: `poppler-utils` (`pdftotext`) for PDF content search. PDF titles and page counts are read by the app itself
 - For `install.sh`: Python 3 with Pillow (to resize the icon)
 
 ## Install from a release (Ubuntu / Debian)
@@ -46,7 +46,7 @@ It has been developed and tested on **Linux (Ubuntu 22.04, GNOME on X11)**. Wind
 Download `LetsView_<version>_amd64.deb` from [Releases](https://github.com/letsview/letsview/releases) and:
 
 ```sh
-sudo apt install ./LetsView_0.1.0_amd64.deb   # pulls in webkit2gtk / gtk3; poppler-utils is recommended (PDF titles and text)
+sudo apt install ./LetsView_0.3.0_amd64.deb   # pulls in webkit2gtk / gtk3; poppler-utils is recommended (PDF content search)
 ```
 
 It installs `/usr/bin/letsview` and the **LetsView** desktop entry. Remove it with `sudo apt remove lets-view`.
@@ -100,6 +100,18 @@ The default document folder is `~/reports`. Add, remove or reorder folders in **
 | Ctrl+= / Ctrl+- / Ctrl+0 | Zoom in / out / reset |
 | Alt or F10 | Menu bar |
 | F1 | All shortcuts |
+
+## Making a release
+
+Pushing a `v*` tag runs GitHub Actions (`.github/workflows/release.yml`): unit tests and a deb build on Ubuntu 22.04, then a GitHub release with the deb and its `.sha256` attached.
+
+```sh
+git commit -am "v0.4.0"                                   # bump package.json, src-tauri/Cargo.toml, src-tauri/tauri.conf.json
+git tag -a v0.4 -m "LetsView v0.4" -m "- what changed …"  # first line = release title, rest = notes (install notes are appended)
+git push origin master v0.4
+```
+
+The build fails early if the tag (`v0.4` ↔ `0.4.0`, `v0.4.1` ↔ `0.4.1`) and the three version fields disagree. **Run workflow** (manual run) builds and tests only and keeps the deb as a workflow artifact.
 
 ## Sync
 

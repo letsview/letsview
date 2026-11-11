@@ -6,8 +6,8 @@
 //! |---|---|---|---|---|
 //! | [`paths`] | 홈·설정·데이터 폴더, `~` 표기, rdoc 주소 ↔ 경로 | XDG | ~/Library/Application Support | %APPDATA%·%LOCALAPPDATA% |
 //! | [`launch`] | 기본 앱으로 열기, 폴더에서 보이기, 사용자 명령 실행 | xdg-open 등(`open` 크레이트) | open / open -R | ShellExecute / explorer /select |
-//! | [`tools`] | 보조 프로그램(pdfinfo·pdftotext·fc-list) 찾기·실행 | PATH | PATH | PATH + PATHEXT |
-//! | [`fonts`] | 설치된 글꼴 가족 이름 | fc-list, 없으면 글꼴 폴더 직접 읽기 | 같은 방식 | 글꼴 폴더 직접 읽기 |
+//! | [`tools`] | 보조 프로그램(pdftotext) 찾기·실행 | PATH | PATH | PATH + PATHEXT |
+//! | [`fonts`] | 설치된 글꼴 가족 이름 | fontdb(fontconfig 설정의 폴더) | fontdb | fontdb |
 //! | [`memory`] | 앱(본체 + 웹뷰 자식) 메모리 | /proc PSS | 미지원(빈 목록) | 미지원(빈 목록) |
 //! | [`window`] | 창 앞으로, 입력기 조합 표시 | GTK·X11·WebKitGTK | 일반 API | 일반 API |
 //! | [`webview_engine`] | 웹뷰 엔진 이름(화면의 엔진 특성 표 ui/webview.js 가 쓴다) | webkitgtk | wkwebview | webview2 |

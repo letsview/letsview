@@ -1,4 +1,4 @@
-//! 보조 프로그램 — PATH 에서 찾아 실행한다. 없으면 None(부르는 쪽이 기능을 조용히 줄인다).
+//! 보조 프로그램 — PATH 에서 찾아 실행한다(지금은 pdftotext 하나). 없으면 None(부르는 쪽이 기능을 조용히 줄인다).
 //!
 //! Windows 는 PATHEXT(.COM;.EXE;.BAT;.CMD…)로 확장자를 붙여 찾는다 — `code` 처럼 .cmd 로 깔린 명령도 실행된다
 //! (.bat/.cmd 의 인자 이스케이프는 Rust 표준 라이브러리가 맡는다).
@@ -10,20 +10,14 @@ use std::process::{Command, Stdio};
 /// 앱이 쓰는 보조 프로그램
 #[derive(Clone, Copy, Debug)]
 pub enum Tool {
-    /// poppler — PDF 제목·쪽수
-    PdfInfo,
-    /// poppler — PDF 본문(검색 색인)
+    /// poppler — PDF 본문(검색 색인). 제목·쪽수는 lopdf, 글꼴 목록은 fontdb 가 맡는다(외부 프로그램 없음)
     PdfToText,
-    /// fontconfig — 설치된 글꼴 가족 이름
-    FcList,
 }
 
 impl Tool {
     pub fn program(self) -> &'static str {
         match self {
-            Tool::PdfInfo => "pdfinfo",
             Tool::PdfToText => "pdftotext",
-            Tool::FcList => "fc-list",
         }
     }
 }

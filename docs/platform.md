@@ -10,7 +10,7 @@ LetsView 가 OS·외부 프로그램에 닿는 곳을 한 계층으로 모은 �
   platform_info 로 초기화 ───┴──────────▶ platform::*  ← OS·외부 프로그램은 여기만 부른다
                                           ├─ paths   홈·설정·데이터 폴더, ~ 표기, 문서 주소 ↔ 경로
                                           ├─ launch  기본 앱으로 열기, 파일 관리자에서 보이기, 사용자 명령
-                                          ├─ tools   보조 프로그램 찾기·실행(pdfinfo·pdftotext·fc-list)
+                                          ├─ tools   보조 프로그램 찾기·실행(pdftotext)
                                           ├─ fonts   설치된 글꼴 가족 이름
                                           ├─ memory  앱 + 웹뷰 자식 프로세스 메모리
                                           └─ window  창 앞으로, 입력기 조합 표시
@@ -29,7 +29,7 @@ LetsView 가 OS·외부 프로그램에 닿는 곳을 한 계층으로 모은 �
 | 기본 앱으로 열기 | `open` 크레이트(xdg-open·gio 등) | `open` | ShellExecute |
 | 파일 관리자에서 보이기 | 담긴 폴더 열기 | `open -R`(파일 선택) | `explorer /select,"…"`(파일 선택) |
 | 프로그램 찾기 | PATH | PATH | PATH + PATHEXT(.cmd·.bat 포함) |
-| 글꼴 목록 | `fc-list`, 없으면 글꼴 폴더 직접 읽기 | 같음 | 글꼴 폴더 직접 읽기(`name` 표) |
+| 글꼴 목록 | fontdb(fontconfig 설정의 폴더) | fontdb(시스템·사용자 글꼴 폴더) | fontdb(시스템·사용자 글꼴 폴더) |
 | 메모리 | `/proc` PSS(앱 + WebKit 자식) | 빈 목록 | 빈 목록 |
 | 창 앞으로 | GTK `present_with_time`(X11 서버 시각) | 일반 API | 일반 API |
 | 입력기 조합 표시 | WebKitGTK preedit 다시 켜기 | 할 일 없음 | 할 일 없음 |
@@ -60,7 +60,7 @@ Tauri 는 Windows 에서 사용자 프로토콜을 `http://<이름>.localhost` �
 
 ## 검증 범위
 
-- 리눅스: 단위 시험(`cargo test`) + 격리 인스턴스로 실제 동작(공백·한글 경로 문서 열기, 열기 명령 3종의 인자, 상대 문서 링크, 글꼴 직접 읽기 155개 중 154개가 fontconfig 와 일치).
+- 리눅스: 단위 시험(`cargo test`) + 격리 인스턴스로 실제 동작(공백·한글 경로 문서 열기, 열기 명령 3종의 인자, 상대 문서 링크, fontdb 글꼴 155개 중 154개가 fontconfig 와 일치, lopdf 의 PDF 제목·쪽수가 pdfinfo 와 134개 모두 일치).
 - Windows·macOS: `platform` 중 Tauri 에 묶이지 않는 모듈(paths·launch·tools·fonts·memory)을 각 대상으로 `cargo check` 만 했다. `window` 와 앱 전체 빌드·실행은 확인하지 않았다. 경로·주소 규칙은 `ui/path.js` 를 Windows 정보로 돌려 확인했다.
 
 ## 웹뷰 엔진 차이
@@ -91,6 +91,14 @@ Tauri 는 OS 마다 다른 웹뷰를 쓴다(리눅스 WebKitGTK · macOS WKWebVi
 | 입력기 조합 표시 켜기 | `platform::window` | 리눅스(WebKitGTK)만 할 일이 있고, 다른 OS 는 할 일 없음 |
 
 CSS 의 `-webkit-` 접두 속성(스크롤바·줄 수 제한·spin 버튼)은 WebKit 과 Chromium(WebView2) 모두 지원해 그대로 둔다.
+
+## 외부 프로그램 대신 쓰는 라이브러리
+
+| 하던 일 | 예전 | 지금 | 비고 |
+|---|---|---|---|
+| PDF 제목·쪽수 | `pdfinfo`(poppler) | **lopdf** `Document::load_metadata`(MIT, 순수 Rust) | 문서 전체가 아니라 트레일러·Info·쪽 트리만 읽는다. 기본 기능(chrono·rayon) 끔 |
+| 글꼴 목록 | `fc-list`(fontconfig) | **fontdb**(MIT, 순수 Rust) | OS 별 글꼴 폴더를 안다 |
+| PDF 본문(검색 색인) | `pdftotext`(poppler) | 그대로(있으면 쓴다) | 순수 Rust 대안(pdf-extract)은 한글 CID 글꼴 추출이 고르지 않아 비교 시험 뒤 결정 |
 
 ## 이 계층 밖에 남은 플랫폼 의존
 

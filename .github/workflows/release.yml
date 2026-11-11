@@ -1,0 +1,129 @@
+# 릴리스 자동화 — 'v*' 태그를 push 하면 리눅스 deb 를 빌드해 GitHub 릴리스를 만들고 첨부한다.
+#
+#   1) 버전 올림 커밋(package.json · src-tauri/Cargo.toml · src-tauri/tauri.conf.json · Cargo.lock)
+#   2) 주석 태그: git tag -a v0.4 -m "LetsView v0.4" -m "- 바뀐 점 …"   (첫 줄 = 릴리스 제목, 나머지 = 본문)
+#   3) git push origin master v0.4
+#
+# 수동 실행(Actions → release → Run workflow)은 빌드·시험만 하고 deb 를 작업 산출물로 남긴다(릴리스는 만들지 않음).
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write # 릴리스 만들기·파일 올리기(GITHUB_TOKEN)
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  linux-deb:
+    # 22.04 에서 빌드하면 22.04·24.04 양쪽에 설치된다(glibc 하위 호환)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # 정보 창의 커밋 표시(build.rs)와 태그 주석(릴리스 본문)에 필요
+
+      - name: 태그 주석 받기
+        if: startsWith(github.ref, 'refs/tags/')
+        run: git fetch --force origin "+${GITHUB_REF}:${GITHUB_REF}"
+
+      - name: 시스템 라이브러리
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config file patchelf \
+            libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libssl-dev libdbus-1-dev \
+            libayatana-appindicator3-dev libxdo-dev \
+            poppler-utils fontconfig # 시험용: pdftotext 경로·fontdb 결과를 fc-list 와 대조
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: npm 의존성
+        run: npm ci
+
+      - name: 태그와 앱 버전 대조
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          ver=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          cargo_ver=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
+          pkg_ver=$(node -p "require('./package.json').version")
+          echo "태그 ${GITHUB_REF_NAME} · tauri.conf ${ver} · Cargo ${cargo_ver} · package ${pkg_ver}"
+          # v0.3 ↔ 0.3.0, v0.3.1 ↔ 0.3.1
+          want="$tag"; [ "$(echo "$tag" | tr -cd . | wc -c)" = 1 ] && want="$tag.0"
+          for v in "$ver" "$cargo_ver" "$pkg_ver"; do
+            [ "$v" = "$want" ] || { echo "::error::버전 불일치 — 태그 $GITHUB_REF_NAME 는 $want 이어야 함(현재 $v)"; exit 1; }
+          done
+
+      - name: 단위 시험
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: deb 빌드
+        run: npx tauri build --bundles deb
+
+      - name: 결과 모으기
+        id: out
+        run: |
+          deb=$(ls src-tauri/target/release/bundle/deb/*.deb)
+          mkdir -p dist
+          cp "$deb" dist/
+          cd dist
+          name=$(basename "$deb")
+          sha256sum "$name" > "$name.sha256"
+          cat "$name.sha256"
+          dpkg-deb -I "$name" | grep -E "Package|Version|Depends|Recommends"
+          echo "deb=$name" >> "$GITHUB_OUTPUT"
+
+      - name: 작업 산출물(수동 실행·확인용)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.out.outputs.deb }}
+          path: dist/*
+          retention-days: 14
+
+      - name: 릴리스 만들기
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEB: ${{ steps.out.outputs.deb }}
+        run: |
+          title=$(git tag -l --format='%(contents:subject)' "$GITHUB_REF_NAME")
+          [ -n "$title" ] || title="LetsView $GITHUB_REF_NAME"
+          {
+            git tag -l --format='%(contents:body)' "$GITHUB_REF_NAME"
+            echo
+            echo "## 설치 (Ubuntu 22.04 이상 / Debian, amd64)"
+            echo
+            echo '```sh'
+            echo "sudo apt install ./$DEB"
+            echo '```'
+            echo
+            echo "webkit2gtk-4.1·gtk3 를 함께 설치하고, \`poppler-utils\`(PDF 본문 검색)는 권장 패키지입니다. 지울 때는 \`sudo apt remove lets-view\`."
+            echo "받은 파일 확인: \`sha256sum -c $DEB.sha256\`"
+            echo
+            echo "---"
+            echo
+            echo "Install: \`sudo apt install ./$DEB\` (remove: \`sudo apt remove lets-view\`). Built by GitHub Actions from \`${GITHUB_SHA::7}\`."
+          } > notes.md
+          cat notes.md
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            # 같은 태그로 다시 돌린 경우 — 파일만 바꿔 올린다(본문은 손대지 않음)
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --title "$title" --notes-file notes.md --verify-tag
+          fi
