@@ -1,0 +1,38 @@
+//! 플랫폼 계층 — OS·외부 프로그램에 닿는 것은 모두 여기를 거친다.
+//!
+//! 앱 코드(main.rs·sync.rs)는 아래 기능별 API 만 쓰고, OS 마다 다른 구현은 각 파일 안의 `cfg` 로 나눈다.
+//!
+//! | 모듈 | 하는 일 | 리눅스 | macOS | Windows |
+//! |---|---|---|---|---|
+//! | [`paths`] | 홈·설정·데이터 폴더, `~` 표기, rdoc 주소 ↔ 경로 | XDG | ~/Library/Application Support | %APPDATA%·%LOCALAPPDATA% |
+//! | [`launch`] | 기본 앱으로 열기, 폴더에서 보이기, 사용자 명령 실행 | xdg-open 등(`open` 크레이트) | open / open -R | ShellExecute / explorer /select |
+//! | [`tools`] | 보조 프로그램(pdfinfo·pdftotext·fc-list) 찾기·실행 | PATH | PATH | PATH + PATHEXT |
+//! | [`fonts`] | 설치된 글꼴 가족 이름 | fc-list, 없으면 글꼴 폴더 직접 읽기 | 같은 방식 | 글꼴 폴더 직접 읽기 |
+//! | [`memory`] | 앱(본체 + 웹뷰 자식) 메모리 | /proc PSS | 미지원(빈 목록) | 미지원(빈 목록) |
+//! | [`window`] | 창 앞으로, 입력기 조합 표시 | GTK·X11·WebKitGTK | 일반 API | 일반 API |
+//!
+//! 경로 규칙: **절대 경로는 OS 고유 형식 그대로**(화면에 넘길 때도), **문서 폴더 기준 상대 경로는 항상 `/`**.
+
+pub mod fonts;
+pub mod launch;
+pub mod memory;
+pub mod paths;
+pub mod tools;
+pub mod window;
+
+use serde::Serialize;
+
+/// 화면(ui/path.js)에 넘기는 플랫폼 정보 — 경로를 나누고 잇고 줄여 보이는 데 쓴다.
+#[derive(Serialize, Clone)]
+pub struct Info {
+    /// "linux" · "macos" · "windows" …
+    pub os: &'static str,
+    /// 절대 경로 구분자("/" 또는 "\\")
+    pub sep: &'static str,
+    /// 홈 폴더(끝 구분자 없음)
+    pub home: String,
+}
+
+pub fn info() -> Info {
+    Info { os: std::env::consts::OS, sep: std::path::MAIN_SEPARATOR_STR, home: paths::home_dir().to_string_lossy().into_owned() }
+}

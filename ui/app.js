@@ -55,9 +55,9 @@ function togglePerf() {
 window.addEventListener("keydown", (e) => { if (e.ctrlKey && e.altKey && e.shiftKey && e.code === "KeyP") { e.preventDefault(); e.stopImmediatePropagation(); togglePerf(); } }, true);
 
 // 문서 URL — 앱의 rdoc 프로토콜(문자셋 보장, 상대 링크 유지). v 는 다시 불러오기용(서버는 무시)
-const enc = (p) => p.split("/").map(encodeURIComponent).join("/");
-const docUrl = (p, v) => "rdoc://localhost" + enc(p) + (v ? `?v=${v}` : "");
-const dirUrl = (p) => "rdoc://localhost" + enc(p.slice(0, p.lastIndexOf("/") + 1));
+// 문서·폴더 주소 — 경로 규칙은 path.js(LVPath)
+const docUrl = (p, v) => LVPath.url(p) + (v ? `?v=${v}` : "");
+const dirUrl = (p) => LVPath.dirUrl(p);
 
 let DOCS = [];
 let HITS = undefined; // 본문 검색 결과 {path: {count, snippet}}; null = 검색 중, undefined = 검색어 없음
@@ -105,7 +105,7 @@ const store = {
 };
 const KIND_LABEL = { html: "HTML", md: "MD", pdf: "PDF", image: "IMG" };
 const viewOnly = (d) => d.kind === "pdf" || d.kind === "image"; // 편집·문서 안 찾기(앱) 대상 아님
-const tilde = (p) => p.replace(/^\/home\/[^/]+/, "~");
+const tilde = (p) => LVPath.tilde(p);
 // 확장자로 형식(목록 표시용 색) — 백엔드 doc_kind 와 같은 규칙
 const KIND_OF = (p) => { const e = p.split(".").pop().toLowerCase(); return e === "htm" || e === "html" ? "html" : e === "md" ? "md" : e === "pdf" ? "pdf" : "image"; };
 
@@ -215,7 +215,7 @@ let ROWS = [];
 const enabledRoots = () => (CONF?.roots || []).filter((r) => r.enabled);
 const multiRoot = () => enabledRoots().length > 1;
 const docLabel = (d) => (d.external ? d.rel : multiRoot() ? `${d.root} › ${d.rel}` : d.rel); // 바깥 파일은 전체 경로(~)
-const underRoots = (p) => enabledRoots().some((r) => p.startsWith(r.path + "/"));
+const underRoots = (p) => enabledRoots().some((r) => LVPath.under(p, r.path));
 function renderRootFilter() {
   const rs = enabledRoots();
   $("rootbar").hidden = rs.length < 2;
@@ -631,7 +631,7 @@ window.lvPickImage = async (ta) => {
   if (!t) return;
   const ps = await window.__TAURI__.dialog.open({
     multiple: true,
-    defaultPath: t.path.slice(0, t.path.lastIndexOf("/")),
+    defaultPath: LVPath.dir(t.path),
     filters: [{ name: tx("그림"), extensions: ["png", "jpg", "jpeg", "gif", "svg", "webp"] }],
   });
   const list = (ps == null ? [] : Array.isArray(ps) ? ps : [ps]).map((p) => (typeof p === "string" ? p : p.path));
@@ -654,7 +654,7 @@ async function pasteImages(t, e) {
       items.push({ rel, alt: altOf(rel) });
     } catch (err) { toast(String(err)); }
   }
-  items.push(...(await copyImages(t, uris.map((u) => decodeURIComponent(new URL(u).pathname)))));
+  items.push(...(await copyImages(t, uris.map((u) => LVPath.fromUrl(u)).filter(Boolean))));
   insertImages(t, items);
 }
 // 끌어 놓기 — 창에 떨군 파일은 Tauri 가 경로로 넘긴다. 편집 중인 탭이면 그림을 커서 자리에 넣는다
@@ -798,7 +798,7 @@ function prompt2(title, label, value, { ok = tx("확인"), select = null, check 
 // 이름·위치는 나중에 '이름·위치 정하기'(F2)로. 아무것도 안 쓰고 닫으면 지운다(discard_blank)
 const NEW_KIND = "lv.newKind";
 const AUTO_NAME = /^NOTE_\d{4}-\d\d-\d\d_\d{6}(-\d+)?\.(md|html)$/;
-const isAutoName = (p) => AUTO_NAME.test(p.split("/").pop());
+const isAutoName = (p) => AUTO_NAME.test(LVPath.base(p));
 function newPlace(near) {
   const rs = enabledRoots();
   const t = activeTab();
@@ -863,7 +863,7 @@ async function openPlaceDlg(move, near) {
   $("new-h").textContent = move ? tx("이름·위치 정하기") : tx("새 문서");
   $("new-ok").textContent = move ? tx("옮기기") : tx("만들고 편집");
   $("new-more").hidden = !!move;
-  const name = move ? move.path.split("/").pop() : "";
+  const name = move ? LVPath.base(move.path) : "";
   const dot = name.lastIndexOf(".");
   $("new-name").value = move ? (isAutoName(move.path) ? nameFromTitle(move) || name.slice(0, dot) : name.slice(0, dot > 0 ? dot : name.length)) : "";
   $("dlg-new").showModal();
@@ -879,7 +879,7 @@ function nameFromTitle(d) {
     const m = d.kind === "md" ? v.match(/^#\s+(.+)$/m) : v.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i) || v.match(/<title>([\s\S]*?)<\/title>/i);
     title = m ? m[1].replace(/<[^>]+>/g, "") : "";
   }
-  if (isAutoName(title + "." + d.kind) || title === d.path.split("/").pop().replace(/\.[^.]+$/, "")) return "";
+  if (isAutoName(title + "." + d.kind) || title === LVPath.stem(d.path)) return "";
   return title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").trim().replace(/\s+/g, "_").replace(/^\.+/, "").slice(0, 80);
 }
 $("new-cancel").onclick = () => $("dlg-new").close();
@@ -928,9 +928,9 @@ const FIELDS = [
     { k: "autosave", t: "bool", l: "자동 저장", h: "입력이 멈추고 1.5 초 뒤 저장. 디스크에서 바뀐 파일은 확인을 받는다" },
   ]],
   ["외부 프로그램", [
-    { k: "code_cmd", t: "text", l: "편집기 명령", h: "'VS Code' 버튼. {path} 자리에 경로, 없으면 맨 뒤" },
-    { k: "browser_cmd", t: "text", l: "브라우저 명령", h: "'브라우저' 버튼. 예: google-chrome --new-window" },
-    { k: "folder_cmd", t: "text", l: "폴더 열기 명령", h: "'폴더 열기' 버튼. 예: nautilus" },
+    { k: "code_cmd", t: "text", l: "편집기 명령", h: "'VS Code' 버튼. {path} 자리에 경로, 없으면 맨 뒤. 공백 든 경로는 따옴표로 묶는다" },
+    { k: "browser_cmd", t: "text", l: "브라우저 명령", h: "'브라우저' 버튼·웹 링크. 비우면 시스템 기본 앱. 예: google-chrome --new-window" },
+    { k: "folder_cmd", t: "text", l: "폴더 열기 명령", h: "'폴더 열기' 버튼. 비우면 시스템 파일 관리자(macOS·Windows 는 그 파일을 골라 둔다). 예: nautilus" },
   ]],
   ["화면", [
     { k: "theme", t: "sel", l: "테마", o: [["system", "시스템 설정 따르기"], ["light", "밝게"], ["dark", "어둡게"]] },
@@ -1547,7 +1547,7 @@ $("list").addEventListener("contextmenu", (e) => {
 });
 function listMenuItems(d) {
   const t = tabOf(d.path);
-  const name = d.path.split("/").pop();
+  const name = LVPath.base(d.path);
   const fake = { path: d.path, doc: d, special: false, gone: false }; // openWith·openWithItems 용
   return [
     [tx("열기"), "", () => openFromList(d, true)],
@@ -1571,7 +1571,7 @@ function listMenuItems(d) {
 // 이름 바꾸기 — 같은 폴더 안, 확장자는 그대로(안 쓰면 붙임). 열린 탭·닫은 탭 기록의 경로도 바꾼다
 async function renameDoc(d) {
   if (isAutoName(d.path) && !d.external) return openPlaceDlg(d); // 바로 시작한 문서는 이름과 위치를 함께 정한다
-  const name = d.path.split("/").pop();
+  const name = LVPath.base(d.path);
   const dot = name.lastIndexOf(".");
   let newPath = null;
   const v = await prompt2(tx("이름 바꾸기"), tx("새 파일 이름"), name, {
@@ -1744,7 +1744,7 @@ $("tabs").addEventListener("auxclick", (e) => {
 function tabMenuItems(t) {
   const i = TABS.indexOf(t);
   const doc = !t.special, live = doc && !t.gone;
-  const name = t.path.split("/").pop();
+  const name = LVPath.base(t.path);
   const withTab = (fn) => () => { activate(t.path); fn(); };
   return [
     ...(t.preview ? [[tx("계속 열어 두기"), "", () => pinTab(t)], "-"] : []),
@@ -1772,7 +1772,7 @@ function tabMenuItems(t) {
 }
 // ── 본문(문서) 오른쪽 클릭 메뉴 — 문서에 넣은 스크립트가 누른 자리·선택 글자·링크·그림을 알려 준다 ──
 // (PDF 는 내장 뷰어라 스크립트를 넣을 수 없어 뷰어 자체 메뉴가 뜬다)
-const rdocPath = (u) => (u.startsWith("rdoc://") ? decodeURIComponent(new URL(u).pathname) : null);
+const rdocPath = (u) => (LVPath.isDocUrl(u) ? LVPath.fromUrl(u) : null);
 function openDocCtx(src, d) {
   const fr = [...document.querySelectorAll("iframe")].find((f) => f.contentWindow === src);
   const t = fr && TABS.find((x) => x.frame === fr || x.ed?.pv === fr);
@@ -1788,9 +1788,12 @@ async function onDocLink(src, d) {
   const from = fr && TABS.find((x) => x.frame === fr || x.ed?.pv === fr);
   let u;
   try { u = new URL(d.href); } catch { return toast(tx("열 수 없는 링크: {p}", { p: d.href })); }
-  if (/^(https?|mailto):$/.test(u.protocol)) return invoke("open_url", { url: d.href }).catch((e) => toast(tMsg(String(e))));
-  if (u.protocol !== "rdoc:") return toast(tx("열 수 없는 링크: {p}", { p: d.href }));
-  const p = decodeURIComponent(u.pathname);
+  // 문서 주소를 먼저 본다 — Windows 에서는 문서 주소도 http://rdoc.localhost 다
+  if (!LVPath.isDocUrl(d.href)) {
+    if (/^(https?|mailto):$/.test(u.protocol)) return invoke("open_url", { url: d.href }).catch((e) => toast(tMsg(String(e))));
+    return toast(tx("열 수 없는 링크: {p}", { p: d.href }));
+  }
+  const p = LVPath.fromUrl(d.href);
   let id = null;
   if (u.hash) { id = u.hash.slice(1); try { id = decodeURIComponent(id); } catch {} }
   if (from && p === from.path) { if (id != null) src.postMessage({ lvDo: "jump", id }, "*"); return; } // 같은 문서
@@ -1804,12 +1807,11 @@ async function onDocLink(src, d) {
 }
 // 경로를 짧게 — 문서 폴더 안이면 "폴더이름/나머지", 아니면 ~ 경로
 function shortPath(p) {
-  const tp = tilde(p); // 설정의 경로는 ~ 로 적혀 있을 수 있다 — 둘 다 ~ 형태로 맞춰 비교
   for (const r of enabledRoots()) {
-    const rp = tilde(r.path).replace(/\/$/, "");
-    if (tp.startsWith(rp + "/")) return r.name + "/" + tp.slice(rp.length + 1);
+    const rel = LVPath.rel(p, r.path);
+    if (rel != null) return r.name + "/" + rel;
   }
-  return tp;
+  return tilde(p);
 }
 // 링크 위에 마우스를 올리면 문서 영역 왼쪽 아래에 주소를 보여 준다(브라우저처럼)
 function showLinkHint(href) {
@@ -1817,7 +1819,7 @@ function showLinkHint(href) {
   if (!href) { if (el) el.hidden = true; return; }
   if (!el) { el = document.createElement("div"); el.id = "linkhint"; $("frames").appendChild(el); }
   let s = href;
-  try { const u = new URL(href); if (u.protocol === "rdoc:") s = shortPath(decodeURIComponent(u.pathname)) + (u.hash ? decodeURIComponent(u.hash) : ""); } catch {}
+  try { const u = new URL(href); if (LVPath.isDocUrl(href)) s = shortPath(LVPath.fromUrl(href)) + (u.hash ? decodeURIComponent(u.hash) : ""); } catch {}
   el.textContent = s;
   el.hidden = false;
 }
@@ -1863,10 +1865,10 @@ async function svgToPng(o, scale = 2) {
 async function exportSvg(t, fr, fmt) {
   const o = await svgFromDoc(fr);
   if (!o) return toast(tx("SVG를 읽지 못했습니다"));
-  const stem = t.path.split("/").pop().replace(/\.[^.]+$/, "");
+  const stem = LVPath.stem(t.path);
   const base = (o.name || `${stem}-svg`).replace(/[\/\\:*?"<>|\x00-\x1f]/g, "_").slice(0, 80);
-  const dir = t.path.slice(0, t.path.lastIndexOf("/"));
-  const picked = await window.__TAURI__.dialog.save({ defaultPath: `${dir}/${base}.${fmt}`, filters: [{ name: fmt.toUpperCase(), extensions: [fmt] }] });
+  const dir = LVPath.dir(t.path);
+  const picked = await window.__TAURI__.dialog.save({ defaultPath: LVPath.join(dir, `${base}.${fmt}`), filters: [{ name: fmt.toUpperCase(), extensions: [fmt] }] });
   if (!picked) return;
   const file = picked.toLowerCase().endsWith("." + fmt) ? picked : `${picked}.${fmt}`;
   let bytes;
@@ -1892,7 +1894,7 @@ function docMenuItems(t, fr, d) {
     const lp = rdocPath(d.link.split("#")[0].split("?")[0]);
     const ld = lp && DOCS.find((x) => x.path === lp);
     if (ld) items.push([tx("링크 문서를 새 탭으로 열기"), "", () => openDoc(ld)]);
-    if (/^https?:/.test(d.link)) items.push([tx("링크를 브라우저로 열기"), "", () => invoke("open_url", { url: d.link }).catch((e) => toast(String(e)))]);
+    if (/^https?:/.test(d.link) && !LVPath.isDocUrl(d.link)) items.push([tx("링크를 브라우저로 열기"), "", () => invoke("open_url", { url: d.link }).catch((e) => toast(String(e)))]);
     items.push([tx("링크 주소 복사"), "", () => copyText(lp || d.link, tx("링크 주소 복사됨"))]);
     items.push("-");
   }
@@ -2275,7 +2277,7 @@ async function docAt(p, loud) {
 }
 async function openFiles() {
   const cur = activeTab();
-  const at = cur && !cur.special ? cur.path.slice(0, cur.path.lastIndexOf("/")) : enabledRoots()[0]?.path;
+  const at = cur && !cur.special ? LVPath.dir(cur.path) : enabledRoots()[0]?.path;
   const ps = await window.__TAURI__.dialog.open({
     multiple: true,
     defaultPath: at,
@@ -2413,14 +2415,14 @@ function palRender() {
   if (PAL.mode === "bm") {
     // 단 순서(최근 것이 앞). 목록에 없는 경로(지워졌거나 문서 폴더 밖)는 '목록에 없음' — Enter 로 다시 확인해 열고, 없으면 뗀다
     const byPath = new Map(DOCS.map((d) => [d.path, d]));
-    PAL.rows = bmList().map((p) => byPath.get(p) || tabOf(p)?.doc || { path: p, title: p.split("/").pop(), rel: tilde(p), kind: KIND_OF(p), external: true, missing: true })
+    PAL.rows = bmList().map((p) => byPath.get(p) || tabOf(p)?.doc || { path: p, title: LVPath.base(p), rel: tilde(p), kind: KIND_OF(p), external: true, missing: true })
       .filter((d) => hit(`${d.title} ${d.rel}`.toLowerCase()));
     $("palitems").innerHTML = PAL.rows.map((d, i) => `<div class="tli${i === PAL.sel ? " sel" : ""}" data-i="${i}"><span class="k ${d.kind}"></span><span class="tt">★ ${esc(d.title)}</span>${d.missing ? `<span class="rc">${tx("목록에 없음")}</span>` : ""}<span class="tp">${esc(d.rel)}</span></div>`).join("")
       || `<div class="pnone">${tx(bmList().length ? "일치하는 책갈피가 없습니다" : "책갈피가 없습니다 — 문서에서 Ctrl+D 로 단다")}</div>`;
   } else if (PAL.mode === "doc") {
     // 최근 연 바깥 파일(목록에 없는 것)도 — 열린 탭의 정보가 있으면 그것을, 없으면 경로만으로(열 때 다시 확인)
     const inList = new Set(DOCS.map((d) => d.path));
-    const ext = extRecent().filter((p) => !inList.has(p)).map((p) => tabOf(p)?.doc || { path: p, title: p.split("/").pop(), rel: tilde(p), kind: KIND_OF(p), external: true });
+    const ext = extRecent().filter((p) => !inList.has(p)).map((p) => tabOf(p)?.doc || { path: p, title: LVPath.base(p), rel: tilde(p), kind: KIND_OF(p), external: true });
     PAL.rows = [...DOCS, ...ext].filter((d) => hit(`${d.title} ${d.rel}`.toLowerCase())).slice(0, 200);
     $("palitems").innerHTML = PAL.rows.map((d, i) => `<div class="tli${i === PAL.sel ? " sel" : ""}" data-i="${i}"><span class="k ${d.kind}"></span><span class="tt">${esc(d.title)}</span>${d.external ? `<span class="rc">${tx("바깥")}</span>` : ""}<span class="tp">${esc(d.rel)}</span></div>`).join("")
       || `<div class="pnone">${tx("일치하는 문서가 없습니다")}</div>`;
@@ -2874,6 +2876,7 @@ function setTitle(t) {
 // ── 시작: 지난번 열어 둔 탭을 되살리고, 실행 인자로 받은 문서가 있으면 그것을 연다 ────────
 (async () => {
   if (store.get(LS.side) === false) $("side").hidden = true;
+  LVPath.init(await invoke("platform_info").catch(() => null)); // 경로 규칙(OS·구분자·홈)부터
   FIND_JS = await invoke("find_js");
   CONF_INFO = await invoke("get_config");
   CONF = CONF_INFO.config;

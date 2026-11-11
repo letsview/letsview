@@ -24,6 +24,8 @@ ureq = "2"
 quick-xml = "0.36"
 base64 = "0.23.1"
 urlencoding = "2"
+# OS 기본 앱으로 열기(리눅스 xdg-open·gio 등, macOS open, Windows ShellExecute) — platform::launch
+open = "5"
 keyring = { version = "3", features = ["async-secret-service", "async-io", "crypto-rust", "apple-native", "windows-native"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]

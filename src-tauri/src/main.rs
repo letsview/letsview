@@ -2,8 +2,10 @@
 // 목록(제목·종류·수정일)·본문 전체 검색·미리보기·폴더/VS Code/브라우저로 열기·폴더 변화 실시간 반영.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod platform;
 mod sync;
 use notify::{RecursiveMode, Watcher};
+use platform::paths::pct_decode;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::fs;
@@ -45,7 +47,7 @@ struct Hit {
 struct Index(Mutex<HashMap<String, (u64, String)>>);
 
 // ── 설정 ────────────────────────────────────────────────────────────────────
-// 설정 파일: $XDG_CONFIG_HOME/letsview/config.json (없으면 ~/.config/…). 빠진 키는 기본값으로 채운다.
+// 설정 파일: platform::paths::config_dir()/config.json (리눅스 ~/.config/letsview). 빠진 키는 기본값으로 채운다.
 // 화면의 설정 탭에서 항목을 바꾸는 즉시 set_config 로 저장·적용된다.
 #[derive(Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
@@ -105,8 +107,8 @@ impl Default for Config {
             tab_size: 2,
             autosave: false,
             code_cmd: "code".into(),
-            browser_cmd: "xdg-open".into(),
-            folder_cmd: "xdg-open".into(),
+            browser_cmd: String::new(), // 비면 OS 기본 앱(platform::launch)
+            folder_cmd: String::new(),
             theme: "system".into(),
             lang: "ko".into(),
             code_autodetect: false,
@@ -189,7 +191,7 @@ fn yes() -> bool {
 static CONFIG: OnceLock<RwLock<Config>> = OnceLock::new();
 
 fn home() -> PathBuf {
-    PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/".into()))
+    platform::paths::home_dir()
 }
 
 fn default_root() -> PathBuf {
@@ -197,8 +199,7 @@ fn default_root() -> PathBuf {
 }
 
 fn config_path() -> PathBuf {
-    let base = std::env::var("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|_| home().join(".config"));
-    base.join("letsview").join("config.json")
+    platform::paths::config_dir().join("config.json")
 }
 
 fn load_config() -> Config {
@@ -244,14 +245,7 @@ fn active_roots(c: &Config) -> Vec<(String, PathBuf)> {
 }
 
 fn expand_home(raw: &str) -> PathBuf {
-    let raw = raw.trim();
-    if raw == "~" {
-        home()
-    } else if let Some(rest) = raw.strip_prefix("~/") {
-        home().join(rest)
-    } else {
-        PathBuf::from(raw)
-    }
+    platform::paths::expand_home(raw)
 }
 
 /// 현재 설정에 부분 변경(patch)을 덮어 검증한 새 설정. 화면은 바꾼 키 하나만 보낸다.
@@ -376,10 +370,9 @@ fn apply_patch(cur: &Config, patch: &serde_json::Value) -> Result<Config, String
             return Err(format!("{what} 이름에 쓸 수 없는 글자가 있음"));
         }
     }
-    for (name, cmd) in [("VS Code", &c.code_cmd), ("브라우저", &c.browser_cmd), ("폴더", &c.folder_cmd)] {
-        if cmd.trim().is_empty() {
-            return Err(format!("{name} 명령이 비어 있음"));
-        }
+    // 편집기 명령은 있어야 한다. 브라우저·폴더 명령은 비우면 OS 기본 동작
+    if c.code_cmd.trim().is_empty() {
+        return Err("VS Code 명령이 비어 있음".into());
     }
     Ok(c)
 }
@@ -449,8 +442,8 @@ fn pdf_info(path: &Path, mtime: u64) -> (Option<String>, Option<u32>) {
         }
     }
     let (mut title, mut pages) = (None, None);
-    if let Ok(o) = std::process::Command::new("pdfinfo").arg(path).output() {
-        for line in String::from_utf8_lossy(&o.stdout).lines() {
+    if let Some(out) = platform::tools::capture(platform::tools::Tool::PdfInfo, [path]) {
+        for line in String::from_utf8_lossy(&out).lines() {
             if let Some(v) = line.strip_prefix("Title:") {
                 let v = v.trim();
                 if !v.is_empty() {
@@ -467,12 +460,8 @@ fn pdf_info(path: &Path, mtime: u64) -> (Option<String>, Option<u32>) {
 
 /// PDF 본문(검색 색인용) — pdftotext 가 없으면 빈 문자열(제목·경로로만 걸린다)
 fn pdf_text(path: &Path) -> String {
-    std::process::Command::new("pdftotext")
-        .args(["-q", "-enc", "UTF-8"])
-        .arg(path)
-        .arg("-")
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+    platform::tools::capture(platform::tools::Tool::PdfToText, [std::ffi::OsStr::new("-q"), "-enc".as_ref(), "UTF-8".as_ref(), path.as_os_str(), "-".as_ref()])
+        .map(|o| String::from_utf8_lossy(&o).into_owned())
         .unwrap_or_default()
 }
 
@@ -575,7 +564,7 @@ fn scan() -> Vec<Doc> {
             out.push(Doc {
                 path: e.path().to_string_lossy().into_owned(),
                 root: root_name.clone(),
-                rel: e.path().strip_prefix(&root).unwrap_or(e.path()).to_string_lossy().into_owned(),
+                rel: platform::paths::rel_slash(e.path().strip_prefix(&root).unwrap_or(e.path())),
                 kind: kind.into(),
                 title,
                 mtime,
@@ -651,30 +640,10 @@ fn external_doc(path: String) -> Result<Doc, String> {
     let mtime = mtime_of(&real);
     let (title, info) = title_info(&real, kind, mtime, &name);
     let p = real.to_string_lossy().into_owned();
-    let rel = match home().to_str() {
-        Some(h) if p.starts_with(&format!("{h}/")) => format!("~{}", &p[h.len()..]),
-        _ => p.clone(),
-    };
+    let rel = platform::paths::display(&real);
     Ok(Doc { path: p, root: String::new(), rel, kind: kind.into(), title, mtime, size: meta.len(), info, external: !inside })
 }
 
-fn pct_decode(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%' && i + 2 < b.len() {
-            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
-                out.push(v);
-                i += 3;
-                continue;
-            }
-        }
-        out.push(b[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
 
 /// ③ 문서 안 `#` 링크(목차 등): WebKitGTK 의 rdoc:// 틀에서 같은 문서 안 이동이 되지 않고, 미리보기는 <base> 때문에 폴더로 간다 —
 /// 대상(id·name, 없으면 제목 글자로 만든 GitHub 식 이름)을 찾아 직접 스크롤한다. 대상이 없으면 문서의 기본 동작(해시 라우터 등)에 맡긴다.
@@ -787,7 +756,7 @@ fn mime_of(path: &Path) -> &'static str {
 /// Tauri asset 프로토콜은 text/html 에 charset 을 안 붙여, <meta charset> 이 없는 보고서(5건)를 WebKitGTK 가
 /// Latin-1 로 읽어 한글이 깨졌다(11-08). 경로를 그대로 URL 경로로 쓰므로 문서 안 상대 링크·이미지도 풀린다.
 fn serve_rdoc(request: &tauri::http::Request<Vec<u8>>) -> tauri::http::Response<Vec<u8>> {
-    let path = PathBuf::from(pct_decode(request.uri().path()));
+    let path = platform::paths::from_url_path(request.uri().path());
     let resp = |code: u16, mime: &str, body: Vec<u8>| {
         tauri::http::Response::builder()
             .status(code)
@@ -1098,30 +1067,16 @@ fn list_dirs(root: String) -> Vec<String> {
         .filter_entry(|e| !(e.depth() > 0 && excluded(&e.file_name().to_string_lossy(), &conf)))
         .flatten()
         .filter(|e| e.file_type().is_dir() && e.depth() > 0)
-        .map(|e| e.path().strip_prefix(&base).unwrap_or(e.path()).to_string_lossy().into_owned())
+        .map(|e| platform::paths::rel_slash(e.path().strip_prefix(&base).unwrap_or(e.path())))
         .collect();
     out.sort();
     out
 }
 
-/// 설치된 글꼴 가족 이름(설정의 글꼴 고르기). fontconfig(fc-list)가 없으면 빈 목록 — 화면은 직접 입력도 받는다
-#[tauri::command]
+/// 설치된 글꼴 가족 이름(설정의 글꼴 고르기) — platform::fonts(fc-list, 없으면 글꼴 파일 직접 읽기). 못 구하면 빈 목록, 화면은 직접 입력도 받는다
+#[tauri::command(async)]
 fn list_fonts() -> Vec<String> {
-    let Ok(out) = std::process::Command::new("fc-list").args([":", "family"]).output() else { return vec![] };
-    font_families(&String::from_utf8_lossy(&out.stdout))
-}
-
-/// fc-list 출력 한 줄 = "이름1,이름2(다른 언어 이름)" — 첫 이름만, 숨김(.로 시작) 빼고, 중복 없이 이름순
-fn font_families(out: &str) -> Vec<String> {
-    let mut v: Vec<String> = out
-        .lines()
-        .filter_map(|l| l.split(',').next())
-        .map(|x| x.trim().to_string())
-        .filter(|x| !x.is_empty() && !x.starts_with('.'))
-        .collect();
-    v.sort_by_key(|x| x.to_lowercase());
-    v.dedup();
-    v
+    platform::fonts::families()
 }
 
 /// 편집 중 미리보기 — 저장 전 원문을 그대로 변환
@@ -1175,26 +1130,13 @@ fn set_config(patch: serde_json::Value, app: tauri::AppHandle, index: State<Inde
     Ok(next)
 }
 
-/// 명령 문자열 실행 — {path} 가 있으면 그 자리에, 없으면 맨 뒤에 경로
-fn run_cmd(cmdline: &str, arg: &Path) -> Result<(), String> {
-    let mut parts: Vec<String> = cmdline.split_whitespace().map(String::from).collect();
-    if parts.is_empty() {
-        return Err("명령이 비어 있음".into());
-    }
-    let a = arg.to_string_lossy().into_owned();
-    if parts.iter().any(|x| x.contains("{path}")) {
-        for x in parts.iter_mut() {
-            *x = x.replace("{path}", &a);
-        }
+/// 설정 명령이 비어 있으면(또는 다른 OS 의 옛 'xdg-open') OS 기본 동작, 아니면 그 명령
+fn run_or_default(cmd: &str, arg: &str, default: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+    if platform::launch::is_default_cmd(cmd) {
+        default()
     } else {
-        parts.push(a);
+        platform::launch::run_user_command(cmd, arg)
     }
-    let mut child = std::process::Command::new(&parts[0]).args(&parts[1..]).spawn().map_err(|e| format!("{}: {e}", parts[0]))?;
-    // 끝나기를 기다려 거둔다 — 안 거두면 끝난 자식이 앱이 끝날 때까지 좀비로 남아 열 때마다 쌓였다
-    std::thread::spawn(move || {
-        let _ = child.wait();
-    });
-    Ok(())
 }
 
 /// how: "browser"(기본 앱) · "folder"(파일 관리자로 담긴 폴더) · "code"(VS Code)
@@ -1202,9 +1144,13 @@ fn run_cmd(cmdline: &str, arg: &Path) -> Result<(), String> {
 fn open_with(path: String, how: String) -> Result<(), String> {
     let p = in_reports(&path)?;
     match how.as_str() {
-        "browser" => run_cmd(&cfg().browser_cmd, &p),
-        "folder" => run_cmd(&cfg().folder_cmd, p.parent().unwrap_or(&p)),
-        "code" => run_cmd(&cfg().code_cmd, &p),
+        "browser" => run_or_default(&cfg().browser_cmd, &p.to_string_lossy(), || platform::launch::open_default(&p.to_string_lossy())),
+        "folder" => {
+            let c = cfg().folder_cmd;
+            let dir = p.parent().unwrap_or(&p).to_string_lossy().into_owned();
+            run_or_default(&c, &dir, || platform::launch::reveal(&p))
+        }
+        "code" => platform::launch::run_user_command(&cfg().code_cmd, &p.to_string_lossy()),
         _ => Err(format!("모르는 열기 방식: {how}")),
     }
 }
@@ -1213,55 +1159,7 @@ fn open_with(path: String, how: String) -> Result<(), String> {
 /// RSS 를 더하면 공유 부분이 겹쳐 세어진다. 반환: [(이름, kB)], 리눅스 밖에서는 빈 목록
 #[tauri::command(async)]
 fn mem_usage() -> Vec<(String, u64)> {
-    #[cfg(target_os = "linux")]
-    {
-        let me = std::process::id();
-        // /proc 를 훑어 부모→자식 표를 만들고 내 자손을 모은다
-        let mut kids: HashMap<u32, Vec<u32>> = HashMap::new();
-        for e in fs::read_dir("/proc").into_iter().flatten().flatten() {
-            let Ok(pid) = e.file_name().to_string_lossy().parse::<u32>() else { continue };
-            let Ok(stat) = fs::read_to_string(format!("/proc/{pid}/stat")) else { continue };
-            // "pid (comm) state ppid …" — comm 에 공백·괄호가 있을 수 있어 마지막 ')' 뒤를 쓴다
-            let ppid = stat.rfind(')').and_then(|i| stat[i + 1..].split_whitespace().nth(1)).and_then(|x| x.parse::<u32>().ok());
-            if let Some(pp) = ppid {
-                kids.entry(pp).or_default().push(pid);
-            }
-        }
-        let mut all = vec![me];
-        let mut i = 0;
-        while i < all.len() {
-            if let Some(c) = kids.get(&all[i]) {
-                all.extend(c);
-            }
-            i += 1;
-        }
-        let kb = |pid: u32| -> u64 {
-            let field = |file: &str, key: &str| {
-                fs::read_to_string(format!("/proc/{pid}/{file}")).ok().and_then(|t| {
-                    t.lines().find(|l| l.starts_with(key)).and_then(|l| l.split_whitespace().nth(1)).and_then(|v| v.parse().ok())
-                })
-            };
-            field("smaps_rollup", "Pss:").or_else(|| field("status", "VmRSS:")).unwrap_or(0)
-        };
-        return all
-            .into_iter()
-            .map(|pid| {
-                let comm = fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default().trim().to_string();
-                let name = if pid == me {
-                    "앱".to_string()
-                } else if comm.starts_with("WebKitWebProces") {
-                    "화면(문서)".to_string()
-                } else if comm.starts_with("WebKitNetwork") {
-                    "네트워크".to_string()
-                } else {
-                    comm
-                };
-                (name, kb(pid))
-            })
-            .collect();
-    }
-    #[allow(unreachable_code)]
-    Vec::new()
+    platform::memory::process_tree_usage()
 }
 
 /// 문서 이름 바꾸기 — 같은 폴더 안에서 파일 이름만. 확장자를 안 쓰면 원래 확장자를 붙인다. 반환: 새 경로
@@ -1460,7 +1358,7 @@ fn sync_test(url: String, user: String, password: String) -> Result<bool, String
 }
 
 fn data_dir() -> PathBuf {
-    std::env::var("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|_| home().join(".local/share")).join("letsview")
+    platform::paths::data_dir()
 }
 
 static SYNC_BUSY: Mutex<()> = Mutex::new(());
@@ -1494,12 +1392,19 @@ fn sync_now(root: String, force: bool, skip: Vec<String>, stamp: String) -> Resu
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
     if url.starts_with("mailto:") {
-        return run_cmd("xdg-open", Path::new(&url)); // 메일 주소는 기본 메일 앱으로
+        return platform::launch::open_default(&url); // 메일 주소는 기본 메일 앱으로
     }
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         return Err(format!("http(s) 주소만 열 수 있음: {url}"));
     }
-    run_cmd(&cfg().browser_cmd, Path::new(&url))
+    let b = cfg().browser_cmd;
+    run_or_default(&b, &url, || platform::launch::open_default(&url))
+}
+
+/// 화면의 경로 처리(ui/path.js)용 — OS·구분자·홈
+#[tauri::command]
+fn platform_info() -> platform::Info {
+    platform::info()
 }
 
 #[tauri::command]
@@ -1629,32 +1534,6 @@ fn restore_window_pos(w: &tauri::WebviewWindow) {
     }
 }
 
-/// 두 번째 실행 때 창을 앞으로(최소화돼 있으면 복원).
-/// GNOME 은 사용자 조작 시각이 없는 요청(unminimize·set_focus 는 시각 0)을 포커스 도둑으로 보고 무시한 채
-/// '준비됨' 알림만 띄운다(11-08 확인). X11 에서는 X 서버의 지금 시각을 붙여 present 하면 받아 준다.
-fn bring_to_front(w: &tauri::WebviewWindow) {
-    #[cfg(target_os = "linux")]
-    {
-        let w2 = w.clone();
-        let done = w.run_on_main_thread(move || {
-            use gtk::prelude::*;
-            let Ok(gw) = w2.gtk_window() else { return };
-            let t = gw
-                .window()
-                .and_then(|gw| gw.downcast::<gdkx11::X11Window>().ok())
-                .map(|xw| gdkx11::functions::x11_get_server_time(&xw))
-                .unwrap_or(0); // 웨이랜드면 0 — 그때는 창 관리자 판단에 맡긴다
-            gw.deiconify();
-            gw.present_with_time(t);
-        });
-        if done.is_ok() {
-            return;
-        }
-    }
-    let _ = w.unminimize();
-    let _ = w.show();
-    let _ = w.set_focus();
-}
 
 /// 테마의 바탕색 — 설정이 '시스템'이면 창 관리자 테마를 따른다(app.css 의 --bg 와 같은 값)
 fn theme_bg(w: &tauri::WebviewWindow) -> tauri::window::Color {
@@ -1732,7 +1611,7 @@ fn main() {
     if std::env::var_os("LETSVIEW_MULTI").is_none() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
             if let Some(w) = app.get_webview_window("main") {
-                bring_to_front(&w);
+                platform::window::bring_to_front(&w);
             }
             if let Some(a) = argv.get(1) {
                 let p = Path::new(&cwd).join(a);
@@ -1761,16 +1640,8 @@ fn main() {
         .setup(|app| {
             // 메뉴바·제목줄·창 버튼은 화면(HTML)이 그린다 — 모든 OS 에서 같은 모양(창 장식은 tauri.conf 에서 끔)
             if let Some(w) = app.get_webview_window("main") {
-                // 한글 등 입력기의 조합 중 글자(preedit)를 입력칸 안에 보이게 다시 켠다.
-                // wry 가 웹뷰를 만들며 끄는데(fcitx 후보창 위치용), 그러면 ibus-hangul 의 조합 글자가 입력칸 밖
-                // 떠 있는 작은 상자에 따로 나와 입력이 어색했다(11-08 확인 — 같은 WebKitGTK 기준 창은 입력칸 안에 보임).
-                #[cfg(target_os = "linux")]
-                let _ = w.with_webview(|wv| {
-                    use webkit2gtk::{InputMethodContextExt, WebViewExt};
-                    if let Some(ctx) = wv.inner().input_method_context() {
-                        ctx.set_enable_preedit(true);
-                    }
-                });
+                // 한글 등 입력기의 조합 중 글자를 입력칸 안에(platform::window 설명)
+                platform::window::enable_ime_preedit(&w);
                 // 창 배경을 테마 색으로 — 화면이 그려지기 전 한 프레임이 비어도 흰색·검은색이 번쩍이지 않게
                 let _ = w.set_background_color(Some(theme_bg(&w)));
                 restore_window_pos(&w);
@@ -1796,7 +1667,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            list_docs, search, render_md, save_asset, copy_asset, export_file, find_js, render_md_text, open_with, initial_path, watch_status,
+            list_docs, search, render_md, save_asset, copy_asset, export_file, find_js, render_md_text, open_with, initial_path, platform_info, watch_status,
             read_text, write_text, create_doc, discard_blank, move_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, doc_assets, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts, external_doc, app_info
         ])
         .run(tauri::generate_context!())
@@ -1849,7 +1720,7 @@ mod tests {
         assert!(apply_patch(&c, &serde_json::json!({"body_font": "x'; } body{color:red"})).is_err());
         assert!(apply_patch(&c, &serde_json::json!({"list_font_size": 9})).is_err());
         assert!(apply_patch(&c, &serde_json::json!({"body_font_size": 33})).is_err());
-        assert_eq!(font_families("B Font,B 글꼴\n.Hidden\nA Font\nb font\nA Font\n"), vec!["A Font", "B Font", "b font"]);
+        assert_eq!(platform::fonts::parse_fc_list("B Font,B 글꼴\n.Hidden\nA Font\nb font\nA Font\n"), vec!["A Font", "B Font", "b font"]);
     }
 
     #[test]
@@ -1918,6 +1789,10 @@ mod tests {
         assert!(apply_patch(&cur, &serde_json::json!({"nope": 1})).is_err());
         assert!(apply_patch(&cur, &serde_json::json!({"roots": [{"name": "a", "path": "/no/such/dir"}]})).is_err());
         assert!(apply_patch(&cur, &serde_json::json!({"code_cmd": "  "})).is_err());
+        // 브라우저·폴더 명령은 비우면 OS 기본 동작(platform::launch) — 비워도 받는다
+        let c = apply_patch(&cur, &serde_json::json!({"browser_cmd": "", "folder_cmd": " "})).unwrap();
+        assert!(platform::launch::is_default_cmd(&c.browser_cmd) && platform::launch::is_default_cmd(&c.folder_cmd));
+        assert!(platform::launch::is_default_cmd(&Config::default().browser_cmd));
         let c = apply_patch(&cur, &serde_json::json!({"exclude": [" a ", "", "b*"]})).unwrap();
         assert_eq!(c.exclude, vec!["a", "b*"]);
         // 빠진 키는 기본값
