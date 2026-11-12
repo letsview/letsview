@@ -120,7 +120,9 @@ body.tabdrag,body.tabdrag *{cursor:grabbing!important;user-select:none}
 .tab.preview .tt{font-style:italic} /* 미리보기 탭 — 다음 한 번 누름에 내용이 바뀐다 */
 .tab .k{width:6px;height:6px;border-radius:50%;background:var(--mut);flex:none} .tab .k.html{background:var(--acc)} .tab .k.pdf{background:#c2410c} .tab .k.image{background:#7c3aed}
 #head{padding:6px 12px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center;min-height:40px}
-#ptitle{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ptitle{flex:1;min-width:0;height:24px;line-height:24px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ptitle.ren{cursor:text}
+#ptitle input{display:block;box-sizing:border-box;width:100%;height:24px;line-height:24px;font:inherit;font-weight:600;color:var(--fg);background:transparent;border:0;border-radius:0;padding:0;margin:0;outline:none;box-shadow:none;-webkit-appearance:none;appearance:none} #ptitle input:focus{border:0;box-shadow:none}
 #acts{display:flex;gap:2px}
 /* 버튼 SVG 아이콘(16px 선, 글자색을 따라감) */
 svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
