@@ -31,6 +31,8 @@ struct Doc {
     info: String,
     /// 문서 폴더 밖에서 직접 연 파일(목록에는 안 들어간다)
     external: bool,
+    /// 바로 시작한 문서(NOTE_날짜_시각 자동 이름) — 이름·위치를 아직 안 정했다
+    auto: bool,
 }
 
 #[derive(Serialize)]
@@ -483,6 +485,59 @@ fn md_title(text: &str) -> Option<String> {
         .map(|l| l[2..].trim().to_string())
 }
 
+// ── 문서 이름 규칙(화면은 이 결과만 쓴다) ──────────────────────────────────
+const AUTO_PREFIX: &str = "NOTE_";
+
+/// 바로 시작한 문서 이름인가 — `NOTE_YYYY-MM-DD_HHMMSS[-n].(md|html)`
+fn is_auto_name(name: &str) -> bool {
+    let Some((stem, ext)) = name.rsplit_once('.') else { return false };
+    if ext != "md" && ext != "html" {
+        return false;
+    }
+    let Some(rest) = stem.strip_prefix(AUTO_PREFIX) else { return false };
+    let (Some(stamp), Some(suffix)) = (rest.get(..17), rest.get(17..)) else { return false };
+    let ok_suffix = suffix.is_empty() || (suffix.len() > 1 && suffix.starts_with('-') && suffix[1..].bytes().all(|b| b.is_ascii_digit()));
+    is_stamp(stamp) && ok_suffix
+}
+
+/// `YYYY-MM-DD_HHMMSS`
+fn is_stamp(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 17
+        && b.iter().enumerate().all(|(i, c)| match i {
+            4 | 7 => *c == b'-',
+            10 => *c == b'_',
+            _ => c.is_ascii_digit(),
+        })
+}
+
+/// 문서 제목 → 파일 이름 후보: 못 쓰는 글자(\ / : * ? " < > | 제어 문자)는 공백, 공백 묶음은 `_`, 앞 점 제거, 80자.
+/// 제목이 없거나 자동 이름이거나 지금 이름과 같으면 빈 문자열.
+fn name_from_title(title: &str, kind: &str, current_stem: &str) -> String {
+    let title = title.trim();
+    if title.is_empty() || is_auto_name(&format!("{title}.{kind}")) || title == current_stem {
+        return String::new();
+    }
+    let cleaned: String = title.chars().map(|c| if "\\/:*?\"<>|".contains(c) || c.is_control() { ' ' } else { c }).collect();
+    let joined = cleaned.split_whitespace().collect::<Vec<_>>().join("_");
+    joined.trim_start_matches('.').chars().take(80).collect()
+}
+
+/// 이름 바꾸기 후보 — 편집 중이면 그 글(text), 아니면 파일 앞부분에서 첫 제목(md `# `, html `<title>`·`<h1>`)을 뽑는다
+#[tauri::command]
+fn suggest_name(path: String, text: Option<String>) -> String {
+    let p = Path::new(&path);
+    let file = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let kind = match doc_kind(&file) {
+        Some(k @ ("md" | "html")) => k,
+        _ => return String::new(),
+    };
+    let stem = file.rsplit_once('.').map(|x| x.0).unwrap_or(&file).to_string();
+    let body = text.unwrap_or_else(|| head(p, 64 * 1024));
+    let title = if kind == "md" { md_title(&body) } else { html_title(&body) };
+    title.map(|t| name_from_title(&t, kind, &stem)).unwrap_or_default()
+}
+
 /// HTML → 평문: script·style·svg 안은 버리고 태그를 지운 뒤 공백을 접는다(검색용, 정확한 파서 아님).
 fn html_to_text(html: &str) -> String {
     let lower = html.to_ascii_lowercase(); // 바이트 위치가 원문과 같아야 한다
@@ -563,6 +618,7 @@ fn scan() -> Vec<Doc> {
                 size: meta.len(),
                 info,
                 external: false,
+                auto: is_auto_name(&name),
             });
         }
     }
@@ -633,7 +689,7 @@ fn external_doc(path: String) -> Result<Doc, String> {
     let (title, info) = title_info(&real, kind, mtime, &name);
     let p = real.to_string_lossy().into_owned();
     let rel = platform::paths::display(&real);
-    Ok(Doc { path: p, root: String::new(), rel, kind: kind.into(), title, mtime, size: meta.len(), info, external: !inside })
+    Ok(Doc { path: p, root: String::new(), rel, kind: kind.into(), title, mtime, size: meta.len(), info, external: !inside, auto: inside && is_auto_name(&name) })
 }
 
 
@@ -982,7 +1038,20 @@ fn write_text(path: String, text: String, base_mtime: u64, force: bool) -> Resul
 
 /// 새 문서 만들기 — dir 은 문서 폴더 기준 상대 경로(비우면 맨 위), name 에 확장자가 없으면 kind 로 붙인다.
 #[tauri::command]
-fn create_doc(root: String, dir: String, name: String, kind: String, title: String, blank: Option<bool>) -> Result<String, String> {
+fn create_doc(root: String, dir: String, name: String, kind: String, title: String, blank: Option<bool>, stamp: Option<String>) -> Result<String, String> {
+    // 이름 없이 stamp(화면의 현지 시각 YYYY-MM-DD_HHMMSS)만 주면 바로 시작한 문서 — NOTE_<stamp>, 있으면 -2 … -20
+    if name.trim().is_empty() {
+        if let Some(st) = stamp.as_deref().filter(|s| is_stamp(s)) {
+            let base = format!("{AUTO_PREFIX}{st}");
+            for i in 1..=20 {
+                let n = if i > 1 { format!("{base}-{i}") } else { base.clone() };
+                match create_doc(root.clone(), dir.clone(), n, kind.clone(), title.clone(), blank, None) {
+                    Err(e) if e.starts_with("이미 있음") && i < 20 => continue,
+                    r => return r,
+                }
+            }
+        }
+    }
     let name = name.trim();
     if name.is_empty() || name.contains('/') || name.starts_with('.') {
         return Err("파일 이름이 올바르지 않음".into());
@@ -1660,7 +1729,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             list_docs, search, render_md, save_asset, copy_asset, export_file, find_js, render_md_text, open_with, initial_path, platform_info, watch_status,
-            read_text, write_text, create_doc, discard_blank, move_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, doc_assets, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts, external_doc, app_info
+            read_text, write_text, create_doc, discard_blank, move_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, doc_assets, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts, external_doc, app_info, suggest_name
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -1741,6 +1810,43 @@ mod tests {
     }
 
     #[test]
+    fn auto_names() {
+        assert!(is_auto_name("NOTE_2026-11-13_134001.md"));
+        assert!(is_auto_name("NOTE_2026-11-13_134001-2.html"));
+        assert!(!is_auto_name("NOTE_2026-11-13_134001-.md"), "번호 없는 -");
+        assert!(!is_auto_name("NOTE_2026-11-13_1340.md"), "시각 자리 수");
+        assert!(!is_auto_name("NOTE_2026-11-13_134001.pdf"), "형식");
+        assert!(!is_auto_name("note_2026-11-13_134001.md"), "대소문자");
+        assert!(!is_auto_name("회의록.md"));
+        assert!(is_stamp("2026-11-13_134001") && !is_stamp("2026-11-13 134001"));
+    }
+
+    #[test]
+    fn names_from_titles() {
+        assert_eq!(name_from_title("주간 회의: 안건/정리", "md", "x"), "주간_회의_안건_정리");
+        assert_eq!(name_from_title("  ..숨김  ", "md", "x"), "숨김");
+        assert_eq!(name_from_title("같음", "md", "같음"), "", "지금 이름과 같으면 제안 없음");
+        assert_eq!(name_from_title("NOTE_2026-11-13_134001", "md", "x"), "", "자동 이름 제목은 제안 없음");
+        assert_eq!(name_from_title("", "md", "x"), "");
+        assert_eq!(name_from_title(&"가".repeat(100), "md", "x").chars().count(), 80);
+    }
+
+    #[test]
+    fn suggest_name_reads_title() {
+        let tmp = std::env::temp_dir().join(format!("lv_sug_{}", std::process::id()));
+        fs::create_dir_all(&tmp).unwrap();
+        let md = tmp.join("NOTE_2026-11-13_134001.md");
+        fs::write(&md, "# 새 계획 초안\n\n본문").unwrap();
+        let p = md.to_string_lossy().into_owned();
+        assert_eq!(suggest_name(p.clone(), None), "새_계획_초안", "파일에서 읽기");
+        assert_eq!(suggest_name(p, Some("# 고친 제목".into())), "고친_제목", "편집 중인 글이 우선");
+        let html = tmp.join("a.html");
+        fs::write(&html, "<html><head><title>쪽 제목</title></head><body><h1>큰 제목</h1></body></html>").unwrap();
+        assert_eq!(suggest_name(html.to_string_lossy().into_owned(), None), "쪽_제목", "html 은 <title> 먼저(목록 제목과 같은 규칙)");
+        fs::remove_dir_all(&tmp).ok();
+    }
+
+    #[test]
     fn titles() {
         assert_eq!(html_title("<head><TITLE> 보고서 </TITLE>").as_deref(), Some("보고서"));
         assert_eq!(html_title("<body><h1 class=\"x\">제목 <b>굵게</b></h1>").as_deref(), Some("제목 굵게"));
@@ -1806,14 +1912,14 @@ mod tests {
         fs::create_dir_all(&tmp).unwrap();
         let _g = use_root(&tmp);
         // 새 문서: 폴더가 없으면 만들고, 확장자를 붙이고, 제목을 넣는다
-        let p = create_doc("t".into(), "a/b".into(), "note".into(), "md".into(), "메모".into(), None).unwrap();
+        let p = create_doc("t".into(), "a/b".into(), "note".into(), "md".into(), "메모".into(), None, None).unwrap();
         assert!(p.ends_with("/a/b/note.md"));
         assert_eq!(fs::read_to_string(&p).unwrap(), "# 메모\n\n");
-        assert!(create_doc("t".into(), "a/b".into(), "note".into(), "md".into(), "".into(), None).is_err(), "이미 있음");
-        assert!(create_doc("t".into(), "../x".into(), "n".into(), "md".into(), "".into(), None).is_err(), "폴더 밖");
-        assert!(create_doc("t".into(), "".into(), "a/b".into(), "md".into(), "".into(), None).is_err(), "이름에 /");
-        assert!(create_doc("없음".into(), "".into(), "n".into(), "md".into(), "".into(), None).is_err(), "모르는 폴더");
-        let h = create_doc("t".into(), "".into(), "page".into(), "html".into(), "".into(), None).unwrap();
+        assert!(create_doc("t".into(), "a/b".into(), "note".into(), "md".into(), "".into(), None, None).is_err(), "이미 있음");
+        assert!(create_doc("t".into(), "../x".into(), "n".into(), "md".into(), "".into(), None, None).is_err(), "폴더 밖");
+        assert!(create_doc("t".into(), "".into(), "a/b".into(), "md".into(), "".into(), None, None).is_err(), "이름에 /");
+        assert!(create_doc("없음".into(), "".into(), "n".into(), "md".into(), "".into(), None, None).is_err(), "모르는 폴더");
+        let h = create_doc("t".into(), "".into(), "page".into(), "html".into(), "".into(), None, None).unwrap();
         assert!(fs::read_to_string(&h).unwrap().contains("<meta charset=\"utf-8\">"));
         // 저장: 기준 시각이 맞으면 쓰고, 다르면 CONFLICT, force 면 덮어쓴다
         let m0 = mtime_of(Path::new(&p));
@@ -1872,10 +1978,17 @@ mod tests {
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(&tmp).unwrap();
         let _g = use_root(&tmp);
+        // 이름 없이 시각만 주면 NOTE_<시각>, 겹치면 -2
+        let a = create_doc("t".into(), "".into(), "".into(), "md".into(), "".into(), Some(true), Some("2026-11-13_134001".into())).unwrap();
+        let b = create_doc("t".into(), "".into(), "".into(), "md".into(), "".into(), Some(true), Some("2026-11-13_134001".into())).unwrap();
+        assert!(a.ends_with("NOTE_2026-11-13_134001.md") && b.ends_with("NOTE_2026-11-13_134001-2.md"), "{a} {b}");
+        assert!(create_doc("t".into(), "".into(), "".into(), "md".into(), "".into(), Some(true), Some("bad".into())).is_err(), "형식 틀린 시각");
+        fs::remove_file(&a).ok();
+        fs::remove_file(&b).ok();
         // 바로 시작: 제목 자리만 빈 문서
-        let p = create_doc("t".into(), "".into(), "NOTE_x".into(), "md".into(), "".into(), Some(true)).unwrap();
+        let p = create_doc("t".into(), "".into(), "NOTE_x".into(), "md".into(), "".into(), Some(true), None).unwrap();
         assert_eq!(fs::read_to_string(&p).unwrap(), "# \n\n");
-        let h = create_doc("t".into(), "".into(), "NOTE_y".into(), "html".into(), "".into(), Some(true)).unwrap();
+        let h = create_doc("t".into(), "".into(), "NOTE_y".into(), "html".into(), "".into(), Some(true), None).unwrap();
         let ht = fs::read_to_string(&h).unwrap();
         assert!(ht.contains("<h1></h1>") && !ht.contains("<title>"), "빈 HTML 은 h1 이 제목");
         // 손대지 않았으면 지우고, 썼으면 남긴다
@@ -1885,7 +1998,7 @@ mod tests {
         assert!(!discard_blank(p.clone()).unwrap());
         assert!(Path::new(&p).exists());
         // 그림 폴더가 있으면 내용이 비어도 남긴다
-        let q = create_doc("t".into(), "".into(), "NOTE_z".into(), "md".into(), "".into(), Some(true)).unwrap();
+        let q = create_doc("t".into(), "".into(), "NOTE_z".into(), "md".into(), "".into(), Some(true), None).unwrap();
         fs::create_dir_all(tmp.join("NOTE_z.assets")).unwrap();
         fs::write(tmp.join("NOTE_z.assets/a.png"), b"x").unwrap();
         assert!(!discard_blank(q.clone()).unwrap());

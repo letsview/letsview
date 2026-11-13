@@ -797,8 +797,7 @@ function prompt2(title, label, value, { ok = tx("확인"), select = null, check 
 // 새 문서 — 묻지 않고 바로 만든다(NOTE_날짜_시각). 위치는 지금 문서의 폴더(near = 목록에서 고른 문서의 폴더), 없으면 첫 문서 폴더 맨 위.
 // 이름·위치는 나중에 '이름·위치 정하기'(F2)로. 아무것도 안 쓰고 닫으면 지운다(discard_blank)
 const NEW_KIND = "lv.newKind";
-const AUTO_NAME = /^NOTE_\d{4}-\d\d-\d\d_\d{6}(-\d+)?\.(md|html)$/;
-const isAutoName = (p) => AUTO_NAME.test(LVPath.base(p));
+// 바로 시작한 문서 판정·이름 형식은 Rust(is_auto_name·create_doc stamp) — 화면은 Doc.auto 만 본다
 function newPlace(near) {
   const rs = enabledRoots();
   const t = activeTab();
@@ -812,15 +811,9 @@ async function newDoc(near) {
   const { root, dir } = newPlace(near);
   const kind = store.get(NEW_KIND) === "html" ? "html" : "md";
   const n = new Date(), pad = (x) => String(x).padStart(2, "0");
-  const base = `NOTE_${n.getFullYear()}-${pad(n.getMonth() + 1)}-${pad(n.getDate())}_${pad(n.getHours())}${pad(n.getMinutes())}${pad(n.getSeconds())}`;
-  let path = null;
-  for (let i = 1; !path && i <= 20; i++) {
-    try {
-      path = await invoke("create_doc", { root, dir, name: i > 1 ? `${base}-${i}` : base, kind, title: "", blank: true });
-    } catch (e) {
-      if (!String(e).startsWith("이미 있음") || i === 20) return toast(tMsg(String(e)));
-    }
-  }
+  const stamp = `${n.getFullYear()}-${pad(n.getMonth() + 1)}-${pad(n.getDate())}_${pad(n.getHours())}${pad(n.getMinutes())}${pad(n.getSeconds())}`;
+  let path;
+  try { path = await invoke("create_doc", { root, dir, name: "", kind, title: "", blank: true, stamp }); } catch (e) { return toast(tMsg(String(e))); }
   DOCS = await invoke("list_docs");
   const d = DOCS.find((x) => x.path === path);
   if (!d) return;
@@ -865,22 +858,15 @@ async function openPlaceDlg(move, near) {
   $("new-more").hidden = !!move;
   const name = move ? LVPath.base(move.path) : "";
   const dot = name.lastIndexOf(".");
-  $("new-name").value = move ? (isAutoName(move.path) ? nameFromTitle(move) || name.slice(0, dot) : name.slice(0, dot > 0 ? dot : name.length)) : "";
+  $("new-name").value = move ? (move.auto ? (await nameFromTitle(move)) || name.slice(0, dot) : name.slice(0, dot > 0 ? dot : name.length)) : "";
   $("dlg-new").showModal();
   $("new-name").focus();
   $("new-name").select();
 }
-// 제목 → 파일 이름 후보(파일 이름에 못 쓰는 글자 빼고 공백은 _). 편집 중이면 편집기의 첫 제목
-function nameFromTitle(d) {
+// 제목 → 파일 이름 후보 — 추출·정리 규칙은 Rust(suggest_name, 목록 제목과 같은 규칙). 편집 중이면 편집기의 글을 넘긴다
+async function nameFromTitle(d) {
   const t = tabOf(d.path);
-  let title = d.title || "";
-  if (t?.ed) {
-    const v = t.ed.ta.value;
-    const m = d.kind === "md" ? v.match(/^#\s+(.+)$/m) : v.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i) || v.match(/<title>([\s\S]*?)<\/title>/i);
-    title = m ? m[1].replace(/<[^>]+>/g, "") : "";
-  }
-  if (isAutoName(title + "." + d.kind) || title === LVPath.stem(d.path)) return "";
-  return title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").trim().replace(/\s+/g, "_").replace(/^\.+/, "").slice(0, 80);
+  try { return await invoke("suggest_name", { path: d.path, text: t?.ed ? t.ed.ta.value : null }); } catch { return ""; }
 }
 $("new-cancel").onclick = () => $("dlg-new").close();
 $("new-ok").onclick = async () => {
@@ -1570,7 +1556,7 @@ function listMenuItems(d) {
 }
 // 이름 바꾸기 — 같은 폴더 안, 확장자는 그대로(안 쓰면 붙임). 열린 탭·닫은 탭 기록의 경로도 바꾼다
 async function renameDoc(d) {
-  if (isAutoName(d.path) && !d.external) return openPlaceDlg(d); // 바로 시작한 문서는 이름과 위치를 함께 정한다
+  if (d.auto) return openPlaceDlg(d); // 바로 시작한 문서는 이름과 위치를 함께 정한다
   const name = LVPath.base(d.path);
   const dot = name.lastIndexOf(".");
   let newPath = null;
@@ -1602,7 +1588,7 @@ function renderPtitle(t = activeTab()) {
   el.textContent = LVPath.stem(t.path);
   el.classList.toggle("ren", !t.gone);
 }
-$("ptitle").addEventListener("click", () => {
+$("ptitle").addEventListener("click", async () => {
   const t = docTab();
   const el = $("ptitle");
   if (!t || t.gone || el.querySelector("input")) return;
@@ -1610,11 +1596,14 @@ $("ptitle").addEventListener("click", () => {
   const dot = name.lastIndexOf(".");
   const stem = dot > 0 ? name.slice(0, dot) : name;
   // 칸은 제목 영역 전체 — 고치는 중 다시 누르면 칸 안이라 그 자리에 커서가 놓인다(다시 전체 선택하지 않음)
+  // 제안 이름을 먼저 받아 둔다(칸을 연 뒤 값이 바뀌면 고치던 글자가 덮인다)
+  const suggested = t.doc.auto ? await nameFromTitle(t.doc) : "";
+  if (el.querySelector("input") || docTab() !== t) return; // 기다리는 사이 다시 눌렀거나 탭이 바뀌었으면 그만
   el.innerHTML = `<input spellcheck="false" autocomplete="off">`;
   const inp = el.querySelector("input");
   // 바로 시작한 문서(NOTE_날짜_시각)도 그 자리에서 바꾼다 — 폴더는 그대로, 칸에는 문서 안 제목에서 뽑은 이름을 먼저 넣는다.
   // 위치까지 옮기려면 메뉴 '이름·위치 정하기…'.
-  const initial = (isAutoName(t.path) && !t.doc.external && nameFromTitle(t.doc)) || stem;
+  const initial = suggested || stem;
   inp.value = initial;
   inp.focus();
   inp.select();
