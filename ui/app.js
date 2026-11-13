@@ -92,13 +92,6 @@ function toggleBm(p) {
   toast(on ? tx("책갈피를 달았습니다") : tx("책갈피를 뗐습니다"));
   renderList();
 }
-// 초점 테두리는 키보드로 옮겨 다닐 때만 — 마우스로 누른 버튼, 대화상자를 닫아 초점이 돌아온 버튼에는 그리지 않는다
-// (:focus-visible 판정이 엔진마다 다르다 — WebKit 은 Esc·Enter 로 닫은 뒤 돌아온 초점을 키보드 초점으로 본다). 그래서 입력 방식을 앱이 직접 판정한다: Tab·방향키면 kbd, 누르기(포인터)면 mouse
-document.documentElement.dataset.input = "mouse";
-addEventListener("keydown", (e) => {
-  if (e.key === "Tab" || (e.key.startsWith("Arrow") && !e.target.closest?.("input,textarea,select,[contenteditable]"))) document.documentElement.dataset.input = "kbd";
-}, true);
-addEventListener("pointerdown", () => { document.documentElement.dataset.input = "mouse"; }, true);
 const store = {
   get: (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
   set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
@@ -636,21 +629,6 @@ async function enterEdit(t) {
       }
     });
     t.ed.ta.addEventListener("paste", (e) => pasteImages(t, e));
-    t.ed.ta.addEventListener("keydown", (e) => {
-      if (e.key === "Tab" && !e.ctrlKey) {
-        e.preventDefault();
-        document.execCommand("insertText", false, " ".repeat(CONF?.tab_size || 2));
-        return;
-      }
-      // 마크다운에서 글자를 고른 채 ` 를 치면 바꾸지 않고 감싼다 — 한 줄은 `인라인 코드`, 여러 줄은 ``` 코드 블록.
-      // 서식 도구와 같은 동작이라 Ctrl+Z 한 번에 되돌아가고, 이미 ` 로 감싼 한 줄을 다시 치면 벗긴다
-      const ta = t.ed.ta;
-      if (e.key === "`" && t.doc.kind === "md" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing && ta.selectionStart !== ta.selectionEnd) {
-        e.preventDefault();
-        const multi = ta.value.slice(ta.selectionStart, ta.selectionEnd).includes("\n");
-        EditFormat.apply(ta, t.doc.kind, multi ? "codeblock" : "code");
-      }
-    });
   }
   if (!t.dirty) {
     try {
@@ -2366,11 +2344,11 @@ function menuItems(i) {
   while (out[out.length - 1] === "-") out.pop();
   return out;
 }
-const ACCEL = new Map();
-for (const [, items] of MENUS) for (const it of items) for (const x of it === "-" ? [] : [it, ...(it[3] || [])]) if (x[2]) ACCEL.set(x[2], x[0]);
+// 메뉴 표(MENUS)의 단축키 → 키 표(keys.js app 범위). 구현은 아래 LVKeys.provide("app")
+for (const [, items] of MENUS) for (const it of items) for (const x of it === "-" ? [] : [it, ...(it[3] || [])]) if (x[2]) LVKeys.bind("app", x[2], x[0]);
 // 메뉴바 하위 항목 → 하위 메뉴 부품 형식
 const menuSub = (it) => it[3]?.map(([id, label, ac]) => [tx(label), ac, () => MENU[id]?.()]);
-ACCEL.set("Ctrl+Tab", "next_tab");
+LVKeys.bind("app", "Ctrl+Tab", "next_tab");
 
 // ── 명령 팔레트(Ctrl+Shift+P) ────────────────────────────────────────────────
 // 명령 = 자주 쓰는 것(PAL_TOP 순서)을 위에, 나머지는 메뉴 표(MENUS)에서 그대로. 문서가 있어야 하는 명령은 문서 탭일 때만 보인다.
@@ -2518,25 +2496,14 @@ $("pq").addEventListener("keydown", (e) => {
 });
 $("palitems").addEventListener("click", (e) => { const it = e.target.closest(".tli[data-i]"); if (it) palRun(Number(it.dataset.i)); });
 document.addEventListener("mousedown", (e) => { if (!$("palette").hidden && !e.target.closest("#palette")) palClose(); });
-ACCEL.set("Ctrl+Shift+Tab", "prev_tab");
-ACCEL.set("Ctrl+Shift+=", "zoom_in"); // Ctrl++ 로 누른 경우
-
-// 키 이벤트 → "Ctrl+Shift+W" 같은 문자열
-function accelOf(k) {
-  let key = k.key;
-  if (key.length === 1) key = key.toUpperCase();
-  if (key === "+") key = "=";
-  if (key === "_") key = "-";
-  if (key === "<") key = ",";
-  return [k.ctrl && "Ctrl", k.alt && "Alt", k.shift && "Shift", key].filter(Boolean).join("+");
-}
-function runAccel(k) {
-  const id = ACCEL.get(accelOf(k));
-  if (!id || !MENU[id]) return false;
+LVKeys.bind("app", "Ctrl+Shift+Tab", "prev_tab");
+LVKeys.bind("app", "Ctrl+Shift+=", "zoom_in"); // Ctrl++ 로 누른 경우
+// 앱 범위 구현 — 동작 이름 = 메뉴 명령 id
+LVKeys.provide("app", (id) => {
+  if (!MENU[id]) return false;
   closeMenu();
   MENU[id]();
-  return true;
-}
+});
 
 let menuOpen = -1;
 let menuSel = -1;
@@ -2774,42 +2741,53 @@ function menuKey(e) {
   return true;
 }
 
-let altAlone = false;
-document.addEventListener("keydown", (e) => {
-  if (ctxKey(e) || menuKey(e)) { e.preventDefault(); e.stopPropagation(); return; }
-  altAlone = e.key === "Alt";
-  if (e.key === "F10" && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); openMenu(0, 0); return; }
-  const k = { key: e.key, ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey, alt: e.altKey };
-  // 편집기 안: Ctrl+B 굵게 · Ctrl+I 기울임 (앱 단축키 Ctrl+B 목록 보이기보다 먼저)
-  const ed = document.activeElement?.closest?.(".ed");
-  // 되돌리기·다시 하기 — 엔진과 무관하게 편집기 기록(format.js history)으로(서식 한 번 = 한 단계, 한글 조합 묶기가 엔진마다 같게)
-  if (ed && k.ctrl && !k.alt && (/^z$/i.test(e.key) || (!k.shift && /^y$/i.test(e.key)))) {
-    e.preventDefault();
-    e.stopPropagation();
-    const t = TABS.find((x) => x.ed?.box === ed);
-    if (t?.ed.hist) /^y$/i.test(e.key) || k.shift ? t.ed.hist.redo() : t.ed.hist.undo();
-    return;
+// 전역 키 — 받는 길·순서는 keys.js(install), 여기는 앱 쪽 구현만
+const edCtx = (el) => {
+  const ed = el?.closest?.(".ed");
+  const t = ed && TABS.find((x) => x.ed?.box === ed);
+  return t ? { t, ta: t.ed.ta } : null;
+};
+// 편집기 범위 구현 — 표(키 → 동작)는 keys.js. false = 해당 없음(키는 원래대로)
+LVKeys.provide("editor", (action, { t, ta }, e) => {
+  switch (action) {
+    case "undo": return void t.ed.hist?.undo();
+    case "redo": return void t.ed.hist?.redo();
+    case "bold": case "italic": return void EditFormat.apply(ta, t.doc.kind, action);
+    case "indent":
+      if (e.target !== ta) return false;
+      return void document.execCommand("insertText", false, " ".repeat(CONF?.tab_size || 2));
+    case "wrapCode": {
+      // 마크다운에서 글자를 고른 채 ` 를 치면 바꾸지 않고 감싼다 — 한 줄은 `인라인 코드`, 여러 줄은 ``` 코드 블록.
+      // 서식 도구와 같은 동작이라 Ctrl+Z 한 번에 되돌아가고, 이미 ` 로 감싼 한 줄을 다시 치면 벗긴다
+      if (e.target !== ta || t.doc.kind !== "md" || e.isComposing || ta.selectionStart === ta.selectionEnd) return false;
+      const multi = ta.value.slice(ta.selectionStart, ta.selectionEnd).includes("\n");
+      return void EditFormat.apply(ta, t.doc.kind, multi ? "codeblock" : "code");
+    }
   }
-  if (ed && k.ctrl && !k.shift && !k.alt && /^[bi]$/i.test(e.key)) {
-    const t = TABS.find((x) => x.ed?.box === ed);
-    if (t) { e.preventDefault(); e.stopPropagation(); EditFormat.apply(t.ed.ta, t.doc.kind, e.key.toLowerCase() === "b" ? "bold" : "italic"); return; }
-  }
-  if ((k.ctrl || k.alt || /^F\d+$/.test(e.key)) && runAccel(k)) { e.preventDefault(); e.stopPropagation(); return; }
-  if (e.key === "/" && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {
-    e.preventDefault();
-    focusSearch();
-  } else if (e.key === "Escape" && !$("palette").hidden) {
-    palClose(); // 초점이 팔레트 입력칸 밖(목록 등)에 있을 때
-  } else if (e.key === "Escape" && document.activeElement === $("q")) {
-    $("q").value = "";
-    onQuery();
-  } else if (e.key === "Escape" && !$("findbar").hidden && !document.querySelector("dialog[open]") && $("tablist").hidden && !LVControls.isOpen()) {
-    closeFind(); // 초점이 어디 있든 지금 탭의 찾기를 닫는다
-  }
-}, true);
-// Alt 만 눌렀다 떼면 메뉴바(Windows·VS Code 와 같은 동작)
-document.addEventListener("keyup", (e) => {
-  if (e.key === "Alt" && altAlone) { altAlone = false; menuOpen >= 0 ? closeMenu() : openMenu(0, 0); }
+  return false;
+});
+LVKeys.install({
+  before: (e) => {
+    if (ctxKey(e) || menuKey(e)) return true;
+    if (e.key === "F10" && !e.ctrlKey && !e.shiftKey) { openMenu(0, 0); return true; }
+    return false;
+  },
+  editorAt: edCtx,
+  after: (e) => {
+    if (e.key === "/" && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {
+      e.preventDefault();
+      focusSearch();
+    } else if (e.key === "Escape" && !$("palette").hidden) {
+      palClose(); // 초점이 팔레트 입력칸 밖(목록 등)에 있을 때
+    } else if (e.key === "Escape" && document.activeElement === $("q")) {
+      $("q").value = "";
+      onQuery();
+    } else if (e.key === "Escape" && !$("findbar").hidden && !document.querySelector("dialog[open]") && $("tablist").hidden && !LVControls.isOpen()) {
+      closeFind(); // 초점이 어디 있든 지금 탭의 찾기를 닫는다
+    }
+  },
+  // Alt 만 눌렀다 떼면 메뉴바(Windows·VS Code 와 같은 동작)
+  altAlone: () => (menuOpen >= 0 ? closeMenu() : openMenu(0, 0)),
 });
 // 문서(iframe) 안에서 누른 단축키 — 문서에 넣은 스크립트가 넘겨 준다(PDF 뷰어 안은 불가)
 // ── 그림 크게 보기(앱 창 전체) — 문서 속 그림 자리에서 커지며 열리고, 닫을 때 그 자리로 돌아간다 ──
@@ -2888,7 +2866,7 @@ window.addEventListener("message", (e) => {
     return;
   }
   if (d.key === "F10") return openMenu(0, 0);
-  runAccel(d);
+  LVKeys.run("app", d);
 });
 renderMenubar();
 
