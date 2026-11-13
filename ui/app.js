@@ -959,7 +959,8 @@ LVPlugins.onChanged(() => {
 
 // 표의 지금 값으로 폴더 목록을 만든다
 function readRoots(pane) {
-  return [...pane.querySelectorAll('table.roots tbody tr')].map((tr) => ({
+  // 문서 폴더 표 안만 — 플러그인 표도 같은 모양(class roots)을 쓰므로 범위를 좁힌다
+  return [...pane.querySelectorAll('[data-k="roots"] table.roots tbody tr')].map((tr) => ({
     enabled: tr.querySelector('[data-r="enabled"]').checked,
     name: tr.querySelector('[data-r="name"]').value,
     path: tr.querySelector('[data-r="path"]').value,
