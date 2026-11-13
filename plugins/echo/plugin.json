@@ -1,0 +1,16 @@
+{
+  "id": "echo",
+  "name": "Echo (test)",
+  "version": "0.1.0",
+  "api": 1,
+  "provides": ["echo"],
+  "exec": {
+    "linux": "bin/letsview-echo",
+    "macos": "bin/letsview-echo",
+    "windows": "bin/letsview-echo.exe"
+  },
+  "activation": "on-demand",
+  "permissions": [],
+  "license": "MIT",
+  "description": "Plugin host test plugin — returns what it receives"
+}

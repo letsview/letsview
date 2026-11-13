@@ -1,0 +1,163 @@
+//! 플러그인 매니페스트(`plugin.json`) — 읽기·검증·실행 파일 경로.
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::{Component, Path, PathBuf};
+
+/// 이 본체가 아는 호스트 프로토콜 판. 다르면 올리지 않는다.
+pub const API: u32 = 1;
+
+pub const FILE: &str = "plugin.json";
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Manifest {
+    /// 폴더 이름과 같아야 한다(소문자·숫자·-, 40자 이하)
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub api: u32,
+    /// 구현하는 인터페이스(예: "share")
+    #[serde(default)]
+    pub provides: Vec<String>,
+    /// OS("linux" · "macos" · "windows") → 플러그인 폴더 기준 실행 파일 상대 경로
+    pub exec: BTreeMap<String, String>,
+    /// "on-demand"(처음 부를 때 실행) | "startup"(앱 시작 때)
+    #[serde(default = "on_demand")]
+    pub activation: String,
+    /// 사용자에게 보여 주는 선언(격리 장치가 아니다 — docs/plugins.md)
+    #[serde(default)]
+    pub permissions: Vec<String>,
+    #[serde(default)]
+    pub license: String,
+    #[serde(default)]
+    pub description: String,
+}
+
+fn on_demand() -> String {
+    "on-demand".into()
+}
+
+pub fn os_key() -> &'static str {
+    std::env::consts::OS
+}
+
+fn valid_id(id: &str) -> bool {
+    let b = id.as_bytes();
+    !b.is_empty()
+        && b.len() <= 40
+        && (b[0].is_ascii_lowercase() || b[0].is_ascii_digit())
+        && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
+}
+
+/// 폴더 안에 머무는 상대 경로인지(절대 경로·`..`·드라이브 문자 거부)
+fn inside(rel: &str) -> bool {
+    let p = Path::new(rel);
+    !rel.is_empty() && p.components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
+}
+
+impl Manifest {
+    /// `dir/plugin.json` 을 읽고 검증한다. 돌려주는 값: (매니페스트, 이 OS 의 실행 파일 절대 경로)
+    pub fn load(dir: &Path) -> Result<(Manifest, PathBuf), String> {
+        let text = std::fs::read_to_string(dir.join(FILE)).map_err(|e| format!("{FILE} 를 읽지 못함: {e}"))?;
+        let m: Manifest = serde_json::from_str(&text).map_err(|e| format!("{FILE} 형식 오류: {e}"))?;
+        let exe = m.validate(dir)?;
+        Ok((m, exe))
+    }
+
+    pub fn validate(&self, dir: &Path) -> Result<PathBuf, String> {
+        if !valid_id(&self.id) {
+            return Err(format!("플러그인 id 형식 오류: {:?}(소문자·숫자·-)", self.id));
+        }
+        let folder = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        if folder != self.id {
+            return Err(format!("폴더 이름({folder})과 id({})가 다름", self.id));
+        }
+        if self.api != API {
+            return Err(format!("지원하지 않는 플러그인 API 판: {}(이 앱은 {API})", self.api));
+        }
+        if self.activation != "on-demand" && self.activation != "startup" {
+            return Err(format!("activation 값 오류: {}", self.activation));
+        }
+        let rel = self.exec.get(os_key()).ok_or_else(|| format!("이 OS({}) 용 실행 파일이 없음", os_key()))?;
+        if !inside(rel) {
+            return Err(format!("실행 파일 경로는 플러그인 폴더 안의 상대 경로여야 함: {rel}"));
+        }
+        let exe = dir.join(rel);
+        if !exe.is_file() {
+            return Err(format!("실행 파일이 없음: {}", exe.display()));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&exe).map(|m| m.permissions().mode()).unwrap_or(0);
+            if mode & 0o111 == 0 {
+                return Err(format!("실행 권한이 없음: {}", exe.display()));
+            }
+        }
+        Ok(exe)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample(id: &str, exec: &str) -> Manifest {
+        Manifest {
+            id: id.into(),
+            name: "Sample".into(),
+            version: "0.1.0".into(),
+            api: API,
+            provides: vec!["share".into()],
+            exec: [(os_key().to_string(), exec.to_string())].into_iter().collect(),
+            activation: "on-demand".into(),
+            permissions: vec![],
+            license: String::new(),
+            description: String::new(),
+        }
+    }
+
+    fn plugin_dir(id: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("lv-manifest-{}-{id}", std::process::id())).join(id);
+        std::fs::create_dir_all(d.join("bin")).unwrap();
+        let exe = d.join("bin/run");
+        std::fs::write(&exe, "#!/bin/sh\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        d
+    }
+
+    #[test]
+    fn valid_manifest_gives_exe_path() {
+        let d = plugin_dir("ok");
+        assert_eq!(sample("ok", "bin/run").validate(&d).unwrap(), d.join("bin/run"));
+    }
+
+    #[test]
+    fn rejects_bad_id_folder_mismatch_api_and_escape() {
+        let d = plugin_dir("good");
+        assert!(sample("Bad_Id", "bin/run").validate(&d).unwrap_err().contains("id 형식"));
+        assert!(sample("other", "bin/run").validate(&d).unwrap_err().contains("폴더 이름"));
+        let mut m = sample("good", "bin/run");
+        m.api = API + 1;
+        assert!(m.validate(&d).unwrap_err().contains("API 판"));
+        assert!(sample("good", "../good/bin/run").validate(&d).unwrap_err().contains("상대 경로"));
+        assert!(sample("good", "/bin/sh").validate(&d).unwrap_err().contains("상대 경로"));
+        assert!(sample("good", "bin/missing").validate(&d).unwrap_err().contains("없음"));
+        let mut m = sample("good", "bin/run");
+        m.exec.clear();
+        assert!(m.validate(&d).unwrap_err().contains("이 OS"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_non_executable() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = plugin_dir("noexec");
+        std::fs::set_permissions(d.join("bin/run"), std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(sample("noexec", "bin/run").validate(&d).unwrap_err().contains("실행 권한"));
+    }
+}

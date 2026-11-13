@@ -858,6 +858,9 @@ const FIELDS = [
     { k: "body_font", t: "font", l: "본문 글꼴", h: "Markdown 문서 본문. HTML 문서는 문서에 정한 글꼴을 그대로 쓴다. 비우면 기본 글꼴" },
     { k: "body_font_size", t: "num", l: "본문 글꼴 크기 (px)", h: "본문 기준(10–32). 제목·표는 비율대로 따라간다", min: 10, max: 32 },
   ]],
+  ["플러그인", [
+    { k: "plugins", t: "plugins", l: "플러그인", h: "본체 밖에서 기능을 더하는 프로그램. 직접 설치한 플러그인은 처음 켤 때 확인을 받는다" },
+  ]],
   ["실험실", [
     { k: "labs_bookmarks", t: "bool", l: "책갈피 (실험)", h: "다시 볼 문서에 ★ 를 달아 빨리 찾는다. Ctrl+D 달기/떼기, 목록 형식 칸 '★ 책갈피' 또는 Ctrl+Shift+D 로 모아 보기. 문서 안 위치는 기억하지 않는다. 이 PC 에만 저장" },
   ]],
@@ -891,6 +894,7 @@ function fieldHtml(f) {
   else if (f.t === "checks") input = `<div class="checks" data-k="${f.k}">${f.o.map(([x, y]) => `<label class="ck"><input type="checkbox" value="${x}" ${v.includes(x) ? "checked" : ""}>${esc(tx(y))}</label>`).join("")}</div>`;
   else if (f.t === "lines") input = `<textarea data-k="${f.k}" spellcheck="false">${esc(v.join("\n"))}</textarea>`;
   else if (f.t === "roots") input = rootsHtml(v);
+  else if (f.t === "plugins") input = pluginsHtml(PLUGINS);
   else if (f.t === "font") input = `<input type="text" class="font" data-k="${f.k}" value="${esc(v)}" list="font-list" spellcheck="false" placeholder="${tx("기본 글꼴")}" style="${v ? `font-family:${esc(cssFont(v))}` : ""}">`;
   else input = `<input type="text" data-k="${f.k}" value="${esc(v)}" spellcheck="false">`;
   const s = searchText(f.l, f.h, ...(f.o || []).map((o) => o[1])) + " " + f.k.replace(/_/g, " ");
@@ -907,6 +911,51 @@ function rootsHtml(rs) {
   return `<div data-k="roots"><table class="roots"><thead><tr><th>${tx("켬")}</th><th>${tx("이름")}</th><th>${tx("경로")}</th><th>${tx("동기화")}</th><th></th></tr></thead><tbody>${rows}</tbody></table>
     <div class="addrow"><button data-act="r-add">${tx("폴더 추가…")}</button><button data-act="r-add-default">${tx("기본(~/reports) 추가")}</button></div></div>`;
 }
+
+// ── 플러그인 표(설정) — 목록은 LVPlugins(ui/plugins.js)로 읽고 바꾼다 ──
+let PLUGINS = [];
+const PLUGIN_SOURCE = { bundled: "함께 배포", user: "직접 설치", dev: "개발용" };
+const PLUGIN_STATE = { running: "실행 중", idle: "대기", off: "꺼짐", broken: "오류", benched: "멈춤" };
+function pluginsHtml(list) {
+  const rows = list.map((p) => `<tr data-id="${esc(p.id)}">
+    <td class="c"><input type="checkbox" class="sw" role="switch" data-p="enabled" ${p.enabled && p.state !== "broken" ? "checked" : ""} ${p.state === "broken" ? "disabled" : ""} title="${tx("켜기/끄기")}"></td>
+    <td><b>${esc(p.name)}</b> ${p.version ? `<span class="mut">${esc(p.version)}</span>` : ""}${p.description ? `<small>${esc(p.description)}</small>` : ""}<small class="path">${esc(tilde(p.dir))}</small></td>
+    <td class="nw">${esc(p.provides.join(", "))}</td>
+    <td class="nw">${tx(PLUGIN_SOURCE[p.source] || p.source)}</td>
+    <td class="st"><span class="st-${p.state}">${tx(PLUGIN_STATE[p.state] || p.state)}</span>${p.error ? `<small class="err">${esc(tMsg(p.error))}</small>` : ""}</td></tr>`).join("");
+  return `<div data-k="plugins">${list.length ? `<table class="roots plugins"><thead><tr><th>${tx("켬")}</th><th>${tx("이름")}</th><th>${tx("제공")}</th><th>${tx("출처")}</th><th>${tx("상태")}</th></tr></thead><tbody>${rows}</tbody></table>` : `<p class="pnone">${tx("설치된 플러그인이 없습니다")}</p>`}
+    <div class="addrow"><button data-act="p-open">${tx("플러그인 폴더 열기")}</button><button data-act="p-rescan">${tx("다시 찾기")}</button></div></div>`;
+}
+function redrawPlugins(pane) {
+  const el = (pane || document).querySelector('[data-k="plugins"]');
+  if (el) el.outerHTML = pluginsHtml(PLUGINS);
+}
+async function togglePlugin(pane, input) {
+  const p = PLUGINS.find((x) => x.id === input.closest("tr")?.dataset.id);
+  if (!p) return;
+  const m = pane.querySelector('[data-m="plugins"]');
+  if (input.checked && p.source === "user") {
+    const perms = p.permissions.length ? p.permissions.join(", ") : tx("(선언 없음)");
+    const ok = await ask(tx("직접 설치한 플러그인 '{name}' 을 켤까요? 이 프로그램은 앱과 같은 권한으로 실행됩니다.\n\n위치: {dir}\n선언한 권한: {perms}", { name: p.name, dir: tilde(p.dir), perms }), tx("켜기"));
+    if (!ok) { input.checked = false; return; }
+  }
+  try {
+    PLUGINS = await LVPlugins.setEnabled(p.id, input.checked);
+    if (m) { m.className = "msg ok"; m.textContent = tx("저장됨"); setTimeout(() => { if (m.textContent === tx("저장됨")) m.textContent = ""; }, 1500); }
+  } catch (e) {
+    if (m) { m.className = "msg err"; m.textContent = tMsg(String(e)); }
+  }
+  redrawPlugins(pane);
+}
+// 실행·종료·켜고 끔이 바뀌면 열린 설정 탭의 표를 다시 그린다
+LVPlugins.onChanged(() => {
+  clearTimeout(redrawPlugins.h);
+  redrawPlugins.h = setTimeout(async () => {
+    if (!document.querySelector('[data-k="plugins"]')) return;
+    PLUGINS = await LVPlugins.list().catch(() => PLUGINS);
+    redrawPlugins();
+  }, 150);
+});
 
 // 표의 지금 값으로 폴더 목록을 만든다
 function readRoots(pane) {
@@ -935,6 +984,7 @@ const cssFont = (name) => `"${name}",'Noto Sans CJK KR','Malgun Gothic',system-u
 
 async function renderSettings(pane) {
   const fonts = await fontList();
+  PLUGINS = await LVPlugins.list().catch(() => []);
   pane.innerHTML = `${fonts}<div class="in"><h2>${tx("설정")}</h2><p class="lead">${tx("바꾸면 바로 저장되고 적용됩니다.")}</p>
     <div class="sfind"><input type="search" class="sq" value="${esc(SETTINGS_Q)}" placeholder="${tx("설정 검색 (Ctrl+F)")}" autocomplete="off" spellcheck="false"></div>
     <p class="snone" hidden>${tx("일치하는 설정이 없습니다")}</p>
@@ -975,6 +1025,7 @@ function bindSettings(pane) {
   pane.addEventListener("change", async (e) => {
     if (e.target.classList.contains("sq")) return;
     if (e.target.closest('[data-k="roots"]')) return saveRoots(pane, readRoots(pane));
+    if (e.target.closest('[data-k="plugins"]')) return togglePlugin(pane, e.target);
     const chk = e.target.closest(".checks[data-k]");
     if (chk) {
       const k = chk.dataset.k;
@@ -1009,6 +1060,11 @@ function bindSettings(pane) {
       const j = act === "r-up" ? i - 1 : i + 1;
       [rs[i], rs[j]] = [rs[j], rs[i]];
       await saveRoots(pane, rs);
+    } else if (act === "p-open") {
+      LVPlugins.openDir().catch((err) => toast(String(err)));
+    } else if (act === "p-rescan") {
+      PLUGINS = await LVPlugins.rescan().catch(() => PLUGINS);
+      redrawPlugins(pane);
     } else if (act === "reset") {
       if (!(await ask(tx("모든 설정을 기본값으로 되돌릴까요?"), tx("되돌리기")))) return;
       if (await setConf({ ...DEFAULTS }, null, pane)) { renderSettings(pane); toast(tx("기본값으로 되돌렸습니다")); }

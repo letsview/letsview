@@ -4,6 +4,7 @@
 
 mod mdpage;
 mod platform;
+mod plugin;
 mod sync;
 use notify::{RecursiveMode, Watcher};
 use platform::paths::pct_decode;
@@ -95,6 +96,8 @@ struct Config {
     body_font_size: u32,
     /// 실험실: 문서 책갈피(문서 단위 — 위치는 기억하지 않는다). 목록은 화면이 저장(PC 별)
     labs_bookmarks: bool,
+    /// 플러그인 켜고 끔(id → 켬). 없는 id 는 출처 기본값(함께 배포·개발용 켬, 사용자 설치 끔) — docs/plugins.md
+    plugins: std::collections::BTreeMap<String, bool>,
 }
 
 impl Default for Config {
@@ -123,6 +126,7 @@ impl Default for Config {
             body_font: String::new(),
             body_font_size: 15,
             labs_bookmarks: false,
+            plugins: Default::default(),
         }
     }
 }
@@ -1227,6 +1231,11 @@ fn set_config(patch: serde_json::Value, app: tauri::AppHandle, index: State<Inde
     fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
     fs::write(&path, serde_json::to_string_pretty(&next).unwrap()).map_err(|e| e.to_string())?;
     *config_lock().write().unwrap() = next.clone();
+    if cur.plugins != next.plugins {
+        if let Some(h) = app.try_state::<plugin::Host>() {
+            h.replace_enabled(next.plugins.clone());
+        }
+    }
     let list_changed = cur.roots != next.roots
         || cur.exclude != next.exclude
         || cur.max_size_mb != next.max_size_mb
@@ -1832,6 +1841,104 @@ fn zoom(action: String, app: tauri::AppHandle, z: State<Zoom>) -> f64 {
     v
 }
 
+// ── 플러그인 ────────────────────────────────────────────────────────────────
+// 본체 밖 실행 파일을 인터페이스 단위로 부른다(plugin 모듈 · docs/plugins.md). 화면은 ui/plugins.js(LVPlugins)로만 닿는다.
+
+/// 플러그인 → 화면: 알림은 "plugin://event", 목록·상태 변화는 "plugin://changed", 로그는 stderr
+struct PluginSink(tauri::AppHandle);
+
+impl plugin::Sink for PluginSink {
+    fn event(&self, plugin: &str, method: &str, params: serde_json::Value) {
+        let _ = self.0.emit("plugin://event", serde_json::json!({"plugin": plugin, "method": method, "params": params}));
+    }
+    fn request(&self, _plugin: &str, method: &str, _params: serde_json::Value) -> Result<serde_json::Value, plugin::rpc::RpcError> {
+        // 호스트 서비스(수락 창 등)는 인터페이스를 붙일 때 늘린다(P2·P4)
+        Err(plugin::rpc::RpcError::not_found(method))
+    }
+    fn log(&self, plugin: &str, line: &str) {
+        eprintln!("[plugin:{plugin}] {line}");
+    }
+    fn changed(&self) {
+        let _ = self.0.emit("plugin://changed", ());
+    }
+}
+
+/// 찾을 위치(앞이 이김): LETSVIEW_PLUGINS(개발용, OS 경로 구분자로 여럿) → 데이터 폴더 plugins(사용자 설치) → 앱 리소스 plugins(함께 배포)
+fn plugin_roots(app: &tauri::AppHandle) -> Vec<(PathBuf, plugin::registry::Source)> {
+    use plugin::registry::Source;
+    let mut v: Vec<(PathBuf, Source)> = std::env::var_os("LETSVIEW_PLUGINS")
+        .map(|s| std::env::split_paths(&s).map(|p| (p, Source::Dev)).collect())
+        .unwrap_or_default();
+    v.push((user_plugin_dir(), Source::User));
+    if let Ok(r) = app.path().resource_dir() {
+        v.push((r.join("plugins"), Source::Bundled));
+    }
+    v
+}
+
+fn user_plugin_dir() -> PathBuf {
+    data_dir().join("plugins")
+}
+
+fn start_plugin_host(app: &tauri::AppHandle) {
+    let info = serde_json::json!({"name": "LetsView", "version": env!("CARGO_PKG_VERSION"), "locale": cfg().lang, "os": std::env::consts::OS});
+    let opt = plugin::Options::new(plugin_roots(app), data_dir().join("plugin-data"), info);
+    let host = plugin::Host::new(opt, std::sync::Arc::new(PluginSink(app.clone())), cfg().plugins);
+    app.manage(host);
+    let app = app.clone();
+    std::thread::spawn(move || app.state::<plugin::Host>().start_startup());
+}
+
+#[tauri::command(async)]
+fn plugins_list(host: State<plugin::Host>) -> Vec<plugin::PluginInfo> {
+    host.list()
+}
+
+#[tauri::command(async)]
+fn plugins_rescan(host: State<plugin::Host>) -> Vec<plugin::PluginInfo> {
+    host.rescan();
+    host.list()
+}
+
+/// 켜고 끄기 — 설정(config.json 의 plugins)에 남기고 바로 적용
+#[tauri::command(async)]
+fn plugin_set_enabled(id: String, enabled: bool, host: State<plugin::Host>) -> Result<Vec<plugin::PluginInfo>, String> {
+    host.set_enabled(&id, enabled)?;
+    let mut next = cfg();
+    next.plugins.insert(id, enabled);
+    let path = config_path();
+    fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+    fs::write(&path, serde_json::to_string_pretty(&next).unwrap()).map_err(|e| e.to_string())?;
+    *config_lock().write().unwrap() = next;
+    Ok(host.list())
+}
+
+/// 사용자 플러그인 폴더를 만들고 파일 관리자로 연다
+#[tauri::command(async)]
+fn plugins_open_dir() -> Result<String, String> {
+    let d = user_plugin_dir();
+    fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+    platform::launch::open_default(&d.to_string_lossy())?;
+    Ok(d.to_string_lossy().into_owned())
+}
+
+#[tauri::command(async)]
+fn plugin_providers(cap: String, host: State<plugin::Host>) -> Vec<plugin::PluginInfo> {
+    host.providers(&cap)
+}
+
+/// 화면 → 플러그인 호출. 인터페이스 이름으로만 부른다: 그 인터페이스를 제공하는 플러그인의 `<cap>/…` 메서드만 허용
+#[tauri::command(async)]
+fn plugin_call(cap: String, id: String, method: String, params: serde_json::Value, host: State<plugin::Host>) -> Result<serde_json::Value, String> {
+    if !method.starts_with(&format!("{cap}/")) {
+        return Err(format!("{cap} 인터페이스의 메서드가 아님: {method}"));
+    }
+    if !host.providers(&cap).iter().any(|p| p.id == id) {
+        return Err(format!("{id} 는 {cap} 를 제공하지 않거나 꺼져 있음"));
+    }
+    host.call(&id, &method, params, None)
+}
+
 fn main() {
     let (tx, rx) = mpsc::channel();
     let mut builder = tauri::Builder::default();
@@ -1869,6 +1976,7 @@ fn main() {
         .register_uri_scheme_protocol("rdoc", |_ctx, request| serve_rdoc(&request))
         .setup(|app| {
             start_sync_scheduler(app.handle().clone());
+            start_plugin_host(app.handle());
             // 메뉴바·제목줄·창 버튼은 화면(HTML)이 그린다 — 모든 OS 에서 같은 모양(창 장식은 tauri.conf 에서 끔)
             if let Some(w) = app.get_webview_window("main") {
                 // 한글 등 입력기의 조합 중 글자를 입력칸 안에(platform::window 설명)
@@ -1899,10 +2007,19 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             list_docs, search, render_md, save_asset, copy_asset, export_file, find_js, render_md_text, open_with, initial_path, platform_info, watch_status,
-            read_text, write_text, create_doc, discard_blank, move_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, doc_assets, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts, external_doc, app_info, suggest_name, docs_at, sync_ui_state, md_page
+            read_text, write_text, create_doc, discard_blank, move_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, doc_assets, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts, external_doc, app_info, suggest_name, docs_at, sync_ui_state, md_page,
+            plugins_list, plugins_rescan, plugin_set_enabled, plugins_open_dir, plugin_providers, plugin_call
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app, e| {
+            // 끝낼 때 플러그인 프로세스를 정상 종료(shutdown → exit, 2 s 뒤 강제)
+            if let tauri::RunEvent::Exit = e {
+                if let Some(h) = app.try_state::<plugin::Host>() {
+                    h.stop_all();
+                }
+            }
+        });
 }
 
 #[cfg(test)]

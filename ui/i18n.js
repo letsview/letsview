@@ -17,6 +17,13 @@
     "검색 — 제목·경로·본문 (Ctrl+K)": "Search — title, path, content (Ctrl+K)",
     "전체": "All", "이미지": "Image", "문서 폴더": "Document folder",
     // 실험실: 책갈피
+    // 플러그인
+    "플러그인": "Plugins", "본체 밖에서 기능을 더하는 프로그램. 직접 설치한 플러그인은 처음 켤 때 확인을 받는다": "Programs that add features from outside the app. Plugins you install yourself ask for confirmation the first time you turn them on",
+    "함께 배포": "Bundled", "직접 설치": "Installed by you", "개발용": "Development",
+    "실행 중": "Running", "대기": "Ready", "꺼짐": "Off", "오류": "Error", "멈춤": "Stopped",
+    "제공": "Provides", "출처": "Source", "상태": "Status", "설치된 플러그인이 없습니다": "No plugins installed",
+    "플러그인 폴더 열기": "Open plugin folder", "다시 찾기": "Rescan", "(선언 없음)": "(none declared)", "켜기": "Turn on",
+    "직접 설치한 플러그인 '{name}' 을 켤까요? 이 프로그램은 앱과 같은 권한으로 실행됩니다.\n\n위치: {dir}\n선언한 권한: {perms}": "Turn on the plugin '{name}' you installed? It runs with the same permissions as the app.\n\nLocation: {dir}\nDeclared permissions: {perms}",
     "실험실": "Labs", "책갈피": "Bookmarks", "책갈피 (실험)": "Bookmarks (experimental)",
     "다시 볼 문서에 ★ 를 달아 빨리 찾는다. Ctrl+D 달기/떼기, 목록 형식 칸 '★ 책갈피' 또는 Ctrl+Shift+D 로 모아 보기. 문서 안 위치는 기억하지 않는다. 이 PC 에만 저장": "Star documents you want to find again. Ctrl+D adds/removes, '★ Bookmarks' in the list type box or Ctrl+Shift+D shows them. Position in the document is not remembered. Stored on this PC only",
     "책갈피를 달았습니다": "Bookmarked", "책갈피를 뗐습니다": "Bookmark removed", "책갈피 달기": "Add bookmark", "책갈피 떼기": "Remove bookmark",
@@ -180,6 +187,18 @@
     "서버 응답 {c}": "Server responded {c}", "서버에 연결하지 못함: {e}": "Could not connect to the server: {e}", "키링에 저장하지 못함: {e}": "Could not save to the keyring: {e}",
     "서버 목록 응답이 207 이 아님: {c}": "Unexpected server listing response: {c}", "휴지통으로 옮기지 못함: {e}": "Could not move to Trash: {e}", "파일이 없음: {p}": "File not found: {p}", "파일이 아님: {p}": "Not a file: {p}", "열 수 없는 형식(HTML·Markdown·PDF·이미지만): {n}": "Can't open this format (HTML, Markdown, PDF and images only): {n}", "모르는 열기 방식: {h}": "Unknown open method: {h}", "http(s) 주소만 열 수 있음: {u}": "Only http(s) addresses can be opened: {u}",
   };
+  Object.assign(MSG_EN, {
+    // 플러그인 호스트(src-tauri/src/plugin)
+    "플러그인 없음: {id}": "Plugin not found: {id}", "꺼진 플러그인: {id}": "Plugin is turned off: {id}", "플러그인이 끝났습니다": "The plugin exited",
+    "비정상 종료(코드 {c})": "Exited unexpectedly (code {c})", "비정상 종료(신호)": "Exited unexpectedly (signal)",
+    "{n}회 비정상 종료(코드 {c})": "Exited unexpectedly {n} times (code {c})", "{n}회 비정상 종료(신호)": "Exited unexpectedly {n} times (signal)",
+    "플러그인이 잇달아 비정상 종료해 이번 실행 동안 멈춤: {e}": "Stopped for this session after repeated crashes: {e}",
+    "플러그인 응답 없음({ms} ms): {m}": "No response from the plugin ({ms} ms): {m}", "초기화 실패: {e}": "Initialization failed: {e}",
+    "플러그인을 실행하지 못함({p}): {e}": "Could not start the plugin ({p}): {e}",
+    "{f} 를 읽지 못함: {e}": "Could not read {f}: {e}", "{f} 형식 오류: {e}": "Invalid {f}: {e}",
+    "이 OS({o}) 용 실행 파일이 없음": "No executable for this OS ({o})", "실행 파일이 없음: {p}": "Executable not found: {p}", "실행 권한이 없음: {p}": "Not executable: {p}",
+    "지원하지 않는 플러그인 API 판: {a}(이 앱은 {b})": "Unsupported plugin API version: {a} (this app uses {b})", "폴더 이름({a})과 id({b})가 다름": "Folder name ({a}) and id ({b}) differ",
+  });
   const DICT = { en: EN };
   const MSGS = { en: MSG_EN };
 

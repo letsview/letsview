@@ -1,0 +1,511 @@
+//! 플러그인 호스트 — 본체 밖 실행 파일을 인터페이스(capability) 단위로 부른다. 설계: docs/plugins.md
+//!
+//! | 모듈 | 하는 일 |
+//! |---|---|
+//! | [`manifest`] | `plugin.json` 읽기·검증, 이 OS 의 실행 파일 |
+//! | [`registry`] | 여러 위치 훑기(개발용 → 사용자 설치 → 함께 배포, 앞이 이김) |
+//! | [`rpc`] | 줄 단위 JSON-RPC 2.0 |
+//! | [`process`] | 프로세스 하나: 실행·요청/응답·알림·종료 |
+//!
+//! 이 모듈은 Tauri 를 모른다. 화면으로 넘기는 일(이벤트·확인 창)은 [`Sink`] 를 구현한 쪽(main.rs)이 한다.
+
+pub mod manifest;
+pub mod process;
+pub mod registry;
+pub mod rpc;
+
+use process::{ExitInfo, Hooks, Proc};
+use registry::{Found, Source};
+use rpc::RpcError;
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, Weak};
+use std::time::{Duration, Instant};
+
+/// 플러그인에서 올라오는 것을 받는 쪽(앱)
+pub trait Sink: Send + Sync {
+    /// 플러그인 알림(예: share/progress)
+    fn event(&self, plugin: &str, method: &str, params: Value);
+    /// 플러그인이 호스트에 묻기(예: host/confirmIncoming)
+    fn request(&self, plugin: &str, method: &str, params: Value) -> Result<Value, RpcError>;
+    /// 플러그인 stderr 한 줄
+    fn log(&self, plugin: &str, line: &str);
+    /// 목록·상태가 바뀜(켜고 끔·실행·종료)
+    fn changed(&self);
+}
+
+pub struct Options {
+    /// 찾을 위치(앞이 이김)
+    pub roots: Vec<(PathBuf, Source)>,
+    /// 플러그인별 데이터 폴더의 부모(`<data_root>/<id>`)
+    pub data_root: PathBuf,
+    /// initialize 로 넘기는 호스트 정보
+    pub host_info: Value,
+    pub init_timeout: Duration,
+    pub call_timeout: Duration,
+    pub stop_grace: Duration,
+    /// `crash_window` 안에 이만큼 비정상 종료하면 이번 실행 동안 멈춘다
+    pub crash_limit: usize,
+    pub crash_window: Duration,
+}
+
+impl Options {
+    pub fn new(roots: Vec<(PathBuf, Source)>, data_root: PathBuf, host_info: Value) -> Self {
+        Options {
+            roots,
+            data_root,
+            host_info,
+            init_timeout: Duration::from_secs(5),
+            call_timeout: Duration::from_secs(10),
+            stop_grace: Duration::from_secs(2),
+            crash_limit: 3,
+            crash_window: Duration::from_secs(60),
+        }
+    }
+}
+
+/// 화면에 보이는 플러그인 한 줄
+#[derive(Serialize, Clone, Debug)]
+pub struct PluginInfo {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub description: String,
+    pub provides: Vec<String>,
+    pub permissions: Vec<String>,
+    pub license: String,
+    pub activation: String,
+    pub source: Source,
+    pub dir: String,
+    pub enabled: bool,
+    /// "running" | "idle"(켜짐, 실행 전) | "off" | "broken"(매니페스트 오류) | "benched"(잇단 비정상 종료로 멈춤)
+    pub state: &'static str,
+    pub error: Option<String>,
+}
+
+#[derive(Default)]
+struct State {
+    found: BTreeMap<String, Found>,
+    /// 설정에 적힌 켜고 끔(없으면 출처 기본값)
+    enabled: BTreeMap<String, bool>,
+    procs: HashMap<String, Arc<Proc>>,
+    crashes: HashMap<String, VecDeque<Instant>>,
+    benched: HashMap<String, String>,
+    last_error: HashMap<String, String>,
+}
+
+impl State {
+    fn is_enabled(&self, f: &Found) -> bool {
+        self.enabled.get(&f.id).copied().unwrap_or(f.source.enabled_by_default())
+    }
+}
+
+struct Shared {
+    opt: Options,
+    sink: Arc<dyn Sink>,
+    st: Mutex<State>,
+}
+
+pub struct Host {
+    sh: Arc<Shared>,
+}
+
+impl Host {
+    pub fn new(opt: Options, sink: Arc<dyn Sink>, enabled: BTreeMap<String, bool>) -> Host {
+        let found = registry::scan(&opt.roots);
+        Host { sh: Arc::new(Shared { opt, sink, st: Mutex::new(State { found, enabled, ..Default::default() }) }) }
+    }
+
+    /// 다시 훑기 — 사라지거나 다른 폴더로 바뀐 플러그인은 끈다
+    pub fn rescan(&self) {
+        let found = registry::scan(&self.sh.opt.roots);
+        let gone: Vec<Arc<Proc>> = {
+            let mut st = self.sh.st.lock().unwrap();
+            let ids: Vec<String> = st.procs.keys().cloned().collect();
+            let mut v = Vec::new();
+            for id in ids {
+                let same = matches!((st.found.get(&id), found.get(&id)), (Some(a), Some(b)) if a.dir == b.dir && a.manifest == b.manifest);
+                if !same {
+                    v.extend(st.procs.remove(&id));
+                }
+            }
+            st.found = found;
+            v
+        };
+        for p in gone {
+            p.stop(self.sh.opt.stop_grace);
+        }
+        self.sh.sink.changed();
+    }
+
+    pub fn list(&self) -> Vec<PluginInfo> {
+        let st = self.sh.st.lock().unwrap();
+        st.found.values().map(|f| info(&st, f)).collect()
+    }
+
+    /// 이 인터페이스를 제공하고, 켜져 있고, 멈추지 않은 플러그인
+    pub fn providers(&self, cap: &str) -> Vec<PluginInfo> {
+        self.list().into_iter().filter(|p| p.enabled && p.state != "broken" && p.state != "benched" && p.provides.iter().any(|c| c == cap)).collect()
+    }
+
+    /// 켜고 끄기(설정 저장은 부르는 쪽). 다시 켜면 비정상 종료 집계와 멈춤도 푼다.
+    pub fn set_enabled(&self, id: &str, on: bool) -> Result<(), String> {
+        let stop = {
+            let mut st = self.sh.st.lock().unwrap();
+            if !st.found.contains_key(id) {
+                return Err(format!("플러그인 없음: {id}"));
+            }
+            st.enabled.insert(id.into(), on);
+            st.benched.remove(id);
+            st.crashes.remove(id);
+            st.last_error.remove(id);
+            if on { None } else { st.procs.remove(id) }
+        };
+        if let Some(p) = stop {
+            p.stop(self.sh.opt.stop_grace);
+        }
+        self.sh.sink.changed();
+        Ok(())
+    }
+
+    /// 켜고 끔 표를 통째로 바꾸기(설정 되돌리기 등). 꺼지게 된 플러그인은 멈춘다.
+    pub fn replace_enabled(&self, enabled: BTreeMap<String, bool>) {
+        let stop: Vec<Arc<Proc>> = {
+            let mut st = self.sh.st.lock().unwrap();
+            st.enabled = enabled;
+            let off: Vec<String> = st.procs.keys().filter(|id| st.found.get(*id).is_some_and(|f| !st.is_enabled(f))).cloned().collect();
+            off.iter().filter_map(|id| st.procs.remove(id)).collect()
+        };
+        for p in stop {
+            p.stop(self.sh.opt.stop_grace);
+        }
+        self.sh.sink.changed();
+    }
+
+    /// 플러그인 메서드 부르기 — 실행 전이면 실행·초기화부터
+    pub fn call(&self, id: &str, method: &str, params: Value, timeout: Option<Duration>) -> Result<Value, String> {
+        let p = self.ensure(id)?;
+        p.request(method, params, timeout.unwrap_or(self.sh.opt.call_timeout))
+    }
+
+    /// 앱 시작 때: activation=startup 인 켜진 플러그인 실행
+    pub fn start_startup(&self) {
+        let ids: Vec<String> = {
+            let st = self.sh.st.lock().unwrap();
+            st.found.values().filter(|f| st.is_enabled(f) && f.manifest.as_ref().is_some_and(|m| m.activation == "startup")).map(|f| f.id.clone()).collect()
+        };
+        for id in ids {
+            if let Err(e) = self.ensure(&id) {
+                self.sh.sink.log(&id, &format!("시작하지 못함: {e}"));
+            }
+        }
+    }
+
+    pub fn stop_all(&self) {
+        let procs: Vec<Arc<Proc>> = self.sh.st.lock().unwrap().procs.drain().map(|(_, p)| p).collect();
+        for p in procs {
+            p.stop(self.sh.opt.stop_grace);
+        }
+    }
+
+    fn ensure(&self, id: &str) -> Result<Arc<Proc>, String> {
+        let mut st = self.sh.st.lock().unwrap();
+        if let Some(p) = st.procs.get(id) {
+            if p.is_alive() {
+                return Ok(p.clone());
+            }
+        }
+        st.procs.remove(id);
+        let f = st.found.get(id).cloned().ok_or_else(|| format!("플러그인 없음: {id}"))?;
+        if let Some(e) = &f.error {
+            return Err(e.clone());
+        }
+        if !st.is_enabled(&f) {
+            return Err(format!("꺼진 플러그인: {id}"));
+        }
+        if let Some(why) = st.benched.get(id) {
+            return Err(format!("플러그인이 잇달아 비정상 종료해 이번 실행 동안 멈춤: {why}"));
+        }
+        let (m, exe) = (f.manifest.clone().unwrap(), f.exe.clone().unwrap());
+        let data = self.sh.opt.data_root.join(id);
+        let _ = std::fs::create_dir_all(&data);
+        let p = Proc::spawn(&exe, &f.dir, self.hooks(id)).inspect_err(|e| {
+            st.last_error.insert(id.into(), e.clone());
+        })?;
+        let init = json!({
+            "api": manifest::API,
+            "host": self.sh.opt.host_info,
+            "plugin": {"id": m.id, "version": m.version},
+            "dataDir": data,
+        });
+        if let Err(e) = p.request("initialize", init, self.sh.opt.init_timeout) {
+            let e = format!("초기화 실패: {e}");
+            st.last_error.insert(id.into(), e.clone());
+            drop(st);
+            p.stop(Duration::from_millis(300));
+            self.sh.sink.changed();
+            return Err(e);
+        }
+        st.procs.insert(id.into(), p.clone());
+        st.last_error.remove(id);
+        drop(st);
+        self.sh.sink.changed();
+        Ok(p)
+    }
+
+    fn hooks(&self, id: &str) -> Arc<Hooks> {
+        let (s1, s2, s3) = (self.sh.sink.clone(), self.sh.sink.clone(), self.sh.sink.clone());
+        let (i1, i2, i3, i4) = (id.to_string(), id.to_string(), id.to_string(), id.to_string());
+        let weak: Weak<Shared> = Arc::downgrade(&self.sh);
+        Arc::new(Hooks {
+            notify: Box::new(move |m, p| s1.event(&i1, m, p)),
+            request: Box::new(move |m, p| s2.request(&i2, m, p)),
+            log: Box::new(move |l| s3.log(&i3, l)),
+            exited: Box::new(move |x: ExitInfo| {
+                if let Some(sh) = weak.upgrade() {
+                    on_exit(&sh, &i4, x);
+                }
+            }),
+        })
+    }
+}
+
+fn on_exit(sh: &Shared, id: &str, x: ExitInfo) {
+    let mut st = sh.st.lock().unwrap();
+    if st.procs.get(id).is_some_and(|p| p.pid == x.pid) {
+        st.procs.remove(id);
+    }
+    if !x.expected {
+        let now = Instant::now();
+        let window = sh.opt.crash_window;
+        let q = st.crashes.entry(id.into()).or_default();
+        q.push_back(now);
+        while q.front().is_some_and(|t| now.duration_since(*t) > window) {
+            q.pop_front();
+        }
+        let n = q.len();
+        let msg = match x.code {
+            Some(c) => format!("비정상 종료(코드 {c})"),
+            None => "비정상 종료(신호)".to_string(),
+        };
+        st.last_error.insert(id.into(), msg.clone());
+        if n >= sh.opt.crash_limit {
+            st.benched.insert(id.into(), format!("{n}회 {msg}"));
+        }
+    }
+    drop(st);
+    sh.sink.changed();
+}
+
+fn info(st: &State, f: &Found) -> PluginInfo {
+    let m = f.manifest.as_ref();
+    let enabled = st.is_enabled(f);
+    let running = st.procs.get(&f.id).is_some_and(|p| p.is_alive());
+    let state = if f.error.is_some() {
+        "broken"
+    } else if st.benched.contains_key(&f.id) {
+        "benched"
+    } else if running {
+        "running"
+    } else if enabled {
+        "idle"
+    } else {
+        "off"
+    };
+    let error = f.error.clone().or_else(|| st.benched.get(&f.id).cloned()).or_else(|| st.last_error.get(&f.id).cloned());
+    PluginInfo {
+        id: f.id.clone(),
+        name: m.map(|m| m.name.clone()).unwrap_or_else(|| f.id.clone()),
+        version: m.map(|m| m.version.clone()).unwrap_or_default(),
+        description: m.map(|m| m.description.clone()).unwrap_or_default(),
+        provides: m.map(|m| m.provides.clone()).unwrap_or_default(),
+        permissions: m.map(|m| m.permissions.clone()).unwrap_or_default(),
+        license: m.map(|m| m.license.clone()).unwrap_or_default(),
+        activation: m.map(|m| m.activation.clone()).unwrap_or_default(),
+        source: f.source,
+        dir: f.dir.to_string_lossy().into_owned(),
+        enabled,
+        state,
+        error,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! 실제 프로세스로 시험한다 — plugins/echo 를 빌드해 임시 폴더에 플러그인으로 놓는다.
+    use super::*;
+    use std::path::Path;
+    use std::sync::OnceLock;
+
+    fn echo_exe() -> &'static PathBuf {
+        static EXE: OnceLock<PathBuf> = OnceLock::new();
+        EXE.get_or_init(|| {
+            let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+            let target = here.join("target").join("plugin-fixtures");
+            let st = std::process::Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
+                .args(["build", "--quiet", "--manifest-path"])
+                .arg(here.join("../plugins/echo/Cargo.toml"))
+                .env("CARGO_TARGET_DIR", &target)
+                .status()
+                .expect("cargo 실행");
+            assert!(st.success(), "plugins/echo 빌드 실패");
+            target.join("debug").join(format!("letsview-echo{}", std::env::consts::EXE_SUFFIX))
+        })
+    }
+
+    /// 시험마다 따로 쓰는 플러그인 폴더(root/echo/{plugin.json, bin/letsview-echo})
+    fn fixture(tag: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("lv-plugin-{}-{tag}", std::process::id()));
+        let d = root.join("echo");
+        std::fs::create_dir_all(d.join("bin")).unwrap();
+        std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins/echo/plugin.json"), d.join("plugin.json")).unwrap();
+        // 복사 대신 하드 링크 — 복사 중 열린 쓰기 fd 를 병렬 시험의 fork 가 물고 가면 실행이 거부된다(ETXTBSY)
+        let dst = d.join("bin").join(format!("letsview-echo{}", std::env::consts::EXE_SUFFIX));
+        let _ = std::fs::remove_file(&dst);
+        if std::fs::hard_link(echo_exe(), &dst).is_err() {
+            std::fs::copy(echo_exe(), &dst).unwrap();
+        }
+        root
+    }
+
+    #[derive(Default)]
+    struct TestSink {
+        events: Mutex<Vec<(String, Value)>>,
+        logs: Mutex<Vec<String>>,
+    }
+    impl Sink for TestSink {
+        fn event(&self, _plugin: &str, method: &str, params: Value) {
+            self.events.lock().unwrap().push((method.into(), params));
+        }
+        fn request(&self, _plugin: &str, method: &str, params: Value) -> Result<Value, RpcError> {
+            match method {
+                "host/ping" => Ok(json!({"pong": params})),
+                _ => Err(RpcError::not_found(method)),
+            }
+        }
+        fn log(&self, _plugin: &str, line: &str) {
+            self.logs.lock().unwrap().push(line.into());
+        }
+        fn changed(&self) {}
+    }
+
+    fn host(tag: &str, source: Source) -> (Host, Arc<TestSink>) {
+        let root = fixture(tag);
+        let sink = Arc::new(TestSink::default());
+        let mut opt = Options::new(vec![(root.clone(), source)], root.join("_data"), json!({"name": "test"}));
+        opt.stop_grace = Duration::from_secs(1);
+        (Host::new(opt, sink.clone(), BTreeMap::new()), sink)
+    }
+
+    fn state(h: &Host) -> &'static str {
+        h.list().into_iter().find(|p| p.id == "echo").unwrap().state
+    }
+
+    /// 프로세스 종료 처리(다른 스레드)가 끝날 때까지
+    fn wait_until(mut f: impl FnMut() -> bool) {
+        let t = Instant::now();
+        while !f() {
+            assert!(t.elapsed() < Duration::from_secs(5), "시간 초과");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn roundtrip_notification_host_request_and_log() {
+        let (h, sink) = host("roundtrip", Source::Dev);
+        assert_eq!(state(&h), "idle");
+        assert_eq!(h.call("echo", "echo", json!({"a": [1, "둘"]}), None).unwrap(), json!({"a": [1, "둘"]}));
+        assert_eq!(state(&h), "running");
+        h.call("echo", "notify", json!({"method": "echo/hello", "params": {"x": 1}}), None).unwrap();
+        wait_until(|| !sink.events.lock().unwrap().is_empty());
+        assert_eq!(sink.events.lock().unwrap()[0], ("echo/hello".to_string(), json!({"x": 1})));
+        assert_eq!(h.call("echo", "ask", json!({"method": "host/ping", "params": 5}), None).unwrap(), json!({"pong": 5}));
+        assert!(h.call("echo", "nope", Value::Null, None).unwrap_err().contains("모르는 메서드"));
+        assert!(sink.logs.lock().unwrap().iter().any(|l| l.contains("letsview-echo 시작")));
+        // 초기화 때 받은 값
+        let init = h.call("echo", "init_params", Value::Null, None).unwrap();
+        assert_eq!(init["api"], json!(manifest::API));
+        assert!(init["dataDir"].as_str().unwrap().ends_with("echo"));
+        h.stop_all();
+    }
+
+    #[test]
+    fn timeout_does_not_break_later_calls() {
+        let (h, _) = host("timeout", Source::Dev);
+        let e = h.call("echo", "sleep", json!({"ms": 800}), Some(Duration::from_millis(100))).unwrap_err();
+        assert!(e.contains("응답 없음"), "{e}");
+        // 늦게 온 sleep 답은 버려지고, 다음 요청은 제 답을 받는다
+        assert_eq!(h.call("echo", "echo", json!("뒤"), Some(Duration::from_secs(3))).unwrap(), json!("뒤"));
+        h.stop_all();
+    }
+
+    #[test]
+    fn crash_restarts_then_benches_and_reenable_clears() {
+        let (h, _) = host("crash", Source::Dev);
+        let pid1 = h.call("echo", "pid", Value::Null, None).unwrap();
+        assert!(h.call("echo", "crash", json!({"code": 7}), None).unwrap_err().contains("끝났습니다"));
+        // 요청은 출력이 닫히자마자 오류를 받고, 종료 집계(훅)는 조금 뒤에 온다
+        wait_until(|| h.list()[0].error.is_some());
+        assert_eq!(state(&h), "idle");
+        assert!(h.list()[0].error.as_deref().unwrap().contains("코드 7"));
+        let pid2 = h.call("echo", "pid", Value::Null, None).unwrap();
+        assert_ne!(pid1, pid2, "다시 실행됨");
+        let _ = h.call("echo", "crash", Value::Null, None);
+        wait_until(|| h.list()[0].error.as_deref().is_some_and(|e| e.contains("코드 3")));
+        let _ = h.call("echo", "crash", Value::Null, None);
+        wait_until(|| state(&h) == "benched");
+        assert!(h.call("echo", "echo", Value::Null, None).unwrap_err().contains("멈춤"));
+        assert!(h.providers("echo").is_empty());
+        h.set_enabled("echo", true).unwrap();
+        assert_eq!(h.call("echo", "echo", json!(1), None).unwrap(), json!(1));
+        h.stop_all();
+    }
+
+    #[test]
+    fn disable_stops_and_refuses_and_user_plugins_start_off() {
+        let (h, _) = host("disable", Source::Dev);
+        assert_eq!(h.providers("echo").len(), 1);
+        h.call("echo", "echo", Value::Null, None).unwrap();
+        h.set_enabled("echo", false).unwrap();
+        assert_eq!(state(&h), "off");
+        assert!(h.call("echo", "echo", Value::Null, None).unwrap_err().contains("꺼진"));
+        assert!(h.providers("echo").is_empty());
+
+        let (u, _) = host("user", Source::User);
+        assert_eq!(state(&u), "off", "사용자 설치는 확인 전까지 꺼짐");
+        assert!(u.call("echo", "echo", Value::Null, None).is_err());
+    }
+
+    #[test]
+    fn replace_enabled_stops_newly_disabled() {
+        let (h, _) = host("replace", Source::Dev);
+        h.call("echo", "echo", Value::Null, None).unwrap();
+        h.replace_enabled([("echo".to_string(), false)].into_iter().collect());
+        assert_eq!(state(&h), "off");
+        h.replace_enabled(BTreeMap::new()); // 기본값(개발용 = 켬)으로
+        assert_eq!(state(&h), "idle");
+    }
+
+    #[test]
+    fn graceful_stop_is_not_a_crash() {
+        let (h, sink) = host("stop", Source::Dev);
+        h.call("echo", "echo", Value::Null, None).unwrap();
+        h.stop_all();
+        wait_until(|| sink.logs.lock().unwrap().iter().any(|l| l.contains("letsview-echo 끝")));
+        std::thread::sleep(Duration::from_millis(100));
+        let p = &h.list()[0];
+        assert_eq!((p.state, p.error.clone()), ("idle", None));
+    }
+
+    #[test]
+    fn broken_manifest_is_listed_not_started() {
+        let (h, _) = host("broken", Source::Dev);
+        let d = PathBuf::from(&h.list()[0].dir);
+        std::fs::write(d.join("plugin.json"), "{").unwrap();
+        h.rescan();
+        assert_eq!(state(&h), "broken");
+        assert!(h.call("echo", "echo", Value::Null, None).unwrap_err().contains("형식 오류"));
+    }
+}

@@ -51,6 +51,13 @@ pub fn command(program: &str) -> Command {
     c
 }
 
+/// 경로를 아는 실행 파일(플러그인 등)로 명령 만들기 — PATH 를 찾지 않는다
+pub fn command_at(exe: &Path) -> Command {
+    let mut c = Command::new(exe);
+    no_console_window(&mut c);
+    c
+}
+
 /// Windows 에서 콘솔 프로그램을 부를 때 검은 창이 번쩍이지 않게
 fn no_console_window(_c: &mut Command) {
     #[cfg(windows)]

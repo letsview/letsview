@@ -1,0 +1,13 @@
+[package]
+name = "letsview-echo"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "LetsView plugin host test plugin — echoes requests back"
+publish = false
+
+# 본체(src-tauri)와 따로 빌드한다 — 플러그인 의존성이 본체에 섞이지 않게
+[workspace]
+
+[dependencies]
+serde_json = "1"
