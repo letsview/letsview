@@ -158,6 +158,17 @@ svg.i.ix{width:12px;height:12px;stroke-width:1.4;stroke-linecap:butt}
 .settings table.roots td.s{width:1%;white-space:nowrap}
 dialog{border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);padding:18px 22px;width:min(560px,90vw)}
 dialog::backdrop{background:#0006}
+/* 팝업이 열릴 때 짧게 나타나기(열 때만). 끝나면 효과 속성이 남지 않게 채움(fill) 없이 — 효과가 남아 있으면 WebKit 이
+   그 부분을 따로 그려 글자가 굵어 보인다(아래 공통 컨트롤 주석). 메뉴는 위치를 재므로 크기는 바꾸지 않고 옮기기만 */
+@keyframes lvpop{from{opacity:0;transform:translateY(-6px) scale(.985)}}
+@keyframes lvdrop{from{opacity:0;transform:translateY(-3px)}}
+@keyframes lvdropc{from{opacity:0;transform:translateX(-50%) translateY(-3px)}}
+@keyframes lvfade{from{opacity:0}}
+dialog[open]{animation:lvpop .16s ease-out}
+dialog[open]::backdrop{animation:lvfade .16s ease-out}
+#menupop:not([hidden]),#ctxpop:not([hidden]),#subpop:not([hidden]),#tablist:not([hidden]),.ddpop{animation:lvdrop .12s ease-out}
+#palette:not([hidden]){animation:lvdropc .12s ease-out}
+@media (prefers-reduced-motion:reduce){dialog[open],dialog[open]::backdrop,#menupop,#ctxpop,#subpop,#tablist,#palette,.ddpop{animation:none}}
 dialog h3{margin:0 0 10px} dialog table{border-collapse:collapse;font-size:13px} dialog td{padding:3px 12px 3px 0}
 dialog kbd{font-family:ui-monospace,monospace;font-size:12px;border:1px solid var(--line);border-radius:4px;padding:0 5px;background:var(--card)}
 dialog form button{margin-top:12px}
