@@ -2,6 +2,7 @@
 // 목록(제목·종류·수정일)·본문 전체 검색·미리보기·폴더/VS Code/브라우저로 열기·폴더 변화 실시간 반영.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod mdpage;
 mod platform;
 mod sync;
 use notify::{RecursiveMode, Watcher};
@@ -805,6 +806,22 @@ e.source.postMessage({lvFound:1,n:marks.length,i:cur+1,q:last},'*');});
 #[tauri::command]
 fn find_js() -> &'static str {
     FIND_JS
+}
+
+/// Markdown 본문(render_md·render_md_text 결과) → 보기 페이지(srcdoc). 글꼴·코드 짐작 칠하기는 설정에서,
+/// 화면 언어 문구와 앱 출처(vendor 주소)는 화면이 준다 — mdpage.rs
+#[tauri::command]
+fn md_page(body: String, base: String, origin: String, labels: mdpage::Labels) -> String {
+    let c = cfg();
+    mdpage::page(&body, &mdpage::Opts {
+        base: &base,
+        origin: &origin,
+        labels: &labels,
+        body_font: &c.body_font,
+        body_font_size: c.body_font_size,
+        code_autodetect: c.code_autodetect,
+        find_js: FIND_JS,
+    })
 }
 
 /// HTML 응답에 찾기 스크립트를 붙인다(마지막 </body> 앞, 없으면 끝). 디스크의 파일은 바꾸지 않는다.
@@ -1882,7 +1899,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             list_docs, search, render_md, save_asset, copy_asset, export_file, find_js, render_md_text, open_with, initial_path, platform_info, watch_status,
-            read_text, write_text, create_doc, discard_blank, move_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, doc_assets, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts, external_doc, app_info, suggest_name, docs_at, sync_ui_state
+            read_text, write_text, create_doc, discard_blank, move_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, doc_assets, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts, external_doc, app_info, suggest_name, docs_at, sync_ui_state, md_page
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
