@@ -1599,24 +1599,27 @@ $("ptitle").addEventListener("click", () => {
   const t = docTab();
   const el = $("ptitle");
   if (!t || t.gone || el.querySelector("input")) return;
-  if (isAutoName(t.path) && !t.doc.external) return renameDoc(t.doc); // 바로 시작한 문서는 이름과 위치를 함께 정한다
   const name = LVPath.base(t.path);
   const dot = name.lastIndexOf(".");
   const stem = dot > 0 ? name.slice(0, dot) : name;
   // 칸은 제목 영역 전체 — 고치는 중 다시 누르면 칸 안이라 그 자리에 커서가 놓인다(다시 전체 선택하지 않음)
   el.innerHTML = `<input spellcheck="false" autocomplete="off">`;
   const inp = el.querySelector("input");
-  inp.value = stem;
+  // 바로 시작한 문서(NOTE_날짜_시각)도 그 자리에서 바꾼다 — 폴더는 그대로, 칸에는 문서 안 제목에서 뽑은 이름을 먼저 넣는다.
+  // 위치까지 옮기려면 메뉴 '이름·위치 정하기…'.
+  const initial = (isAutoName(t.path) && !t.doc.external && nameFromTitle(t.doc)) || stem;
+  inp.value = initial;
   inp.focus();
   inp.select();
   let done = false;
-  const finish = async (commit) => {
+  const finish = async (commit, byBlur = false) => {
     if (done) return;
     done = true;
     const v = inp.value.trim();
     el.innerHTML = "";
     renderPtitle(); // 먼저 원래 이름으로 되돌려 놓는다
     if (!commit || !v || v === stem) return;
+    if (byBlur && v === initial) return; // 넣어 둔 제안 이름은 Enter 로만 — 열었다 바깥만 눌러도 바뀌지 않게
     if (t.dirty) await save(t, true); // 이름을 바꾸기 전에 저장(메뉴 '이름 바꾸기'와 같음)
     if (t.dirty) return;
     let np;
@@ -1628,7 +1631,7 @@ $("ptitle").addEventListener("click", () => {
     if (e.key === "Enter") { e.preventDefault(); finish(true); }
     else if (e.key === "Escape") { e.preventDefault(); finish(false); }
   });
-  inp.addEventListener("blur", () => finish(true));
+  inp.addEventListener("blur", () => finish(true, true));
 });
 // 이름 바꾸기·옮기기 뒤 — 열린 탭·닫은 탭 기록·책갈피의 경로를 바꾸고 다시 읽는다
 async function afterMove(d, newPath, msg) {
