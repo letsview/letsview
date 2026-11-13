@@ -1586,9 +1586,16 @@ async function renameDoc(d) {
   await afterMove(d, newPath, tx("이름을 바꿨습니다"));
 }
 // 문서 머리 제목 = 파일 이름(확장자 빼고 — 종류는 탭·목록 표시가 알려 준다). 눌러서 그 자리에서 고치면 실제 파일 이름이 바뀐다
+let ptEdit = null; // 제목 고치는 중 { tab, finish }
 function renderPtitle(t = activeTab()) {
   const el = $("ptitle");
-  if (el.querySelector("input")) return; // 고치는 중에는 그대로
+  if (el.querySelector("input")) {
+    // 같은 탭이면 고치는 중 그대로. 다른 탭으로 바뀌었으면(탭 누름·단축키·닫기) 바깥 누름과 같이 끝낸다 —
+    // 고친 이름이면 그 문서에 적용, 안 고쳤으면 취소. finish 가 비우고 지금 탭 제목을 다시 그린다.
+    if (!ptEdit || ptEdit.tab === t) return;
+    ptEdit.finish(true, true);
+    return;
+  }
   el.classList.remove("ren");
   if (!t) return void (el.textContent = tx("문서를 고르세요"));
   if (t.special) return void (el.textContent = tx("설정"));
@@ -1615,6 +1622,7 @@ $("ptitle").addEventListener("click", () => {
   const finish = async (commit, byBlur = false) => {
     if (done) return;
     done = true;
+    ptEdit = null;
     const v = inp.value.trim();
     el.innerHTML = "";
     renderPtitle(); // 먼저 원래 이름으로 되돌려 놓는다
@@ -1626,6 +1634,7 @@ $("ptitle").addEventListener("click", () => {
     try { np = await invoke("rename_doc", { path: t.path, name: v }); } catch (e) { return toast(String(e)); }
     if (np && np !== t.path) await afterMove(t.doc, np, tx("이름을 바꿨습니다"));
   };
+  ptEdit = { tab: t, finish };
   inp.addEventListener("keydown", (e) => {
     e.stopPropagation();
     if (e.key === "Enter") { e.preventDefault(); finish(true); }
