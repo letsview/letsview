@@ -21,6 +21,6 @@ for manifest in "$here"/*/plugin.json; do
   mkdir -p "$dist/$id/bin"
   cp "$manifest" "$dist/$id/"
   cp "$target/release/$bin$exe_suffix" "$dist/$id/bin/"
-  for f in "$dir"/LICENSE*; do [ -e "$f" ] && cp "$f" "$dist/$id/"; done
+  for f in "$dir"/LICENSE* "$dir"/icon.*; do [ -e "$f" ] && cp "$f" "$dist/$id/"; done
 done
 echo "→ $dist"

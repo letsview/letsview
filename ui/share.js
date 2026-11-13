@@ -1,9 +1,10 @@
 // LetsView 공유 창 — share 인터페이스(docs/plugins.md)의 화면 쪽. 플러그인은 LVPlugins 로만 부른다.
 //
-//   LVShare.open(doc)   문서 하나(+ 딸린 그림)를 보낼 곳을 골라 보낸다
+//   LVShare.open(doc, id?) 문서 하나(+ 딸린 그림)를 보낼 곳을 골라 보낸다(id = 제공자 — 없으면 지난번 것)
 //   LVShare.available() 공유 제공자가 있는지(메뉴 감추기용, 플러그인 목록이 바뀌면 다시 센다)
+//   문서 머리의 공유 버튼(#btn-share): 제공자가 있을 때만 보이고, 누르면 제공자를 아이콘과 함께 펼친다
 //
-// 흐름: 제공자 고르기 → discover.start → targets(바뀌면 share/targets.changed) → 보내기(share_send, 묶음은 본체가 만든다)
+// 흐름: 제공자(머리 버튼에서 고른 것·지난번 것) → discover.start → targets(바뀌면 share/targets.changed) → 보내기(share_send, 묶음은 본체가 만든다)
 //       → share/progress … share/done. 창을 닫으면 discover.stop, 보내는 중이면 취소.
 // app.js 의 tx·esc·size·toast·tMsg·invoke 를 쓴다(app.js 뒤에 불러온다).
 const LVShare = (() => {
@@ -16,6 +17,7 @@ const LVShare = (() => {
 
   async function refreshProviders() {
     providers = await LVPlugins.providers("share");
+    el("btn-share").hidden = !providers.length;
     return providers;
   }
   refreshProviders();
@@ -69,8 +71,11 @@ const LVShare = (() => {
       if (!value) return;
     }
     msg("");
+    // 플러그인은 transferId 를 돌려주기 전에 알림(대기·진행·끝)을 보낼 수 있다 — 그동안 온 알림은 모아 두었다가 다시 처리
+    st.early = [];
     try {
       const r = await invoke("share_send", { id: st.id, target: t.id, value, path: st.doc.path, note: null });
+      if (!st) return;
       st.transfer = r.transferId;
       st.total = r.totalBytes || st.bytes;
       el("sh-prog").hidden = false;
@@ -78,10 +83,16 @@ const LVShare = (() => {
       el("sh-pmsg").textContent = "";
       el("sh-close").textContent = tx("보내기 취소");
       renderTargets();
+      const early = st.early.filter(([, p]) => p?.transferId === st.transfer);
+      st.early = null;
+      for (const [kind, p] of early) (kind === "done" ? onDone : onProgress)(p);
     } catch (e) {
+      if (st) st.early = null;
       msg(tMsg(String(e)), true);
     }
   }
+  // 보내기 요청 중이면 모아 두고 true
+  const parked = (kind, p) => (st?.early ? (st.early.push([kind, p]), true) : false);
 
   function finish() {
     st.transfer = null;
@@ -90,17 +101,25 @@ const LVShare = (() => {
   }
 
   LVPlugins.on("share/targets.changed", (_p, plugin) => { if (st && plugin === st.id) loadTargets(); });
-  LVPlugins.on("share/progress", (p) => {
+  LVPlugins.on("share/progress", (p) => parked("progress", p) || onProgress(p));
+  LVPlugins.on("share/done", (p) => parked("done", p) || onDone(p));
+  function onProgress(p) {
     if (!st || p?.transferId !== st.transfer) return;
+    if (p.waiting) { // 받는 쪽이 수락하기 전 — 막대는 진행 모름(값 없음)
+      el("sh-bar").removeAttribute("value");
+      el("sh-pmsg").textContent = tx("받는 쪽이 수락하기를 기다리는 중…");
+      return;
+    }
     const total = p.totalBytes || st.total || 1;
     el("sh-bar").value = Math.min(1, p.sentBytes / total);
     el("sh-pmsg").textContent = `${size(p.sentBytes)} / ${size(total)}${p.file ? " · " + p.file : ""}`;
-  });
-  LVPlugins.on("share/done", (p) => {
+  }
+  function onDone(p) {
     if (!st || p?.transferId !== st.transfer) return;
     finish();
     if (p.ok) {
-      toast(p.dest ? tx("보냈습니다: {p}", { p: tilde(p.dest) }) : tx("보냈습니다"));
+      const part = p.offered && p.accepted < p.offered ? " " + tx("(받은 파일 {a}/{o})", { a: p.accepted, o: p.offered }) : "";
+      toast((p.dest ? tx("보냈습니다: {p}", { p: tilde(p.dest) }) : tx("보냈습니다")) + part);
       close();
     } else if (p.cancelled) {
       el("sh-prog").hidden = true;
@@ -112,7 +131,7 @@ const LVShare = (() => {
       el("sh-prog").hidden = true;
       msg(tMsg(String(p.error || tx("보내지 못했습니다"))), true);
     }
-  });
+  }
 
   function close() {
     if (!st) return;
@@ -142,7 +161,6 @@ const LVShare = (() => {
       send();
     }
   });
-  el("sh-prov").addEventListener("change", (e) => useProvider(e.target.value));
   el("sh-send").addEventListener("click", send);
   el("sh-close").addEventListener("click", () => {
     if (st?.transfer) LVPlugins.call("share", st.id, "cancel", { transferId: st.transfer }).catch((e) => msg(tMsg(String(e)), true));
@@ -150,7 +168,19 @@ const LVShare = (() => {
   });
   el("dlg-share").addEventListener("cancel", (e) => { e.preventDefault(); el("sh-close").click(); }); // Esc = 닫기(보내는 중이면 취소)
 
-  async function open(doc) {
+  // 문서 머리 '공유 ▾' — 버튼 아래에 제공자(아이콘·이름)를 펼친다(다시 누르면 닫기). openCtx·activeTab 은 app.js
+  el("btn-share").addEventListener("mousedown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (ctxItems) return closeCtx();
+    const t = activeTab();
+    if (!t || t.special || t.gone || !providers.length) return;
+    const r = el("btn-share").getBoundingClientRect();
+    openCtx(r.left, r.bottom + 3, providers.map((p) => [p.name, "", () => open(t.doc, p.id), false, undefined, p.icon]));
+  });
+
+  async function open(doc, id) {
     if (!doc?.path) return;
     if (!(await refreshProviders()).length) return toast(tx("공유 플러그인이 없습니다 — 설정의 플러그인에서 켭니다"));
     let bundle;
@@ -160,16 +190,14 @@ const LVShare = (() => {
     const extra = bundle.items.length - 1;
     el("sh-files").textContent = (extra ? tx("문서 1개 + 딸린 파일 {n}개", { n: extra }) : tx("문서 1개")) + " · " + size(bundle.totalBytes);
     el("sh-files").title = bundle.items.map((i) => `${i.rel}  ${size(i.size)}`).join("\n");
-    const sel = el("sh-prov");
-    sel.innerHTML = providers.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
-    el("sh-prov-row").hidden = providers.length < 2;
-    const last = remember.get();
-    sel.value = providers.some((p) => p.id === last) ? last : providers[0].id;
+    // 보낼 플러그인: 문서 머리 공유 버튼에서 고른 것 → 지난번 것 → 첫 번째(창 안에서는 고르지 않는다)
+    const want = id || remember.get();
+    const pid = providers.some((p) => p.id === want) ? want : providers[0].id;
     el("sh-prog").hidden = true;
     el("sh-close").textContent = tx("닫기");
     el("sh-send").disabled = true;
     el("dlg-share").showModal();
-    await useProvider(sel.value);
+    await useProvider(pid);
     el("sh-targets").querySelector(".sh-t.on")?.focus();
   }
 

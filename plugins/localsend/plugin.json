@@ -1,0 +1,22 @@
+{
+  "id": "localsend",
+  "name": "LocalSend",
+  "version": "0.1.0",
+  "api": 1,
+  "provides": [
+    "share"
+  ],
+  "exec": {
+    "linux": "bin/letsview-localsend",
+    "macos": "bin/letsview-localsend",
+    "windows": "bin/letsview-localsend.exe"
+  },
+  "activation": "on-demand",
+  "permissions": [
+    "network.lan",
+    "fs.read.shared"
+  ],
+  "license": "MIT AND Apache-2.0",
+  "description": "Send a document and its images to nearby devices running LocalSend (phones, PCs) over the local network",
+  "icon": "icon.png"
+}

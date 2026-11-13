@@ -4,6 +4,29 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
+/// 아이콘 파일 상한
+pub const ICON_MAX: u64 = 256 * 1024;
+
+/// 매니페스트의 아이콘을 data URL 로 — 없거나 잘못됐으면 None(이유는 Err 로, 플러그인은 그대로 쓴다)
+pub fn icon_data_url(dir: &Path, rel: &str) -> Result<String, String> {
+    use base64::Engine;
+    if !inside(rel) {
+        return Err(format!("아이콘 경로는 플러그인 폴더 안의 상대 경로여야 함: {rel}"));
+    }
+    let mime = match rel.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).as_deref() {
+        Some("png") => "image/png",
+        Some("svg") => "image/svg+xml",
+        _ => return Err(format!("아이콘은 PNG·SVG 만: {rel}")),
+    };
+    let p = dir.join(rel);
+    let len = std::fs::metadata(&p).map_err(|e| format!("아이콘이 없음({}): {e}", p.display()))?.len();
+    if len > ICON_MAX {
+        return Err(format!("아이콘이 너무 큼({len} B > {ICON_MAX} B): {rel}"));
+    }
+    let bytes = std::fs::read(&p).map_err(|e| format!("아이콘을 읽지 못함: {e}"))?;
+    Ok(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+}
+
 /// 이 본체가 아는 호스트 프로토콜 판. 다르면 올리지 않는다.
 pub const API: u32 = 1;
 
@@ -31,6 +54,9 @@ pub struct Manifest {
     pub license: String,
     #[serde(default)]
     pub description: String,
+    /// 플러그인 폴더 기준 아이콘(PNG·SVG, 256 KB 이하) — 메뉴·설정 표에 보인다
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 fn on_demand() -> String {
@@ -50,7 +76,7 @@ fn valid_id(id: &str) -> bool {
 }
 
 /// 폴더 안에 머무는 상대 경로인지(절대 경로·`..`·드라이브 문자 거부)
-fn inside(rel: &str) -> bool {
+pub(crate) fn inside(rel: &str) -> bool {
     let p = Path::new(rel);
     !rel.is_empty() && p.components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
 }
@@ -114,6 +140,7 @@ mod tests {
             permissions: vec![],
             license: String::new(),
             description: String::new(),
+            icon: None,
         }
     }
 
@@ -150,6 +177,18 @@ mod tests {
         let mut m = sample("good", "bin/run");
         m.exec.clear();
         assert!(m.validate(&d).unwrap_err().contains("이 OS"));
+    }
+
+    #[test]
+    fn icon_becomes_data_url_and_bad_icons_are_reported() {
+        let d = plugin_dir("icon");
+        std::fs::write(d.join("i.svg"), "<svg/>").unwrap();
+        assert_eq!(icon_data_url(&d, "i.svg").unwrap(), "data:image/svg+xml;base64,PHN2Zy8+");
+        assert!(icon_data_url(&d, "../x.png").unwrap_err().contains("상대 경로"));
+        assert!(icon_data_url(&d, "bin/run").unwrap_err().contains("PNG·SVG"));
+        assert!(icon_data_url(&d, "none.png").unwrap_err().contains("없음"));
+        std::fs::write(d.join("big.png"), vec![0u8; ICON_MAX as usize + 1]).unwrap();
+        assert!(icon_data_url(&d, "big.png").unwrap_err().contains("너무 큼"));
     }
 
     #[cfg(unix)]

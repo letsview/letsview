@@ -1,0 +1,41 @@
+[package]
+name = "letsview-localsend"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "LetsView share plugin — send a document and its images to nearby LocalSend devices"
+publish = false
+
+[workspace]
+
+[lib]
+name = "letsview_localsend"
+path = "src/lib.rs"
+
+[[bin]]
+name = "letsview-localsend"
+path = "src/main.rs"
+
+[dependencies]
+letsview-plugin = { path = "../sdk" }
+# LocalSend 공식 코어(Apache-2.0) — crates.io 에 없어 git 커밋으로 고정한다. 기기 찾기 + HTTP(v2)만(webrtc 제외)
+localsend = { git = "https://github.com/localsend/localsend", rev = "2e7ef1972b0b4e210608ec77ef5fad334f798f7e", features = ["discovery"] }
+anyhow = "1"
+bytes = "1"
+futures-util = "0.3"
+gethostname = "1"
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+uuid = { version = "1", features = ["v4"] }
+
+# RSA 키 만들기는 최적화 없이 10배쯤 느리다 — 개발·시험 빌드에서도 암호 크레이트는 최적화(LocalSend 와 같은 설정)
+[profile.dev.package.rsa]
+opt-level = 2
+
+[profile.dev.package.num-bigint-dig]
+opt-level = 2
+
+# 배포 크기 — 디버그 기호를 빼고 실행 파일만
+[profile.release]
+strip = true

@@ -3,14 +3,20 @@
   "name": "Folder",
   "version": "0.1.0",
   "api": 1,
-  "provides": ["share"],
+  "provides": [
+    "share"
+  ],
   "exec": {
     "linux": "bin/letsview-folder",
     "macos": "bin/letsview-folder",
     "windows": "bin/letsview-folder.exe"
   },
   "activation": "on-demand",
-  "permissions": ["fs.read.shared", "fs.write.chosen-folder"],
+  "permissions": [
+    "fs.read.shared",
+    "fs.write.chosen-folder"
+  ],
   "license": "MIT",
-  "description": "Copy a document and its images to a folder (USB drive, shared folder) keeping relative links"
+  "description": "Copy a document and its images to a folder (USB drive, shared folder) keeping relative links",
+  "icon": "icon.svg"
 }

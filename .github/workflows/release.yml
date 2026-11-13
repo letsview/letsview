@@ -46,7 +46,10 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
+          # 플러그인(plugins/*)은 plugins/target 을 같이 쓴다 — LocalSend 코어 컴파일이 길어 캐시한다
+          workspaces: |
+            src-tauri
+            plugins/localsend -> ../target
 
       - uses: actions/setup-node@v4
         with:
@@ -71,14 +74,18 @@ jobs:
           done
 
       - name: 단위 시험
-        run: cargo test --manifest-path src-tauri/Cargo.toml
+        run: |
+          cargo test --manifest-path src-tauri/Cargo.toml
+          CARGO_TARGET_DIR=plugins/target cargo test --manifest-path plugins/localsend/Cargo.toml
 
       - name: 함께 배포할 플러그인 빌드
-        run: ./plugins/build.sh folder
+        run: |
+          ./plugins/build.sh folder
+          ./plugins/build.sh localsend
 
       # 플러그인은 tauri.conf 가 아니라 여기서만 리소스로 넣는다(넣어 두면 플러그인을 빌드하지 않은 cargo build/test 가 깨진다)
       - name: deb 빌드
-        run: npx tauri build --bundles deb --config '{"bundle":{"resources":{"../plugins/dist/folder/":"plugins/folder/"}}}'
+        run: npx tauri build --bundles deb --config '{"bundle":{"resources":{"../plugins/dist/folder/":"plugins/folder/","../plugins/dist/localsend/":"plugins/localsend/"}}}'
 
       - name: 결과 모으기
         id: out

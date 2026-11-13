@@ -919,7 +919,7 @@ const PLUGIN_STATE = { running: "실행 중", idle: "대기", off: "꺼짐", bro
 function pluginsHtml(list) {
   const rows = list.map((p) => `<tr data-id="${esc(p.id)}">
     <td class="c"><input type="checkbox" class="sw" role="switch" data-p="enabled" ${p.enabled && p.state !== "broken" ? "checked" : ""} ${p.state === "broken" ? "disabled" : ""} title="${tx("켜기/끄기")}"></td>
-    <td><b>${esc(p.name)}</b> ${p.version ? `<span class="mut">${esc(p.version)}</span>` : ""}${p.description ? `<small>${esc(p.description)}</small>` : ""}<small class="path">${esc(tilde(p.dir))}</small></td>
+    <td>${p.icon ? `<img class="pic" src="${esc(p.icon)}" alt="">` : ""}<b>${esc(p.name)}</b> ${p.version ? `<span class="mut">${esc(p.version)}</span>` : ""}${p.description ? `<small>${esc(p.description)}</small>` : ""}<small class="path">${esc(tilde(p.dir))}</small></td>
     <td class="nw">${esc(p.provides.join(", "))}</td>
     <td class="nw">${tx(PLUGIN_SOURCE[p.source] || p.source)}</td>
     <td class="st"><span class="st-${p.state}">${tx(PLUGIN_STATE[p.state] || p.state)}</span>${p.error ? `<small class="err">${esc(tMsg(p.error))}</small>` : ""}</td></tr>`).join("");
@@ -2033,8 +2033,9 @@ function openCtx(x, y, items) {
   ctxItems = items;
   ctxSel = -1;
   const pop = $("ctxpop");
+  // 항목: [이름, 단축키, 실행, 흐림, 하위 항목, 아이콘(이미지 주소 — 플러그인 아이콘 등)]
   pop.innerHTML = items.map((it, j) => it === "-" ? `<div class="sep"></div>` :
-    `<div class="it2${it[3] ? " dis" : ""}" data-j="${j}"><span>${esc(it[0])}</span><span class="ac">${it[4] ? "▸" : it[1] || ""}</span></div>`).join("");
+    `<div class="it2${it[3] ? " dis" : ""}" data-j="${j}"><span>${it[5] ? `<img class="mic" src="${esc(it[5])}" alt="">` : ""}${esc(it[0])}</span><span class="ac">${it[4] ? "▸" : it[1] || ""}</span></div>`).join("");
   pop.hidden = false;
   // 창 밖으로 나가지 않게
   const r = pop.getBoundingClientRect();

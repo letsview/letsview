@@ -84,6 +84,8 @@ pub struct PluginInfo {
     /// "running" | "idle"(켜짐, 실행 전) | "off" | "broken"(매니페스트 오류) | "benched"(잇단 비정상 종료로 멈춤)
     pub state: &'static str,
     pub error: Option<String>,
+    /// 아이콘 data URL(매니페스트 icon, 없으면 None) — 화면은 <img> 로만 그린다
+    pub icon: Option<String>,
 }
 
 #[derive(Default)]
@@ -330,6 +332,7 @@ fn info(st: &State, f: &Found) -> PluginInfo {
         enabled,
         state,
         error,
+        icon: f.icon.clone(),
     }
 }
 

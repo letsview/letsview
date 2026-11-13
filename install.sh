@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 (cd src-tauri && cargo build --release)
 install -Dm755 src-tauri/target/release/letsview "$HOME/.local/bin/letsview"
 # 함께 배포하는 플러그인(docs/plugins.md) — 앱이 실행 파일 기준 ../lib/letsview/plugins 에서 찾는다
-SHIP_PLUGINS="folder"
+SHIP_PLUGINS="folder localsend"
 for id in $SHIP_PLUGINS; do
   ./plugins/build.sh "$id"
   rm -rf "$HOME/.local/lib/letsview/plugins/$id"

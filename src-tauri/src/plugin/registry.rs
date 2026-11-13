@@ -31,6 +31,8 @@ pub struct Found {
     pub manifest: Option<Manifest>,
     pub exe: Option<PathBuf>,
     pub error: Option<String>,
+    /// 아이콘 data URL(찾을 때 한 번 읽는다)
+    pub icon: Option<String>,
 }
 
 /// `roots` 를 순서대로 훑는다. 같은 id 는 앞 위치의 것만 남는다(사용자 설치가 함께 배포한 판을 덮어쓴다).
@@ -51,8 +53,14 @@ pub fn scan(roots: &[(PathBuf, Source)]) -> BTreeMap<String, Found> {
 fn found(dir: &Path, source: Source) -> Found {
     let folder = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     match Manifest::load(dir) {
-        Ok((m, exe)) => Found { id: m.id.clone(), dir: dir.to_path_buf(), source, manifest: Some(m), exe: Some(exe), error: None },
-        Err(e) => Found { id: folder, dir: dir.to_path_buf(), source, manifest: None, exe: None, error: Some(e) },
+        Ok((m, exe)) => {
+            // 아이콘이 잘못돼도 플러그인은 쓴다 — 아이콘만 빼고 알린다
+            let icon = m.icon.as_deref().and_then(|rel| {
+                super::manifest::icon_data_url(dir, rel).map_err(|e| eprintln!("[plugin:{}] {e}", m.id)).ok()
+            });
+            Found { id: m.id.clone(), dir: dir.to_path_buf(), source, manifest: Some(m), exe: Some(exe), error: None, icon }
+        }
+        Err(e) => Found { id: folder, dir: dir.to_path_buf(), source, manifest: None, exe: None, error: Some(e), icon: None },
     }
 }
 

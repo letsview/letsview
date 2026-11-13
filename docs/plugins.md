@@ -1,7 +1,7 @@
 # 플러그인 계층 (설계)
 
 LetsView 본체 밖에서 기능을 더하는 구조다. 첫 쓰임은 **공유(share)** 이고, 첫 구현은 LocalSend 플러그인이다.
-**구현 상태: P1(플러그인 호스트)·P2(공유 인터페이스·공유 창·폴더로 보내기) 완료** — LocalSend(P3)부터는 설계 단계다. 단계 표 참고.
+**구현 상태: P1(플러그인 호스트)·P2(공유 인터페이스·공유 창·폴더로 보내기)·P3(LocalSend 보내기) 완료** — 받기(P4)는 설계 단계다. 단계 표 참고.
 
 ## 목표
 
@@ -70,6 +70,7 @@ LetsView 본체 밖에서 기능을 더하는 구조다. 첫 쓰임은 **공유(
 
 - `api`: 호스트 프로토콜 판. 호스트가 모르는 판이면 올리지 않고 플러그인 목록에 이유를 보인다.
 - `activation`: `on-demand`(인터페이스를 처음 부를 때 실행) 또는 `startup`(앱 시작 때 — 받기를 켠 공유처럼 상시 대기가 필요할 때).
+- `icon`(선택): 플러그인 폴더 기준 PNG·SVG(256 KB 이하). 본체가 찾을 때 data URL 로 읽어 메뉴·설정 표에 `<img>` 로만 그린다(SVG 스크립트가 돌지 않는다). 잘못돼도 플러그인은 쓰고 아이콘만 뺀다.
 - `permissions`: 사용자에게 보여 주는 선언이다. 프로세스는 OS 권한으로 돌기 때문에 **격리 장치가 아니다**. 본체가 강제할 수 있는 것(본체가 넘기는 경로, 본체가 받아 주는 경로)만 지킨다.
 
 ## 호스트 ↔ 플러그인 프로토콜
@@ -83,6 +84,18 @@ LetsView 본체 밖에서 기능을 더하는 구조다. 첫 쓰임은 **공유(
 - 요청 제한 시간 기본 10 s(전송처럼 긴 일은 바로 `transferId` 를 돌려주고 진행은 알림으로 보낸다).
 - 프로세스가 죽으면 진행 중이던 전송은 실패로 알리고, 다음 호출 때 다시 실행한다. 1 분에 3 번 넘게 죽으면 그 세션 동안 끈다.
 
+## 수명주기
+
+| 단계 | 언제 | 하는 일 |
+|---|---|---|
+| 찾기 | 앱 시작, 설정 "다시 찾기" | 세 위치(개발용 → 사용자 설치 → 함께 배포)를 훑어 `plugin.json` 검증, 아이콘 읽기. 깨진 매니페스트는 "오류"로 목록에만 |
+| 켬/끔 | 설정 표 | 함께 배포·개발용은 기본 켬, 사용자 설치는 기본 끔(처음 켤 때 확인). `config.json` 의 `plugins` 에 남는다 |
+| 실행 | `on-demand`: 그 플러그인을 처음 부를 때 / `startup`: 앱 시작 때 | 프로세스 실행 → `initialize`(5 s 안에 답, 데이터 폴더·호스트 정보 전달). 실패하면 오류로 표시 |
+| 사용 | 실행 뒤 | 요청/응답(기본 10 s 제한, 오래 걸리는 일은 id 를 돌려주고 알림으로), 알림, 플러그인→호스트 요청 |
+| 유지 | 한번 뜨면 | **앱이 끝나거나 끌 때까지 프로세스를 유지**(놀고 있어도 내리지 않는다). 무거운 자원은 플러그인이 스스로 관리 — LocalSend 는 공유 창이 열려 있거나 보내는 동안만 네트워크를 띄운다 |
+| 종료 | 끄기·앱 정상 종료 | `shutdown` → `exit` → 2 s 안에 안 끝나면 강제 종료. 앱이 신호로 죽어도 플러그인은 입력이 닫혀 스스로 끝난다 |
+| 비정상 종료 | 실행 중 죽음 | 대기 중이던 요청은 오류. 다음 호출 때 다시 실행. 1 분에 3번이면 이번 앱 실행 동안 "멈춤"(설정에서 다시 켜면 풀림) |
+
 ## 공유 인터페이스 `share` (api 1)
 
 ### 보내기
@@ -93,8 +106,10 @@ LetsView 본체 밖에서 기능을 더하는 구조다. 첫 쓰임은 **공유(
 | `share/targets` | 호스트→ | 지금 대상 목록 `[{id, name, kind, detail, ask?}]` — `kind`: `device`(기기) · `link`(브라우저 링크 등) · `folder`. `ask: "directory"` 면 화면이 폴더를 물어 `send` 의 `value` 로 넘긴다 |
 | `share/targets.changed` | →호스트 알림 | 목록이 바뀜(새 기기 발견·사라짐) |
 | `share/send` | 호스트→ | `{target, value?, items: [{path, rel, size, mime}], note}` → `{transferId, totalBytes}`. 시작할 수 없으면(이름 충돌·폴더 없음 등) 바로 오류 |
-| `share/progress` | →호스트 알림 | `{transferId, sentBytes, totalBytes, file}` |
-| `share/done` | →호스트 알림 | `{transferId, ok, error?, declined?}` — 상대가 거절한 경우 `declined` |
+| `share/progress` | →호스트 알림 | `{transferId, sentBytes, totalBytes, file?, waiting?}` — `waiting: true` = 받는 쪽 수락 전(막대는 진행 모름) |
+| `share/done` | →호스트 알림 | `{transferId, ok, dest?, accepted?, offered?, error?, declined?, cancelled?}` — `declined` = 받는 쪽이 거절, `accepted < offered` = 일부만 받음 |
+
+- 플러그인은 `share/send` 의 답보다 **먼저** 알림을 보낼 수 있다(대기·빨리 끝난 전송). 화면은 보내기 요청 중에 온 알림을 모아 두었다가 `transferId` 를 받은 뒤 다시 처리한다(ui/share.js).
 | `share/cancel` | 호스트→ | `{transferId}` |
 
 - `items[].rel` 은 받는 쪽에서 쓸 상대 경로(`/` 구분). 마크다운과 그 이미지(`문서.assets/…`)를 보내면 받는 쪽에도 같은 모양으로 놓여 링크가 살아 있다.
@@ -128,8 +143,8 @@ Tauri 명령(화면용): `plugins_list` · `plugin_set_enabled` · `share_provid
 
 - `plugins.js` — `LVPlugins`: `providers(cap)` · `call(cap, method, args)` · `on(event, fn)`. 플러그인이 없으면 빈 목록을 돌려주고, 화면은 메뉴를 숨긴다(platform 계층의 "조용히 줄인다" 규칙과 같다).
 - `share.js` — 공유 창: 대상 목록(실시간), 보낼 파일(문서 + 딸린 이미지, 크기), 진행률, 취소. 받기 수락 창.
-- 진입점: 문서 목록·탭 문맥 메뉴 "공유…", 단축키(`LVKeys.bind("app", …, "share")`).
-- 공유 제공자가 둘 이상이면 창 위에서 고른다(예: LocalSend · 폴더로 보내기).
+- 진입점: 문서 머리 공유 버튼(▾ — 등록된 공유 플러그인을 아이콘·이름으로 펼치고, 고르면 그 플러그인으로 공유 창), 문서 목록·탭 문맥 메뉴 "공유…", 단축키 Ctrl+Shift+S.
+- 공유 제공자는 창 안에서 고르지 않는다 — 문서 머리 공유 버튼(▾)에서 아이콘으로 고르고, 메뉴·단축키로 열면 지난번 것.
 
 ## LocalSend 플러그인 (plugins/localsend/)
 
@@ -159,7 +174,7 @@ Tauri 명령(화면용): `plugins_list` · `plugin_set_enabled` · `share_provid
 |---|---|---|
 | P1 ✅ | 플러그인 호스트: 매니페스트·탐색·프로세스·RPC, 플러그인 목록(설정 창) | 시험용 echo 플러그인으로 시작·응답·죽음·재시작·제한 시간 |
 | P2 ✅ | `share` 인터페이스 + 공유 창 + **폴더로 보내기** 플러그인(참조 구현·시험용) | 문서 + 이미지 묶음이 상대 경로 그대로 복사됨 |
-| P3 | LocalSend 플러그인 보내기 | 휴대폰·PC 의 LocalSend 앱으로 실제 전송, 본체·플러그인 크기 측정 |
+| P3 ✅ | LocalSend 플러그인 보내기 | 휴대폰·PC 의 LocalSend 앱으로 실제 전송, 본체·플러그인 크기 측정 |
 | P4 | 받기(수락 창·inbox·목록 반영) | LocalSend 앱에서 보낸 파일 수신, 경로 탈출 시도 거부 |
 
 ## 정할 것
@@ -185,7 +200,7 @@ Tauri 명령(화면용): `plugins_list` · `plugin_set_enabled` · `share_provid
 ## P2 구현 메모
 
 - 본체 `plugin/share.rs`: 묶음 = 문서 + `<이름>.assets/` 아래 전부(정렬, `rel` 은 `/`), 확장자로 MIME. 명령 `share_bundle`(창에 보일 목록·합계) · `share_send`(묶음을 본체가 만들어 `share/send`). 화면이 `plugin_call` 로 `share/send` 를 직접 부르는 것은 막는다.
-- 화면 `ui/share.js`(LVShare): 제공자 고르기(둘 이상일 때만 보임, 마지막 고른 것 기억) → `discover.start` → 대상 목록(`targets.changed` 로 갱신) → 보내기 → 진행 막대 → 끝나면 알림·창 닫음. 보내는 중 닫기/Esc = 취소. 진입: 문서 메뉴·탭 메뉴·목록 메뉴 "공유…", Ctrl+Shift+S, 명령 팔레트. 제공자가 없으면 메뉴에서 감춘다.
+- 화면 `ui/share.js`(LVShare): 제공자 = 문서 머리 공유 버튼에서 고른 것 → 지난번 것 → 첫 번째(창 안에는 고르는 칸이 없다) → `discover.start` → 대상 목록(`targets.changed` 로 갱신) → 보내기 → 진행 막대 → 끝나면 알림·창 닫음. 보내는 중 닫기/Esc = 취소. 진입: 문서 메뉴·탭 메뉴·목록 메뉴 "공유…", Ctrl+Shift+S, 명령 팔레트. 제공자가 없으면 메뉴에서 감춘다.
 - 플러그인 SDK `plugins/sdk`(letsview-plugin): `Plugin` 트레이트(initialize·call·shutdown) + `run`. 요청마다 스레드, `Arc<Ctx>` 로 알림·호스트에 묻기. 폴더·LocalSend 플러그인이 쓴다(echo 는 SDK 없이 프로토콜을 직접 보여 주는 예).
 - **폴더로 보내기** `plugins/folder`: 대상 = "폴더 고르기…"(ask=directory) + 최근 폴더 5개(플러그인 데이터 폴더 `recent.json`). 같은 이름이 하나라도 있으면 시작 전에 거절(덮어쓰지 않음), 경로 탈출 `rel` 거부, 256 KB 조각 복사·진행 알림 0.1 s 간격, 취소·실패 시 이번에 만든 파일·폴더만 지운다.
 - 함께 배포: 앱이 찾는 곳은 리소스 `plugins/`(deb: `/usr/lib/LetsView/plugins`)와 실행 파일 기준 `../lib/letsview/plugins`(install.sh: `~/.local/lib/letsview/plugins`). 플러그인은 tauri.conf 가 아니라 릴리스 워크플로(`--config` 로 resources)와 install.sh 에서만 넣는다 — tauri.conf 에 두면 플러그인을 빌드하지 않은 `cargo build/test` 가 깨진다.
@@ -195,3 +210,21 @@ Tauri 명령(화면용): `plugins_list` · `plugin_set_enabled` · `share_provid
 - `cargo test` 51건(플러그인 17건): 묶음(문서·하위 폴더 그림·`/` 상대 경로·MIME), 폴더 플러그인 실제 프로세스로 복사·진행 끝값·최근 폴더 → 같은 폴더 재전송 거절, 경로 탈출·폴더 미선택·없는 폴더 거부, 복사 중 취소 → 만든 파일·폴더 정리. 3회 연속 통과.
 - 격리 인스턴스: 탭 메뉴 "공유… Ctrl+Shift+S" → 공유 창(문서 1개 + 딸린 파일 2개 · 733 B, 대상 = 폴더 고르기… · 최근 폴더) → 최근 폴더로 보내기 → 3개 파일이 상대 경로 그대로 복사(그림 바이트 동일)·완료 알림·창 닫힘 → 같은 폴더로 다시 보내면 창에 "같은 이름이 이미 있음" 오류.
 - 확인 못 한 것: "폴더 고르기…" 의 파일 선택 창(자동 조작 불가 — 같은 `value` 경로는 시험이 덮는다), 메뉴바 "문서" 메뉴 펼침(합성 이벤트로 열리지 않음 — 같은 명령을 탭 메뉴로 확인), macOS·Windows.
+
+## P3 구현 메모(LocalSend 보내기)
+
+- `plugins/localsend`: lib(`Identity` · `Lan` · `receiver`) + bin(SDK 어댑터). 코어 `localsend` 는 커밋 `2e7ef19`(2026-11-11) 고정, 기능 `discovery`(= http + multicast). 플러그인 안에 자체 tokio 런타임(본체는 여전히 비동기 런타임 없음).
+- 네트워크 수명: 공유 창이 열리면(`discover.start`) HTTPS 서버 + 기기 찾기를 띄우고, 창이 닫히고 보내는 것도 없으면 내린다 — 공유 창 밖에서는 이 PC 가 다른 기기의 LocalSend 목록에 나타나지 않는다. 서버가 필요한 까닭: 다른 기기는 우리 알림에 `POST /register` 로 답하고, 그것이 서버 이벤트로 와서 기기 목록에 들어간다.
+- 포트: 53317(표준), 이미 쓰이면(같은 PC 의 LocalSend 앱 등) 아무 포트로 띄워 그 포트를 알린다. 찾기: 멀티캐스트 알림 → 답이 없으면 내 /24 서브넷 훑기(코어 `discover_staged`).
+- 보내기: prepare-upload(받는 쪽 수락까지 기다림 — `waiting`) → 파일마다 upload(0.2 s 마다 진행). 파일 이름 = 묶음의 `rel`(`문서.assets/sub/x.svg`) — LocalSend 가 폴더를 보낼 때와 같은 꼴이라 받는 쪽에 폴더 모양이 유지된다. 403 = 거절, 401 = PIN(아직 미지원), 409 = 받는 쪽이 다른 전송 중. 받는 쪽 취소(`/cancel`)는 주소·세션을 맞춰 그 보내기만 끊는다.
+- 들어오는 전송은 거절한다(받기 = P4).
+- 기기 정체: `identity.json`(인증서·키·지문, 0600) — 지문이 매번 같아 받는 쪽의 "즐겨찾기·신뢰"가 유지된다. 별칭 `LetsView (<호스트 이름>)`, 모델 `LetsView`, 종류 Desktop.
+- 크기: 플러그인 실행 파일 7.9 MB(release, strip). 본체 바이너리에는 LocalSend 의존성이 없다.
+- 배포: install.sh·릴리스 워크플로가 folder·localsend 를 함께 넣는다. 릴리스 시험에 플러그인 시험(`plugins/localsend` cargo test)도 돈다. 라이선스 고지 `LICENSE-localsend`(LocalSend 저장소 원문 + 출처·커밋).
+
+### 검증(리눅스)
+
+- `plugins/localsend` 시험 4건(같은 PC, 실제 HTTPS, 받는 쪽 = 공식 코어 서버로 만든 수신기, 멀티캐스트 끔): 문서 + 그림(하위 폴더·한글 이름)이 같은 바이트·같은 폴더 모양으로 도착·진행 합계, 받는 쪽 거절 → Declined, 수락 대기 중 취소 → Cancelled, 기기 정체 유지·0600.
+- 격리 인스턴스 + 시험 수신기(`cargo run --example receiver`, 53317·멀티캐스트): 공유 창이 LocalSend 로 수신기를 망에서 찾음("Test Receiver · <이 PC 의 사설 IP>") → 보내기 → 3개 파일 바이트 동일·폴더 모양 유지, "보냈습니다: Test Receiver". 창을 닫으면 네트워크 내림 확인(로그). 응답 안 하는 수신기로 "받는 쪽이 수락하기를 기다리는 중…"·보내기 취소 확인.
+- 고친 결함: 플러그인이 transferId 를 돌려주기 전에 보낸 알림(대기·빨리 끝난 전송의 끝)을 화면이 버렸다 → 모아 두었다가 다시 처리.
+- **확인 못 한 것: 실제 LocalSend 앱(휴대폰·다른 PC)으로 받기** — Flutter 앱은 코어와 다른 구현이라 실기기 확인이 필요하다. PIN 을 켠 받는 쪽, macOS·Windows.

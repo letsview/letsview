@@ -1,0 +1,206 @@
+//! LetsView 공유 플러그인 "LocalSend" — share 인터페이스(api 1)를 LocalSend 로 구현한다(lib.rs 가 실제 일).
+//!
+//! - 공유 창이 열리면(discover.start) 서버·기기 찾기를 띄우고, 창이 닫히고 보내는 것도 없으면 내린다
+//!   (공유 창 밖에서는 이 PC 가 다른 기기의 LocalSend 목록에 나타나지 않게).
+//! - 대상 = 찾은 기기(id = 인증서 지문). 새 기기를 찾으면 share/targets.changed.
+//! - 보내기: 받는 쪽 수락을 기다리는 동안 progress{waiting:true}, 그 뒤 0.2 s 마다 progress, 끝나면 done.
+
+use letsview_localsend::{default_alias, describe, Identity, Item, Lan, Outcome, Transfer};
+use letsview_plugin::{run, Ctx, Error, Plugin};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+use tokio::runtime::Runtime;
+
+struct Ls {
+    rt: Runtime,
+    ident: OnceLock<Arc<Identity>>,
+    lan: Arc<Mutex<Option<Arc<Lan>>>>,
+    /// 공유 창이 열려 있는지(discover.start ~ stop)
+    open: Arc<AtomicBool>,
+    transfers: Arc<Mutex<HashMap<String, Transfer>>>,
+    seq: AtomicU64,
+}
+
+fn ko(ctx: &Ctx) -> bool {
+    ctx.locale() != "en"
+}
+
+impl Ls {
+    fn new() -> Ls {
+        Ls {
+            rt: tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("tokio 런타임"),
+            ident: OnceLock::new(),
+            lan: Arc::default(),
+            open: Arc::default(),
+            transfers: Arc::default(),
+            seq: AtomicU64::new(1),
+        }
+    }
+
+    fn lan(&self, ctx: &Arc<Ctx>) -> Result<Arc<Lan>, Error> {
+        let mut g = self.lan.lock().unwrap();
+        if let Some(l) = g.as_ref() {
+            return Ok(l.clone());
+        }
+        let ident = self.ident.get().cloned().ok_or("초기화 전")?;
+        let c = ctx.clone();
+        let l = self
+            .rt
+            .block_on(Lan::start(ident, localsend_port(), true, move |_d| c.notify("share/targets.changed", Value::Null)))
+            .map_err(|e| Error::new(format!("LocalSend 를 시작하지 못함: {e:#}")))?;
+        eprintln!("LocalSend 시작: 포트 {}", l.port);
+        let l = Arc::new(l);
+        *g = Some(l.clone());
+        Ok(l)
+    }
+
+    /// 창도 닫혔고 보내는 것도 없으면 네트워크를 내린다
+    fn maybe_stop(lan: &Mutex<Option<Arc<Lan>>>, open: &AtomicBool, transfers: &Mutex<HashMap<String, Transfer>>, rt: &tokio::runtime::Handle) {
+        if open.load(Ordering::SeqCst) || !transfers.lock().unwrap().is_empty() {
+            return;
+        }
+        if let Some(l) = lan.lock().unwrap().take() {
+            rt.spawn(async move {
+                l.stop().await;
+                eprintln!("LocalSend 멈춤");
+            });
+        }
+    }
+
+    fn targets(&self) -> Value {
+        let Some(l) = self.lan.lock().unwrap().clone() else { return json!([]) };
+        let mut v: Vec<Value> = l
+            .devices()
+            .iter()
+            .map(|d| json!({"id": d.device.fingerprint, "name": d.device.alias, "kind": "device", "detail": describe(d)}))
+            .collect();
+        v.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+        Value::Array(v)
+    }
+
+    fn send(&self, ctx: &Arc<Ctx>, p: Value) -> Result<Value, Error> {
+        let target = p["target"].as_str().ok_or_else(|| Error::invalid("target 이 없음"))?.to_string();
+        let lan = self.lan(ctx)?;
+        let device = lan
+            .devices()
+            .into_iter()
+            .find(|d| d.device.fingerprint == target)
+            .ok_or_else(|| Error::new(if ko(ctx) { "그 기기를 찾을 수 없음 — 목록을 다시 보세요" } else { "Device not found — check the list again" }))?;
+        let items: Vec<Item> = p["items"]
+            .as_array()
+            .ok_or_else(|| Error::invalid("items 가 없음"))?
+            .iter()
+            .map(|it| {
+                Ok(Item {
+                    path: it["path"].as_str().ok_or_else(|| Error::invalid("items[].path 가 없음"))?.into(),
+                    rel: it["rel"].as_str().ok_or_else(|| Error::invalid("items[].rel 가 없음"))?.into(),
+                    mime: it["mime"].as_str().unwrap_or("application/octet-stream").into(),
+                })
+            })
+            .collect::<Result<_, Error>>()?;
+        if items.is_empty() {
+            return Err(Error::invalid("보낼 파일이 없음"));
+        }
+        let total: u64 = items.iter().map(|i| std::fs::metadata(&i.path).map(|m| m.len()).unwrap_or(0)).sum();
+        let id = format!("localsend-{}", self.seq.fetch_add(1, Ordering::SeqCst));
+        let t = Transfer::default();
+        self.transfers.lock().unwrap().insert(id.clone(), t.clone());
+
+        let (ctx, transfers, lan_slot, open, handle) = (ctx.clone(), self.transfers.clone(), self.lan.clone(), self.open.clone(), self.rt.handle().clone());
+        let alias = device.device.alias.clone();
+        let tid = id.clone();
+        self.rt.spawn(async move {
+            ctx.notify("share/progress", json!({"transferId": tid, "sentBytes": 0, "totalBytes": total, "waiting": true}));
+            // 진행 알림 — 수락 뒤 0.2 s 마다
+            let ticker = {
+                let (ctx, t, tid) = (ctx.clone(), t.clone(), tid.clone());
+                tokio::spawn(async move {
+                    let mut last = u64::MAX;
+                    loop {
+                        tokio::time::sleep(Duration::from_millis(200)).await;
+                        let acc = t.accepted_bytes.load(Ordering::Relaxed);
+                        let sent = t.sent.load(Ordering::Relaxed);
+                        if acc > 0 && sent != last {
+                            ctx.notify("share/progress", json!({"transferId": tid, "sentBytes": sent, "totalBytes": acc}));
+                            last = sent;
+                        }
+                    }
+                })
+            };
+            let r = lan.send(&device, &items, &t).await;
+            ticker.abort();
+            let done = match r {
+                Ok(Outcome::Sent { accepted, offered }) => {
+                    let acc = t.accepted_bytes.load(Ordering::Relaxed);
+                    ctx.notify("share/progress", json!({"transferId": tid, "sentBytes": acc, "totalBytes": acc}));
+                    json!({"transferId": tid, "ok": true, "dest": alias, "accepted": accepted, "offered": offered})
+                }
+                Ok(Outcome::Declined) => json!({"transferId": tid, "ok": false, "declined": true}),
+                Ok(Outcome::Cancelled) => json!({"transferId": tid, "ok": false, "cancelled": true}),
+                Ok(Outcome::CancelledByPeer) => json!({"transferId": tid, "ok": false, "error": "받는 쪽이 취소했습니다"}),
+                Err(e) => json!({"transferId": tid, "ok": false, "error": e}),
+            };
+            ctx.notify("share/done", done);
+            transfers.lock().unwrap().remove(&tid);
+            Ls::maybe_stop(&lan_slot, &open, &transfers, &handle);
+        });
+        Ok(json!({"transferId": id, "totalBytes": total}))
+    }
+}
+
+/// 서버 포트 — 기본 53317(LocalSend 표준). 시험용으로 LETSVIEW_LOCALSEND_PORT 로 바꿀 수 있다
+fn localsend_port() -> u16 {
+    std::env::var("LETSVIEW_LOCALSEND_PORT").ok().and_then(|v| v.parse().ok()).unwrap_or(letsview_localsend::localsend::multicast::DEFAULT_PORT)
+}
+
+impl Plugin for Ls {
+    fn initialize(&self, ctx: &Arc<Ctx>) -> Result<(), Error> {
+        let ident = Identity::load_or_create(&ctx.data_dir(), default_alias()).map_err(|e| Error::new(format!("기기 정체를 만들지 못함: {e:#}")))?;
+        eprintln!("LocalSend 기기: {} ({}…)", ident.alias, &ident.fingerprint[..12.min(ident.fingerprint.len())]);
+        let _ = self.ident.set(Arc::new(ident));
+        Ok(())
+    }
+
+    fn call(&self, ctx: &Arc<Ctx>, method: &str, params: Value) -> Result<Value, Error> {
+        match method {
+            "share/discover.start" => {
+                self.open.store(true, Ordering::SeqCst);
+                let lan = self.lan(ctx)?;
+                let c = ctx.clone();
+                self.rt.spawn(async move {
+                    lan.discover().await;
+                    c.notify("share/targets.changed", Value::Null);
+                });
+                Ok(json!(true))
+            }
+            "share/discover.stop" => {
+                self.open.store(false, Ordering::SeqCst);
+                Ls::maybe_stop(&self.lan, &self.open, &self.transfers, self.rt.handle());
+                Ok(json!(true))
+            }
+            "share/targets" => Ok(self.targets()),
+            "share/send" => self.send(ctx, params),
+            "share/cancel" => {
+                let id = params["transferId"].as_str().unwrap_or("");
+                Ok(json!(self.transfers.lock().unwrap().get(id).map(|t| t.cancel.cancel()).is_some()))
+            }
+            _ => Err(Error::not_found(method)),
+        }
+    }
+
+    fn shutdown(&self, _ctx: &Arc<Ctx>) {
+        for t in self.transfers.lock().unwrap().values() {
+            t.cancel.cancel();
+        }
+        if let Some(l) = self.lan.lock().unwrap().take() {
+            self.rt.block_on(l.stop());
+        }
+    }
+}
+
+fn main() {
+    run(Ls::new(), &["share"]);
+}
