@@ -1863,15 +1863,26 @@ impl plugin::Sink for PluginSink {
     }
 }
 
-/// 찾을 위치(앞이 이김): LETSVIEW_PLUGINS(개발용, OS 경로 구분자로 여럿) → 데이터 폴더 plugins(사용자 설치) → 앱 리소스 plugins(함께 배포)
+/// 찾을 위치(앞이 이김): LETSVIEW_PLUGINS(개발용, OS 경로 구분자로 여럿) → 데이터 폴더 plugins(사용자 설치) → 함께 배포.
+/// 함께 배포 = 앱 리소스 plugins(deb: /usr/lib/LetsView/plugins) · 실행 파일 기준 ../lib/letsview/plugins(install.sh: ~/.local/lib/letsview/plugins)
 fn plugin_roots(app: &tauri::AppHandle) -> Vec<(PathBuf, plugin::registry::Source)> {
     use plugin::registry::Source;
     let mut v: Vec<(PathBuf, Source)> = std::env::var_os("LETSVIEW_PLUGINS")
         .map(|s| std::env::split_paths(&s).map(|p| (p, Source::Dev)).collect())
         .unwrap_or_default();
     v.push((user_plugin_dir(), Source::User));
+    let mut bundled = Vec::new();
     if let Ok(r) = app.path().resource_dir() {
-        v.push((r.join("plugins"), Source::Bundled));
+        bundled.push(r.join("plugins"));
+    }
+    if let Some(bin) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
+        bundled.push(bin.join("..").join("lib").join("letsview").join("plugins"));
+    }
+    for b in bundled {
+        let b = fs::canonicalize(&b).unwrap_or(b);
+        if !v.iter().any(|(p, _)| *p == b) {
+            v.push((b, Source::Bundled));
+        }
     }
     v
 }
@@ -1933,10 +1944,46 @@ fn plugin_call(cap: String, id: String, method: String, params: serde_json::Valu
     if !method.starts_with(&format!("{cap}/")) {
         return Err(format!("{cap} 인터페이스의 메서드가 아님: {method}"));
     }
+    if method == "share/send" {
+        return Err("share/send 는 share_send 로 — 보낼 파일은 본체가 정한다".into());
+    }
     if !host.providers(&cap).iter().any(|p| p.id == id) {
         return Err(format!("{id} 는 {cap} 를 제공하지 않거나 꺼져 있음"));
     }
     host.call(&id, &method, params, None)
+}
+
+// ── 공유(share 인터페이스, plugin::share) ──
+// 보낼 파일 묶음은 본체가 문서 경로로 만든다 — 화면은 문서 경로와 받는 곳만 고른다.
+
+fn doc_bundle(path: &str) -> Result<Vec<plugin::share::Item>, String> {
+    let p = fs::canonicalize(path).map_err(|e| format!("파일이 없음: {path} ({e})"))?;
+    let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    if doc_kind(&name).is_none() {
+        return Err(format!("공유할 수 있는 문서가 아님: {name}"));
+    }
+    plugin::share::bundle(&p, assets_of(&p).as_deref())
+}
+
+/// 공유 창에 보일 묶음: [{rel, size}] + 합계
+#[tauri::command(async)]
+fn share_bundle(path: String) -> Result<serde_json::Value, String> {
+    let items = doc_bundle(&path)?;
+    let total: u64 = items.iter().map(|i| i.size).sum();
+    Ok(serde_json::json!({
+        "items": items.iter().map(|i| serde_json::json!({"rel": i.rel, "size": i.size})).collect::<Vec<_>>(),
+        "totalBytes": total,
+    }))
+}
+
+/// 보내기 — 묶음을 만들어 플러그인의 share/send 로. 돌려받는 값: {transferId, …}(진행·끝은 plugin://event)
+#[tauri::command(async)]
+fn share_send(id: String, target: String, value: Option<String>, path: String, note: Option<String>, host: State<plugin::Host>) -> Result<serde_json::Value, String> {
+    if !host.providers("share").iter().any(|p| p.id == id) {
+        return Err(format!("{id} 는 share 를 제공하지 않거나 꺼져 있음"));
+    }
+    let items = doc_bundle(&path)?;
+    host.call(&id, "share/send", serde_json::json!({"target": target, "value": value, "items": items, "note": note}), None)
 }
 
 fn main() {
@@ -2008,7 +2055,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             list_docs, search, render_md, save_asset, copy_asset, export_file, find_js, render_md_text, open_with, initial_path, platform_info, watch_status,
             read_text, write_text, create_doc, discard_blank, move_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, doc_assets, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts, external_doc, app_info, suggest_name, docs_at, sync_ui_state, md_page,
-            plugins_list, plugins_rescan, plugin_set_enabled, plugins_open_dir, plugin_providers, plugin_call
+            plugins_list, plugins_rescan, plugin_set_enabled, plugins_open_dir, plugin_providers, plugin_call, share_bundle, share_send
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

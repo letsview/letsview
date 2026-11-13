@@ -179,6 +179,9 @@ dialog .btns{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
 
 dialog .err{color:var(--bad);font-size:12px;min-height:1em;margin-top:6px}
 dialog .note{color:var(--mut);font-size:12px;margin-top:6px}
+#dlg-share .sh-targets{display:flex;flex-direction:column;gap:4px;max-height:260px;overflow-y:auto;overflow-x:hidden;margin:4px 0 8px}
+#dlg-share .sh-t{text-align:left;padding:7px 10px;display:block;width:100%;flex:none;white-space:normal;height:auto} #dlg-share .sh-t small{display:block;color:var(--mut);font-size:12px;margin-top:2px;word-break:break-all}
+#dlg-share .sh-t.on{border-color:var(--accf);outline:1px solid var(--accf)} #dlg-share .sh-t.on small{color:inherit;opacity:.85} #dlg-share progress{width:100%;margin-top:4px} #dlg-share #sh-msg.err{color:var(--bad);font-size:12px;margin-top:6px}
 .settings{position:absolute;inset:0;overflow:auto;background:var(--bg)}
 .settings .in{max-width:960px;margin:0 auto;padding:22px 24px 60px}
 .settings .sfind{position:sticky;top:0;z-index:5;background:var(--bg);padding:6px 0 4px;margin:0 0 4px} .settings .sq{width:100%} .settings .snone{color:var(--mut);font-size:13px;padding:24px 4px}
@@ -333,6 +336,13 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
   <div class="btns"><button id="pr-no">취소</button><button class="pri" id="pr-ok">확인</button></div></dialog>
 <dialog id="dlg-ask"><h3 id="ask-title">확인</h3><p id="ask-msg"></p>
   <div class="btns"><button id="ask-no">취소</button><button class="pri" id="ask-yes">확인</button></div></dialog>
+<dialog id="dlg-share"><h3 id="sh-title">공유</h3>
+  <div class="row" id="sh-prov-row"><label for="sh-prov" style="flex:0 0 auto;align-self:center">보내는 방법</label><select id="sh-prov"></select></div>
+  <p class="note" id="sh-files"></p>
+  <label>받는 곳</label><div id="sh-targets" class="sh-targets" role="listbox"></div>
+  <div id="sh-prog" hidden><progress id="sh-bar" max="1" value="0"></progress><div id="sh-pmsg" class="note"></div></div>
+  <div id="sh-msg" class="note"></div>
+  <div class="btns"><button id="sh-close">닫기</button><button class="pri" id="sh-send" disabled>보내기</button></div></dialog>
 <div id="toast"></div>
 <!-- 명령 팔레트(Ctrl+Shift+P) -->
 <div id="palette" hidden><input id="pq" type="text" autocomplete="off" spellcheck="false"><div id="palitems"></div></div>
@@ -344,4 +354,5 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 <script src="keys.js"></script>
 <script src="plugins.js"></script>
 <script src="app.js"></script>
+<script src="share.js"></script>
 </body></html>

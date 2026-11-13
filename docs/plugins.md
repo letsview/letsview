@@ -1,7 +1,7 @@
 # 플러그인 계층 (설계)
 
 LetsView 본체 밖에서 기능을 더하는 구조다. 첫 쓰임은 **공유(share)** 이고, 첫 구현은 LocalSend 플러그인이다.
-**구현 상태: P1(플러그인 호스트) 완료** — 공유 인터페이스(P2)부터는 설계 단계다. 단계 표 참고.
+**구현 상태: P1(플러그인 호스트)·P2(공유 인터페이스·공유 창·폴더로 보내기) 완료** — LocalSend(P3)부터는 설계 단계다. 단계 표 참고.
 
 ## 목표
 
@@ -90,9 +90,9 @@ LetsView 본체 밖에서 기능을 더하는 구조다. 첫 쓰임은 **공유(
 | 메서드 | 방향 | 내용 |
 |---|---|---|
 | `share/discover.start` · `share/discover.stop` | 호스트→ | 대상 찾기 시작·끝(공유 창을 열고 닫을 때) |
-| `share/targets` | 호스트→ | 지금 대상 목록 `[{id, name, kind, detail}]` — `kind`: `device`(기기) · `link`(브라우저 링크 등) |
+| `share/targets` | 호스트→ | 지금 대상 목록 `[{id, name, kind, detail, ask?}]` — `kind`: `device`(기기) · `link`(브라우저 링크 등) · `folder`. `ask: "directory"` 면 화면이 폴더를 물어 `send` 의 `value` 로 넘긴다 |
 | `share/targets.changed` | →호스트 알림 | 목록이 바뀜(새 기기 발견·사라짐) |
-| `share/send` | 호스트→ | `{target, items: [{path, rel, size, mime}], note}` → `{transferId}` |
+| `share/send` | 호스트→ | `{target, value?, items: [{path, rel, size, mime}], note}` → `{transferId, totalBytes}`. 시작할 수 없으면(이름 충돌·폴더 없음 등) 바로 오류 |
 | `share/progress` | →호스트 알림 | `{transferId, sentBytes, totalBytes, file}` |
 | `share/done` | →호스트 알림 | `{transferId, ok, error?, declined?}` — 상대가 거절한 경우 `declined` |
 | `share/cancel` | 호스트→ | `{transferId}` |
@@ -158,7 +158,7 @@ Tauri 명령(화면용): `plugins_list` · `plugin_set_enabled` · `share_provid
 | 단계 | 내용 | 확인 |
 |---|---|---|
 | P1 ✅ | 플러그인 호스트: 매니페스트·탐색·프로세스·RPC, 플러그인 목록(설정 창) | 시험용 echo 플러그인으로 시작·응답·죽음·재시작·제한 시간 |
-| P2 | `share` 인터페이스 + 공유 창 + **폴더로 보내기** 플러그인(참조 구현·시험용) | 문서 + 이미지 묶음이 상대 경로 그대로 복사됨 |
+| P2 ✅ | `share` 인터페이스 + 공유 창 + **폴더로 보내기** 플러그인(참조 구현·시험용) | 문서 + 이미지 묶음이 상대 경로 그대로 복사됨 |
 | P3 | LocalSend 플러그인 보내기 | 휴대폰·PC 의 LocalSend 앱으로 실제 전송, 본체·플러그인 크기 측정 |
 | P4 | 받기(수락 창·inbox·목록 반영) | LocalSend 앱에서 보낸 파일 수신, 경로 탈출 시도 거부 |
 
@@ -181,3 +181,17 @@ Tauri 명령(화면용): `plugins_list` · `plugin_set_enabled` · `share_provid
 - `cargo test` 47건(플러그인 13건): 매니페스트 검증(id·폴더·API 판·경로 탈출·실행 권한), 위치 우선순위·깨진 매니페스트, RPC 파싱, 실제 echo 프로세스로 왕복·알림·플러그인→호스트 요청·stderr 로그·초기화 값, 제한 시간 뒤 정상 호출, 비정상 종료 → 다시 실행 → 1 분 3회 멈춤 → 다시 켜면 풀림, 끄기·사용자 설치 기본 꺼짐, 정상 종료는 비정상으로 세지 않음, 설정 되돌리기. 8회 연속 통과.
 - 격리 인스턴스(LETSVIEW_MULTI · 별도 XDG 폴더): 설정 표에 오류(깨진 매니페스트)·실행 중(startup)·꺼짐(사용자 설치) 표시, 사용자 설치 켜기 확인 창 → 저장, 실행 중 플러그인 끄기 → 프로세스 정상 종료·설정 저장.
 - macOS·Windows 는 확인하지 않았다(Windows 콘솔 창 숨김은 `platform::tools::command_at` 이 맡는다).
+
+## P2 구현 메모
+
+- 본체 `plugin/share.rs`: 묶음 = 문서 + `<이름>.assets/` 아래 전부(정렬, `rel` 은 `/`), 확장자로 MIME. 명령 `share_bundle`(창에 보일 목록·합계) · `share_send`(묶음을 본체가 만들어 `share/send`). 화면이 `plugin_call` 로 `share/send` 를 직접 부르는 것은 막는다.
+- 화면 `ui/share.js`(LVShare): 제공자 고르기(둘 이상일 때만 보임, 마지막 고른 것 기억) → `discover.start` → 대상 목록(`targets.changed` 로 갱신) → 보내기 → 진행 막대 → 끝나면 알림·창 닫음. 보내는 중 닫기/Esc = 취소. 진입: 문서 메뉴·탭 메뉴·목록 메뉴 "공유…", Ctrl+Shift+S, 명령 팔레트. 제공자가 없으면 메뉴에서 감춘다.
+- 플러그인 SDK `plugins/sdk`(letsview-plugin): `Plugin` 트레이트(initialize·call·shutdown) + `run`. 요청마다 스레드, `Arc<Ctx>` 로 알림·호스트에 묻기. 폴더·LocalSend 플러그인이 쓴다(echo 는 SDK 없이 프로토콜을 직접 보여 주는 예).
+- **폴더로 보내기** `plugins/folder`: 대상 = "폴더 고르기…"(ask=directory) + 최근 폴더 5개(플러그인 데이터 폴더 `recent.json`). 같은 이름이 하나라도 있으면 시작 전에 거절(덮어쓰지 않음), 경로 탈출 `rel` 거부, 256 KB 조각 복사·진행 알림 0.1 s 간격, 취소·실패 시 이번에 만든 파일·폴더만 지운다.
+- 함께 배포: 앱이 찾는 곳은 리소스 `plugins/`(deb: `/usr/lib/LetsView/plugins`)와 실행 파일 기준 `../lib/letsview/plugins`(install.sh: `~/.local/lib/letsview/plugins`). 플러그인은 tauri.conf 가 아니라 릴리스 워크플로(`--config` 로 resources)와 install.sh 에서만 넣는다 — tauri.conf 에 두면 플러그인을 빌드하지 않은 `cargo build/test` 가 깨진다.
+
+### 검증(리눅스)
+
+- `cargo test` 51건(플러그인 17건): 묶음(문서·하위 폴더 그림·`/` 상대 경로·MIME), 폴더 플러그인 실제 프로세스로 복사·진행 끝값·최근 폴더 → 같은 폴더 재전송 거절, 경로 탈출·폴더 미선택·없는 폴더 거부, 복사 중 취소 → 만든 파일·폴더 정리. 3회 연속 통과.
+- 격리 인스턴스: 탭 메뉴 "공유… Ctrl+Shift+S" → 공유 창(문서 1개 + 딸린 파일 2개 · 733 B, 대상 = 폴더 고르기… · 최근 폴더) → 최근 폴더로 보내기 → 3개 파일이 상대 경로 그대로 복사(그림 바이트 동일)·완료 알림·창 닫힘 → 같은 폴더로 다시 보내면 창에 "같은 이름이 이미 있음" 오류.
+- 확인 못 한 것: "폴더 고르기…" 의 파일 선택 창(자동 조작 불가 — 같은 `value` 경로는 시험이 덮는다), 메뉴바 "문서" 메뉴 펼침(합성 이벤트로 열리지 않음 — 같은 명령을 탭 메뉴로 확인), macOS·Windows.

@@ -1,0 +1,13 @@
+[package]
+name = "letsview-folder"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "LetsView share plugin — copy a document and its images to a folder (USB drive, shared folder)"
+publish = false
+
+[workspace]
+
+[dependencies]
+letsview-plugin = { path = "../sdk" }
+serde_json = "1"

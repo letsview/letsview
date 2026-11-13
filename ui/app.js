@@ -1569,6 +1569,7 @@ function listMenuItems(d) {
     "-",
     [tx("담긴 폴더 열기"), "", () => openWith("folder", fake)],
     [tx("다른 앱으로 열기"), "", null, false, openWithItems(fake, false)],
+    ...(LVShare.available() ? [[tx("공유…"), "Ctrl+Shift+S", () => LVShare.open(d)]] : []),
     "-",
     [tx("이름 바꾸기…"), "F2", () => renameDoc(d), !!t?.dirty],
     [tx("이름·위치 정하기…"), "", () => openPlaceDlg(d), !!d.external],
@@ -1837,6 +1838,7 @@ function tabMenuItems(t) {
     "-",
     [tx("담긴 폴더 열기"), "", () => openWith("folder", t), !live],
     [tx("다른 앱으로 열기"), "", null, !live, openWithItems(t, false)],
+    ...(LVShare.available() ? [[tx("공유…"), "Ctrl+Shift+S", () => LVShare.open(t.doc), !live]] : []),
     "-",
     [tx("왼쪽으로 옮기기"), "", () => moveTab(t, -1), i === 0],
     [tx("오른쪽으로 옮기기"), "", () => moveTab(t, 1), i === TABS.length - 1],
@@ -2313,6 +2315,7 @@ const MENU = {
   open_folder: () => openWith("folder"),
   open_code: () => openWith("code"),
   open_browser: () => openWith("browser"),
+  share: () => { const t = docTab(); if (t && !t.gone && LVShare.available()) LVShare.open(t.doc); },
   reload_tab: () => { const t = activeTab(); if (t && t.mode === "view") load(t, true); },
   shortcuts: () => { renderKeys(); $("dlg-keys").showModal(); },
   palette: () => ($("palette").hidden ? palOpen("cmd") : palClose()),
@@ -2385,11 +2388,12 @@ const MENUS = [
   ["보기", [["palette", "명령 팔레트…", "Ctrl+Shift+P"], "-", ["toggle_side", "목록 보이기/숨기기", "Ctrl+B"], "-", ["tab_list", "열린 탭 목록…", "Ctrl+Shift+A"], ["next_tab", "다음 탭", "Ctrl+PageDown"], ["prev_tab", "이전 탭", "Ctrl+PageUp"], "-",
     ["zoom_in", "확대", "Ctrl+="], ["zoom_out", "축소", "Ctrl+-"], ["zoom_reset", "원래 크기", "Ctrl+0"]]],
   ["문서", [["toggle_edit", "편집 / 보기 전환", "Ctrl+E"], ["rename_cur", "이름 바꾸기…", "F2"], ["move_cur", "이름·위치 정하기…"], "-", ["bm_toggle", "책갈피 달기 / 떼기", "Ctrl+D"], ["bm_open", "책갈피 모아 보기…", "Ctrl+Shift+D"], "-", ["open_folder", "담긴 폴더 열기", "Ctrl+Shift+O"],
-    ["open_with", "다른 앱으로 열기", "", [["open_code", "VS Code", "Ctrl+Shift+E"], ["open_browser", "기본 브라우저", "Ctrl+Shift+B"]]], "-", ["reload_tab", "문서 다시 불러오기", "Ctrl+R"]]],
+    ["open_with", "다른 앱으로 열기", "", [["open_code", "VS Code", "Ctrl+Shift+E"], ["open_browser", "기본 브라우저", "Ctrl+Shift+B"]]], ["share", "공유…", "Ctrl+Shift+S"], "-", ["reload_tab", "문서 다시 불러오기", "Ctrl+R"]]],
   ["도움말", [["shortcuts", "단축키", "F1"], ["about", "LetsView 정보"]]],
 ];
 // 실험실 기능이 꺼져 있으면 메뉴에서 감출 항목(단축키·팔레트도 MENU 처리기·ok 로 막힌다)
-const MENU_HIDE = { bm_toggle: () => !labsBm(), bm_open: () => !labsBm() };
+// 공유는 share 플러그인이 켜져 있을 때만(LVShare — ui/share.js)
+const MENU_HIDE = { bm_toggle: () => !labsBm(), bm_open: () => !labsBm(), share: () => !LVShare.available() };
 function menuItems(i) {
   const out = [];
   for (const it of MENUS[i][1]) {
@@ -2415,7 +2419,7 @@ const PAL_EXTRA = {
   trash_cur: ["현재 문서 휴지통으로 옮기기…", "", () => trashDoc(docTab().doc), () => !!docTab()],
 };
 const PAL_TOP = ["new_doc", "open_doc", "open_file", "save", "trash_cur", "rename_cur", "toggle_edit", "close_tab", "reopen_tab", "find", "find_in_doc", "settings"];
-const PAL_NEEDS_DOC = new Set(["rename_cur", "move_cur", "bm_toggle", "save", "toggle_edit", "copy_path", "open_folder", "open_code", "open_browser", "reload_tab", "find_next", "find_prev"]);
+const PAL_NEEDS_DOC = new Set(["share", "rename_cur", "move_cur", "bm_toggle", "save", "toggle_edit", "copy_path", "open_folder", "open_code", "open_browser", "reload_tab", "find_next", "find_prev"]);
 function palCommands() {
   const byId = new Map(Object.entries(PAL_EXTRA).map(([id, [l, ac, run, ok]]) => [id, { id, l, ac, run, ok }]));
   for (const [, items] of MENUS)

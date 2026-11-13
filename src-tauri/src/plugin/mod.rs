@@ -13,6 +13,7 @@ pub mod manifest;
 pub mod process;
 pub mod registry;
 pub mod rpc;
+pub mod share;
 
 use process::{ExitInfo, Hooks, Proc};
 use registry::{Found, Source};
@@ -333,47 +334,55 @@ fn info(st: &State, f: &Found) -> PluginInfo {
 }
 
 #[cfg(test)]
-mod tests {
-    //! 실제 프로세스로 시험한다 — plugins/echo 를 빌드해 임시 폴더에 플러그인으로 놓는다.
+pub(crate) mod tests {
+    //! 실제 프로세스로 시험한다 — plugins/<이름> 을 빌드해 임시 폴더에 플러그인으로 놓는다.
     use super::*;
     use std::path::Path;
     use std::sync::OnceLock;
 
-    fn echo_exe() -> &'static PathBuf {
-        static EXE: OnceLock<PathBuf> = OnceLock::new();
-        EXE.get_or_init(|| {
-            let here = Path::new(env!("CARGO_MANIFEST_DIR"));
-            let target = here.join("target").join("plugin-fixtures");
-            let st = std::process::Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
-                .args(["build", "--quiet", "--manifest-path"])
-                .arg(here.join("../plugins/echo/Cargo.toml"))
-                .env("CARGO_TARGET_DIR", &target)
-                .status()
-                .expect("cargo 실행");
-            assert!(st.success(), "plugins/echo 빌드 실패");
-            target.join("debug").join(format!("letsview-echo{}", std::env::consts::EXE_SUFFIX))
-        })
+    /// plugins/<dir> 크레이트를 한 번 빌드하고 실행 파일 경로를 돌려준다(target/plugin-fixtures 공유)
+    fn build_plugin(dir: &str, bin: &str) -> PathBuf {
+        static BUILT: OnceLock<Mutex<HashMap<String, PathBuf>>> = OnceLock::new();
+        let mut built = BUILT.get_or_init(Default::default).lock().unwrap();
+        if let Some(p) = built.get(dir) {
+            return p.clone();
+        }
+        let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let target = here.join("target").join("plugin-fixtures");
+        let st = std::process::Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
+            .args(["build", "--quiet", "--manifest-path"])
+            .arg(here.join("../plugins").join(dir).join("Cargo.toml"))
+            .env("CARGO_TARGET_DIR", &target)
+            .status()
+            .expect("cargo 실행");
+        assert!(st.success(), "plugins/{dir} 빌드 실패");
+        let exe = target.join("debug").join(format!("{bin}{}", std::env::consts::EXE_SUFFIX));
+        built.insert(dir.into(), exe.clone());
+        exe
     }
 
-    /// 시험마다 따로 쓰는 플러그인 폴더(root/echo/{plugin.json, bin/letsview-echo})
-    fn fixture(tag: &str) -> PathBuf {
+    /// 시험마다 따로 쓰는 플러그인 폴더: root/<dir>/{plugin.json, bin/<bin>}
+    pub(crate) fn fixture(tag: &str, plugins: &[(&str, &str)]) -> PathBuf {
         let root = std::env::temp_dir().join(format!("lv-plugin-{}-{tag}", std::process::id()));
-        let d = root.join("echo");
-        std::fs::create_dir_all(d.join("bin")).unwrap();
-        std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins/echo/plugin.json"), d.join("plugin.json")).unwrap();
-        // 복사 대신 하드 링크 — 복사 중 열린 쓰기 fd 를 병렬 시험의 fork 가 물고 가면 실행이 거부된다(ETXTBSY)
-        let dst = d.join("bin").join(format!("letsview-echo{}", std::env::consts::EXE_SUFFIX));
-        let _ = std::fs::remove_file(&dst);
-        if std::fs::hard_link(echo_exe(), &dst).is_err() {
-            std::fs::copy(echo_exe(), &dst).unwrap();
+        for (dir, bin) in plugins {
+            let d = root.join(dir);
+            std::fs::create_dir_all(d.join("bin")).unwrap();
+            std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins").join(dir).join("plugin.json"), d.join("plugin.json")).unwrap();
+            // 복사 대신 하드 링크 — 복사 중 열린 쓰기 fd 를 병렬 시험의 fork 가 물고 가면 실행이 거부된다(ETXTBSY)
+            let exe = build_plugin(dir, bin);
+            let dst = d.join("bin").join(format!("{bin}{}", std::env::consts::EXE_SUFFIX));
+            let _ = std::fs::remove_file(&dst);
+            if std::fs::hard_link(&exe, &dst).is_err() {
+                std::fs::copy(&exe, &dst).unwrap();
+            }
         }
         root
     }
 
     #[derive(Default)]
-    struct TestSink {
-        events: Mutex<Vec<(String, Value)>>,
-        logs: Mutex<Vec<String>>,
+    pub(crate) struct TestSink {
+        pub(crate) events: Mutex<Vec<(String, Value)>>,
+        pub(crate) logs: Mutex<Vec<String>>,
     }
     impl Sink for TestSink {
         fn event(&self, _plugin: &str, method: &str, params: Value) {
@@ -392,7 +401,7 @@ mod tests {
     }
 
     fn host(tag: &str, source: Source) -> (Host, Arc<TestSink>) {
-        let root = fixture(tag);
+        let root = fixture(tag, &[("echo", "letsview-echo")]);
         let sink = Arc::new(TestSink::default());
         let mut opt = Options::new(vec![(root.clone(), source)], root.join("_data"), json!({"name": "test"}));
         opt.stop_grace = Duration::from_secs(1);
@@ -403,8 +412,8 @@ mod tests {
         h.list().into_iter().find(|p| p.id == "echo").unwrap().state
     }
 
-    /// 프로세스 종료 처리(다른 스레드)가 끝날 때까지
-    fn wait_until(mut f: impl FnMut() -> bool) {
+    /// 다른 스레드(종료 처리·알림)가 따라올 때까지
+    pub(crate) fn wait_until(mut f: impl FnMut() -> bool) {
         let t = Instant::now();
         while !f() {
             assert!(t.elapsed() < Duration::from_secs(5), "시간 초과");

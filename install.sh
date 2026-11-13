@@ -4,6 +4,14 @@ set -euo pipefail
 cd "$(dirname "$0")"
 (cd src-tauri && cargo build --release)
 install -Dm755 src-tauri/target/release/letsview "$HOME/.local/bin/letsview"
+# 함께 배포하는 플러그인(docs/plugins.md) — 앱이 실행 파일 기준 ../lib/letsview/plugins 에서 찾는다
+SHIP_PLUGINS="folder"
+for id in $SHIP_PLUGINS; do
+  ./plugins/build.sh "$id"
+  rm -rf "$HOME/.local/lib/letsview/plugins/$id"
+  mkdir -p "$HOME/.local/lib/letsview/plugins"
+  cp -r "plugins/dist/$id" "$HOME/.local/lib/letsview/plugins/$id"
+done
 for s in 128 256 512; do
   python3 -c "from PIL import Image; Image.open('src-tauri/icons/icon.png').resize(($s,$s)).save('/tmp/lv-icon-$s.png')"
   install -Dm644 "/tmp/lv-icon-$s.png" "$HOME/.local/share/icons/hicolor/${s}x${s}/apps/letsview.png"

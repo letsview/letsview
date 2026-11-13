@@ -1,0 +1,12 @@
+[package]
+name = "letsview-plugin"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Helper for writing LetsView plugins (line-delimited JSON-RPC over stdio)"
+publish = false
+
+[workspace]
+
+[dependencies]
+serde_json = "1"
