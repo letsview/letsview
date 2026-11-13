@@ -577,6 +577,66 @@ fn html_to_text(html: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// 문서 폴더 안 파일 하나 → 목록 항목. 형식·제외 이름·그림 폴더·크기 제한을 넘지 못하면 None(목록에 안 넣는다)
+fn doc_entry(path: &Path, root_name: &str, root: &Path, conf: &Config, max_size: u64) -> Option<Doc> {
+    let name = path.file_name()?.to_string_lossy().to_string();
+    let kind = doc_kind(&name)?;
+    if !conf.formats.iter().any(|f| f == kind) || excluded(&name, conf) || (kind == "image" && in_assets_dir(path)) {
+        return None;
+    }
+    let meta = fs::metadata(path).ok().filter(|m| m.is_file())?;
+    let limit = if kind == "pdf" { conf.max_pdf_mb * 1024 * 1024 } else { max_size };
+    if meta.len() > limit {
+        return None;
+    }
+    let mtime = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+    let (title, info) = title_info(path, kind, mtime, &name);
+    Some(Doc {
+        path: path.to_string_lossy().into_owned(),
+        root: root_name.to_string(),
+        rel: platform::paths::rel_slash(path.strip_prefix(root).unwrap_or(path)),
+        kind: kind.into(),
+        title,
+        mtime,
+        size: meta.len(),
+        info,
+        external: false,
+        auto: is_auto_name(&name),
+    })
+}
+
+/// 경로 하나를 목록 규칙으로 다시 본다 — 켜 둔 문서 폴더 순서대로 처음 담는 폴더(scan 의 중복 제거와 같음),
+/// 그 사이 폴더 이름이 제외 대상이면 목록 밖. 없거나 목록 밖이면 None.
+fn doc_for_path(path: &Path, conf: &Config) -> Option<Doc> {
+    let max_size = conf.max_size_mb * 1024 * 1024;
+    for (root_name, root) in active_roots(conf) {
+        let Ok(rel) = path.strip_prefix(&root) else { continue };
+        let parent_excluded = rel
+            .parent()
+            .map(|d| d.components().any(|c| excluded(&c.as_os_str().to_string_lossy(), conf)))
+            .unwrap_or(false);
+        if parent_excluded {
+            return None;
+        }
+        return doc_entry(path, &root_name, &root, conf, max_size);
+    }
+    None
+}
+
+#[derive(serde::Serialize)]
+struct DocAt {
+    path: String,
+    /// None = 목록에서 빠짐(지움·옮김·제외)
+    doc: Option<Doc>,
+}
+
+/// 감시기가 알려 준 경로만 다시 본다 — 목록 전체를 다시 훑지 않는다(docs-changed 의 paths)
+#[tauri::command(async)]
+fn docs_at(paths: Vec<String>) -> Vec<DocAt> {
+    let conf = cfg();
+    paths.into_iter().map(|p| { let doc = doc_for_path(Path::new(&p), &conf); DocAt { path: p, doc } }).collect()
+}
+
 fn scan() -> Vec<Doc> {
     let conf = cfg();
     let max_size = conf.max_size_mb * 1024 * 1024;
@@ -588,38 +648,13 @@ fn scan() -> Vec<Doc> {
             .into_iter()
             .filter_entry(|e| !(e.file_type().is_dir() && e.depth() > 0 && excluded(&e.file_name().to_string_lossy(), &conf)));
         for e in walker.flatten() {
-            if !e.file_type().is_file() {
+            if !e.file_type().is_file() || seen.contains(e.path()) {
                 continue;
             }
-            let name = e.file_name().to_string_lossy().to_string();
-            let Some(kind) = doc_kind(&name) else { continue };
-            if !conf.formats.iter().any(|f| f == kind) || excluded(&name, &conf) || (kind == "image" && in_assets_dir(e.path())) || !seen.insert(e.path().to_path_buf()) {
-                continue;
+            if let Some(d) = doc_entry(e.path(), &root_name, &root, &conf, max_size) {
+                seen.insert(e.path().to_path_buf());
+                out.push(d);
             }
-            let Ok(meta) = e.metadata() else { continue };
-            let limit = if kind == "pdf" { conf.max_pdf_mb * 1024 * 1024 } else { max_size };
-            if meta.len() > limit {
-                continue;
-            }
-            let mtime = meta
-                .modified()
-                .ok()
-                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                .map(|d| d.as_secs())
-                .unwrap_or(0);
-            let (title, info) = title_info(e.path(), kind, mtime, &name);
-            out.push(Doc {
-                path: e.path().to_string_lossy().into_owned(),
-                root: root_name.clone(),
-                rel: platform::paths::rel_slash(e.path().strip_prefix(&root).unwrap_or(e.path())),
-                kind: kind.into(),
-                title,
-                mtime,
-                size: meta.len(),
-                info,
-                external: false,
-                auto: is_auto_name(&name),
-            });
         }
     }
     out.sort_by(|a, b| b.mtime.cmp(&a.mtime));
@@ -1523,9 +1558,13 @@ fn arm_watcher(app: &tauri::AppHandle) {
 }
 
 /// 문서 폴더 아래 HTML·MD 가 생기거나 바뀌거나 지워지면 화면에 "docs-changed" 를 알린다(1 s 로 묶음).
+/// 감시 한 묶음(1 s)에서 이보다 많이 바뀌면 경로 대신 전체 다시 읽기를 알린다
+const WATCH_BATCH_MAX: usize = 300;
+
 fn start_watch_loop(app: tauri::AppHandle, rx: mpsc::Receiver<notify::Result<notify::Event>>) {
     std::thread::spawn(move || {
         let mut pending: Option<Instant> = None;
+        let mut paths: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
         loop {
             match rx.recv_timeout(Duration::from_millis(100)) {
                 Ok(Ok(ev)) => {
@@ -1536,16 +1575,26 @@ fn start_watch_loop(app: tauri::AppHandle, rx: mpsc::Receiver<notify::Result<not
                         ev.kind,
                         EventKind::Create(_) | EventKind::Remove(_) | EventKind::Modify(ModifyKind::Data(_) | ModifyKind::Name(_) | ModifyKind::Any)
                     );
-                    let relevant = changed && ev.paths.iter().any(|p| {
-                        p.file_name()
-                            .map(|n| {
-                                let n = n.to_string_lossy();
-                                !n.ends_with(".letsview-tmp") && doc_kind(&n).is_some()
+                    let docs: Vec<&PathBuf> = if changed {
+                        ev.paths
+                            .iter()
+                            .filter(|p| {
+                                p.file_name()
+                                    .map(|n| {
+                                        let n = n.to_string_lossy();
+                                        !n.ends_with(".letsview-tmp") && doc_kind(&n).is_some()
+                                    })
+                                    .unwrap_or(false)
                             })
-                            .unwrap_or(false)
-                    });
-                    if relevant && pending.is_none() {
-                        pending = Some(Instant::now());
+                            .collect()
+                    } else {
+                        Vec::new()
+                    };
+                    if !docs.is_empty() {
+                        paths.extend(docs.into_iter().map(|p| p.to_string_lossy().into_owned()));
+                        if pending.is_none() {
+                            pending = Some(Instant::now());
+                        }
                     }
                 }
                 Ok(Err(_)) => {}
@@ -1555,7 +1604,14 @@ fn start_watch_loop(app: tauri::AppHandle, rx: mpsc::Receiver<notify::Result<not
             if let Some(t) = pending {
                 if t.elapsed() >= Duration::from_secs(1) {
                     pending = None;
-                    let _ = app.emit("docs-changed", ());
+                    // 바뀐 문서 경로만 보낸다(화면은 그 항목만 다시 본다). 너무 많으면(폴더째 복사 등) 전체 다시 읽기
+                    let batch = std::mem::take(&mut paths);
+                    let payload = if batch.len() <= WATCH_BATCH_MAX {
+                        serde_json::json!({ "paths": batch })
+                    } else {
+                        serde_json::json!({ "paths": null })
+                    };
+                    let _ = app.emit("docs-changed", payload);
                 }
             }
         }
@@ -1729,7 +1785,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             list_docs, search, render_md, save_asset, copy_asset, export_file, find_js, render_md_text, open_with, initial_path, platform_info, watch_status,
-            read_text, write_text, create_doc, discard_blank, move_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, doc_assets, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts, external_doc, app_info, suggest_name
+            read_text, write_text, create_doc, discard_blank, move_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, doc_assets, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts, external_doc, app_info, suggest_name, docs_at
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -1870,6 +1926,29 @@ mod tests {
         let g = ROOT_TEST.lock().unwrap_or_else(|e| e.into_inner());
         config_lock().write().unwrap().roots = vec![RootEntry { name: "t".into(), path: fs::canonicalize(p).unwrap(), enabled: true, sync: None }];
         g
+    }
+
+    #[test]
+    fn docs_at_matches_scan() {
+        let tmp = std::env::temp_dir().join(format!("letsview-test-docsat-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("a/node_modules")).unwrap();
+        let _g = use_root(&tmp);
+        let root = fs::canonicalize(&tmp).unwrap();
+        fs::write(root.join("a/doc.md"), "# 제목\n").unwrap();
+        fs::write(root.join("a/node_modules/x.md"), "# 숨김\n").unwrap();
+        fs::write(root.join("a/old.md.bak-1"), "x").unwrap();
+        let at = |p: &Path| docs_at(vec![p.to_string_lossy().into_owned()]).pop().unwrap().doc;
+        let d = at(&root.join("a/doc.md")).expect("목록 대상");
+        assert_eq!((d.rel.as_str(), d.title.as_str(), d.root.as_str()), ("a/doc.md", "제목", "t"));
+        let listed = scan().into_iter().find(|x| x.path == d.path).expect("scan 에도");
+        assert_eq!((listed.title, listed.rel, listed.mtime), (d.title.clone(), d.rel.clone(), d.mtime), "scan 과 같은 항목");
+        assert!(at(&root.join("a/node_modules/x.md")).is_none(), "제외 폴더 안");
+        assert!(at(&root.join("a/old.md.bak-1")).is_none(), "제외 이름");
+        assert!(at(Path::new("/nonexistent/z.md")).is_none(), "문서 폴더 밖");
+        fs::remove_file(root.join("a/doc.md")).unwrap();
+        assert!(at(&root.join("a/doc.md")).is_none(), "지운 파일 = 목록에서 빠짐");
+        fs::remove_dir_all(&tmp).ok();
     }
 
     #[test]

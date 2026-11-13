@@ -1478,33 +1478,54 @@ function setWatch(state) {
 }
 
 // ── 데이터 ─────────────────────────────────────────────────────────────────
+// 열린 탭 하나를 새 목록 항목(d, 없으면 사라짐)에 맞춘다 — 바뀌었으면 다시 불러오거나 편집 글을 새로 읽는다
+async function syncTab(t, d) {
+  if (!d) { t.gone = true; return; }
+  const changed = d.mtime !== t.doc.mtime;
+  t.gone = false;
+  if (!changed) { t.doc = d; return; }
+  if (t.mode === "edit") {
+    if (d.mtime === t.base) { t.doc = d; return; } // 내가 저장한 것
+    if (t.dirty) { t.conflict = true; t.doc = d; toast(tx("'{title}' 이(가) 디스크에서 바뀌었습니다 — 저장하면 덮어씁니다", { title: d.title })); return; }
+    t.doc = d;
+    t.ed.ta.value = await invoke("read_text", { path: t.path }); // 고치지 않았으면 새 내용으로
+    t.ed.hist?.reset();
+    t.base = d.mtime;
+    preview(t);
+  } else {
+    t.doc = d;
+    load(t, true); // 열린 문서가 바뀌었으면 다시 불러온다
+  }
+}
+function afterReload(fromWatch) {
+  if (fromWatch) lastChange = new Date().toLocaleTimeString(I18N.locale(), { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  if (words().length) onQuery();
+  activate(ACTIVE);
+}
+// 전체 다시 읽기 — 시작·설정 변경·감시 묶음이 너무 클 때
 async function reload(fromWatch) {
   perfMark("reload(watch=" + !!fromWatch + ")");
   DOCS = await perfTime("list_docs", () => invoke("list_docs"));
   const byPath = new Map(DOCS.map((d) => [d.path, d]));
   for (const t of TABS) {
     if (t.special) continue;
-    const d = byPath.get(t.path) || (t.doc.external ? await docAt(t.path) : null); // 바깥 파일은 목록에 없으니 직접 다시 본다
-    if (!d) { t.gone = true; continue; }
-    const changed = d.mtime !== t.doc.mtime;
-    t.gone = false;
-    if (!changed) { t.doc = d; continue; }
-    if (t.mode === "edit") {
-      if (d.mtime === t.base) { t.doc = d; continue; } // 내가 저장한 것
-      if (t.dirty) { t.conflict = true; t.doc = d; toast(tx("'{title}' 이(가) 디스크에서 바뀌었습니다 — 저장하면 덮어씁니다", { title: d.title })); continue; }
-      t.doc = d;
-      t.ed.ta.value = await invoke("read_text", { path: t.path }); // 고치지 않았으면 새 내용으로
-      t.ed.hist?.reset();
-      t.base = d.mtime;
-      preview(t);
-    } else {
-      t.doc = d;
-      load(t, true); // 열린 문서가 바뀌었으면 다시 불러온다
-    }
+    await syncTab(t, byPath.get(t.path) || (t.doc.external ? await docAt(t.path) : null)); // 바깥 파일은 목록에 없으니 직접 다시 본다
   }
-  if (fromWatch) lastChange = new Date().toLocaleTimeString(I18N.locale(), { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-  if (words().length) onQuery();
-  activate(ACTIVE);
+  afterReload(fromWatch);
+}
+// 감시기가 알려 준 경로만 — 목록에서 그 항목만 바꿔 끼우고(Rust docs_at, 목록과 같은 규칙) 그 탭만 맞춘다
+async function reloadPaths(paths) {
+  perfMark(`reloadPaths(${paths.length})`);
+  const res = await perfTime("docs_at", () => invoke("docs_at", { paths }));
+  const changed = new Set(res.map((r) => r.path));
+  DOCS = DOCS.filter((d) => !changed.has(d.path)).concat(res.filter((r) => r.doc).map((r) => r.doc));
+  DOCS.sort((a, b) => b.mtime - a.mtime); // list_docs 와 같은 순서(최근 수정 먼저)
+  const byPath = new Map(res.map((r) => [r.path, r.doc]));
+  for (const t of TABS) {
+    if (t.special || !changed.has(t.path)) continue;
+    await syncTab(t, byPath.get(t.path) || (t.doc.external ? await docAt(t.path) : null));
+  }
+  afterReload(true);
 }
 
 // ── 이벤트 ─────────────────────────────────────────────────────────────────
@@ -2300,7 +2321,7 @@ async function doZoom(action) {
   renderStatus();
   toast(tx("배율 {p}%", { p: Math.round(ZOOM * 100) }));
 }
-listen("docs-changed", () => reload(true));
+listen("docs-changed", (e) => (Array.isArray(e.payload?.paths) ? reloadPaths(e.payload.paths) : reload(true))); // paths 없음 = 전체
 // 이미 떠 있을 때 다시 실행하면(파일 관리자에서 문서 열기 등) 그 파일을 이 창의 탭으로 연다
 listen("open-path", (e) => openPath(e.payload));
 async function openPath(p) {
