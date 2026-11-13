@@ -12,7 +12,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Mutex, OnceLock, RwLock};
-use std::time::{Duration, Instant, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{Emitter, Manager, State};
 use walkdir::WalkDir;
 
@@ -1459,11 +1459,107 @@ fn data_dir() -> PathBuf {
 
 static SYNC_BUSY: Mutex<()> = Mutex::new(());
 
+// ── 동기화 주기 실행(Rust) ─────────────────────────────────────────────
+// 종전에는 화면이 30 s 마다 주기를 보고 sync_now 를 불렀다 — 화면이 멈추거나 다시 불러오면 주기·마지막 시각이 흐트러졌다.
+// 이제 Rust 스레드가 주기를 보고 돌린다. 화면은 저장 안 된 문서(건너뛸 것)와 시간대만 알려 주고(sync_ui_state),
+// 결과는 sync-result 이벤트로 받는다(토스트·목록 다시 읽기·많은 삭제 확인은 화면).
+#[derive(Default)]
+struct SyncSched {
+    /// 폴더 이름 → 마지막 성공 시각(unix 초). 손으로 한 동기화도 남긴다
+    last: HashMap<String, u64>,
+    /// 편집 중 저장 안 된 문서(절대 경로) — 동기화에서 건너뛴다
+    dirty: Vec<String>,
+    /// 화면의 시간대(분, UTC 기준 동쪽 +) — 충돌 사본 이름의 현지 시각
+    tz_offset_min: i32,
+    /// 화면이 한 번이라도 상태를 알려 줬는가(이벤트를 받을 준비) — 그 전에는 돌리지 않는다
+    ui_ready: bool,
+}
+fn sched() -> std::sync::MutexGuard<'static, SyncSched> {
+    static S: OnceLock<Mutex<SyncSched>> = OnceLock::new();
+    S.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+}
+fn now_secs() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+const SYNC_TICK_S: u64 = 30;
+
+/// 화면 → Rust: 저장 안 된 문서 목록과 시간대(바뀔 때마다)
+#[tauri::command]
+fn sync_ui_state(dirty: Vec<String>, tz_offset_min: i32) {
+    let mut s = sched();
+    s.dirty = dirty;
+    s.tz_offset_min = tz_offset_min.clamp(-14 * 60, 14 * 60);
+    s.ui_ready = true;
+}
+
+/// unix 초 + 시간대(분) → `YYYY-MM-DD HHMM`(충돌 사본 이름 — 화면 stampNow 와 같은 모양)
+fn local_stamp(secs: u64, tz_offset_min: i32) -> String {
+    let t = secs as i64 + tz_offset_min as i64 * 60;
+    let (days, rem) = (t.div_euclid(86_400), t.rem_euclid(86_400));
+    // 날짜 ← 1970-01-01 부터 일 수 (Howard Hinnant civil_from_days)
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
+    format!("{y:04}-{m:02}-{d:02} {:02}{:02}", rem / 3600, rem % 3600 / 60)
+}
+
+/// 주기가 지난 폴더 — 켜 둠·동기화 켬·주기 > 0, 마지막 성공에서 주기 이상 지남(한 번도 안 했으면 바로)
+fn due_roots(conf: &Config, last: &HashMap<String, u64>, now: u64) -> Vec<String> {
+    conf.roots
+        .iter()
+        .filter(|r| r.enabled)
+        .filter_map(|r| r.sync.as_ref().filter(|sc| sc.enabled && sc.interval_min > 0).map(|sc| (r, sc)))
+        .filter(|(r, sc)| now.saturating_sub(last.get(&r.name).copied().unwrap_or(0)) >= sc.interval_min as u64 * 60)
+        .map(|(r, _)| r.name.clone())
+        .collect()
+}
+
+fn start_sync_scheduler(app: tauri::AppHandle) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(SYNC_TICK_S));
+        let (ready, skip, tz) = { let s = sched(); (s.ui_ready, s.dirty.clone(), s.tz_offset_min) };
+        if !ready {
+            continue;
+        }
+        let due = { let last = sched().last.clone(); due_roots(&cfg(), &last, now_secs()) };
+        if due.is_empty() {
+            continue;
+        }
+        let _ = app.emit("sync-running", true);
+        for root in due {
+            let r = sync_root(&root, false, &skip, &local_stamp(now_secs(), tz));
+            let payload = match &r {
+                Ok(rep) => serde_json::json!({ "root": root, "report": rep }),
+                Err(e) => serde_json::json!({ "root": root, "error": e }),
+            };
+            let _ = app.emit("sync-result", payload);
+        }
+        let _ = app.emit("sync-running", false);
+    });
+}
+
 /// 문서 폴더 하나를 지금 동기화. force = 많이 지우는 것도 진행, skip = 건너뛸 절대 경로(편집 중 저장 안 된 문서),
 /// stamp = 충돌 사본 이름에 넣을 지금 시각(화면이 지역 시각으로 준다)
 #[tauri::command(async)]
 fn sync_now(root: String, force: bool, skip: Vec<String>, stamp: String) -> Result<sync::Report, String> {
+    sync_root(&root, force, &skip, &stamp)
+}
+
+/// 동기화 한 번(손으로·주기 공통). 성공하면 그 폴더의 마지막 동기화 시각을 남긴다 — 주기 실행이 이 시각부터 센다
+fn sync_root(root: &str, force: bool, skip: &[String], stamp: &str) -> Result<sync::Report, String> {
     let Ok(_busy) = SYNC_BUSY.try_lock() else { return Err("BUSY".into()) };
+    let rep = sync_root_locked(root, force, skip, stamp)?;
+    sched().last.insert(root.to_string(), now_secs());
+    Ok(rep)
+}
+
+fn sync_root_locked(root: &str, force: bool, skip: &[String], stamp: &str) -> Result<sync::Report, String> {
     let conf = cfg();
     let r = conf.roots.iter().find(|r| r.name == root).ok_or_else(|| format!("켜 둔 문서 폴더에 없음: {root}"))?;
     let sc = r.sync.clone().ok_or("이 문서 폴더는 동기화를 쓰지 않음")?;
@@ -1476,7 +1572,7 @@ fn sync_now(root: String, force: bool, skip: Vec<String>, stamp: String) -> Resu
     let skip: std::collections::HashSet<String> =
         skip.iter().filter_map(|p| Path::new(p).strip_prefix(&path).ok().map(|x| x.to_string_lossy().replace('\\', "/"))).collect();
     let state = sync::state_path(&data_dir().join("sync"), &path, &sc.url);
-    let rep = sync::run(&dav, &path, &state, &keep, max, &skip, force, &stamp)?;
+    let rep = sync::run(&dav, &path, &state, &keep, max, &skip, force, stamp)?;
     eprintln!(
         "[letsview] sync {root}: 올림 {} 받음 {} 로컬삭제 {} 서버삭제 {} 충돌 {} 오류 {}",
         rep.uploaded.len(), rep.downloaded.len(), rep.deleted_local.len(), rep.deleted_remote.len(), rep.conflicts.len(), rep.errors.len()
@@ -1755,6 +1851,7 @@ fn main() {
         .manage(Zoom(Mutex::new(1.0)))
         .register_uri_scheme_protocol("rdoc", |_ctx, request| serve_rdoc(&request))
         .setup(|app| {
+            start_sync_scheduler(app.handle().clone());
             // 메뉴바·제목줄·창 버튼은 화면(HTML)이 그린다 — 모든 OS 에서 같은 모양(창 장식은 tauri.conf 에서 끔)
             if let Some(w) = app.get_webview_window("main") {
                 // 한글 등 입력기의 조합 중 글자를 입력칸 안에(platform::window 설명)
@@ -1785,7 +1882,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             list_docs, search, render_md, save_asset, copy_asset, export_file, find_js, render_md_text, open_with, initial_path, platform_info, watch_status,
-            read_text, write_text, create_doc, discard_blank, move_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, doc_assets, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts, external_doc, app_info, suggest_name, docs_at
+            read_text, write_text, create_doc, discard_blank, move_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, doc_assets, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts, external_doc, app_info, suggest_name, docs_at, sync_ui_state
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -1949,6 +2046,29 @@ mod tests {
         fs::remove_file(root.join("a/doc.md")).unwrap();
         assert!(at(&root.join("a/doc.md")).is_none(), "지운 파일 = 목록에서 빠짐");
         fs::remove_dir_all(&tmp).ok();
+    }
+
+    #[test]
+    fn sync_schedule() {
+        // 2026-11-13 04:55:00 UTC = 13:55 KST(+540)
+        assert_eq!(local_stamp(1_794_545_700, 540), "2026-11-13 1355");
+        assert_eq!(local_stamp(1_794_545_700, 0), "2026-11-13 0455");
+        assert_eq!(local_stamp(1_794_545_700, -300), "2026-11-12 2355", "날짜가 넘어가는 시간대");
+        assert_eq!(local_stamp(951_782_400, 0), "2000-02-29 0000", "윤일");
+        let mut c = test_config();
+        let sc = |min: u32, on: bool| Some(SyncConf { url: "http://x/".into(), user: "u".into(), interval_min: min, enabled: on, scope: "docs".into(), extra: vec![], max_mb: 50 });
+        c.roots = vec![
+            RootEntry { name: "a".into(), path: "/a".into(), enabled: true, sync: sc(5, true) },
+            RootEntry { name: "b".into(), path: "/b".into(), enabled: true, sync: sc(0, true) },
+            RootEntry { name: "c".into(), path: "/c".into(), enabled: false, sync: sc(5, true) },
+            RootEntry { name: "d".into(), path: "/d".into(), enabled: true, sync: sc(5, false) },
+            RootEntry { name: "e".into(), path: "/e".into(), enabled: true, sync: None },
+        ];
+        let mut last = HashMap::new();
+        assert_eq!(due_roots(&c, &last, 10_000), vec!["a"], "주기 0(수동)·꺼진 폴더·동기화 끔·미설정은 제외, 한 번도 안 했으면 바로");
+        last.insert("a".to_string(), 10_000);
+        assert!(due_roots(&c, &last, 10_000 + 299).is_empty(), "5분 전");
+        assert_eq!(due_roots(&c, &last, 10_000 + 300), vec!["a"], "5분 지남");
     }
 
     #[test]

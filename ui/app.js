@@ -1289,7 +1289,7 @@ function findWhenLoaded(t, q) {
 // ── WebDAV 동기화 ──────────────────────────────────────────────────────────
 // 엔진은 Rust(sync.rs). 화면은 설정 창·주기 실행·상태바·충돌 알림만 맡는다. 비밀번호는 시스템 키링에.
 const syncLabel = (sc) => (sc.interval_min ? tx("{n}분마다", { n: sc.interval_min }) : tx("수동")) + (sc.scope === "all" ? " · " + tx("전체") : sc.scope === "custom" ? " · " + tx("지정") : "");
-const SYNC = { last: {}, running: false, lastErr: {}, conflicts: 0 }; // last[폴더] = 끝난 시각(ms)
+const SYNC = { last: {}, running: false, lastErr: {}, conflicts: 0, asking: new Set() }; // last[폴더] = 끝난 시각(ms)
 const pad2 = (n) => String(n).padStart(2, "0");
 const stampNow = () => { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}${pad2(d.getMinutes())}`; };
 
@@ -1360,37 +1360,39 @@ async function openSyncDialog(i, pane) {
 }
 
 // 한 폴더 동기화. 많이 지우게 되면 묻고, 편집 중 저장 안 된 문서는 건너뛴다
-async function syncRoot(r, manual) {
-  const skip = TABS.filter((t) => t.dirty).map((t) => t.path);
-  let force = false;
-  for (;;) {
-    try {
-      const rep = await invoke("sync_now", { root: r.name, force, skip, stamp: stampNow() });
-      SYNC.last[r.name] = Date.now();
-      delete SYNC.lastErr[r.name];
-      SYNC.conflicts += rep.conflicts.length;
-      if (rep.conflicts.length) toast(tx("동기화 충돌 {n}건 — 서버 판을 '(충돌 …)' 사본으로 남겼습니다", { n: rep.conflicts.length }));
-      else if (rep.errors.length) { SYNC.lastErr[r.name] = rep.errors.join("\n"); toast(tx("동기화 중 오류 {n}건", { n: rep.errors.length })); }
-      else if (manual) toast(tx("동기화했습니다 — 올림 {u} · 받음 {d} · 지움 {x}", { u: rep.uploaded.length, d: rep.downloaded.length, x: rep.deleted_local.length + rep.deleted_remote.length }));
-      if (rep.downloaded.length + rep.deleted_local.length + rep.conflicts.length) await reload(false);
-      return;
-    } catch (e) {
-      const m = String(e);
-      if (m === "BUSY") return;
-      const many = /^MANY_DELETES:(\d+)$/.exec(m);
-      if (many && !force) {
-        if (!(await ask(tx("동기화가 '{name}' 에서 파일 {n}개를 지우려 합니다(로컬은 휴지통으로). 진행할까요?", { name: r.name, n: many[1] }), tx("진행"), tx("동기화 확인")))) {
-          SYNC.lastErr[r.name] = tx("많은 삭제를 보류함");
-          return;
-        }
-        force = true;
-        continue;
-      }
-      SYNC.lastErr[r.name] = tMsg(m);
-      if (manual) toast(tx("동기화 실패: {e}", { e: tMsg(m) }));
-      return;
-    }
+// 동기화 결과 처리 — 손으로 한 것(syncRoot)과 Rust 주기 실행(sync-result 이벤트)이 같이 쓴다. 다시 시도하면 true
+async function onSyncResult(r, rep, err, manual) {
+  if (rep) {
+    SYNC.last[r.name] = Date.now();
+    delete SYNC.lastErr[r.name];
+    SYNC.conflicts += rep.conflicts.length;
+    if (rep.conflicts.length) toast(tx("동기화 충돌 {n}건 — 서버 판을 '(충돌 …)' 사본으로 남겼습니다", { n: rep.conflicts.length }));
+    else if (rep.errors.length) { SYNC.lastErr[r.name] = rep.errors.join("\n"); toast(tx("동기화 중 오류 {n}건", { n: rep.errors.length })); }
+    else if (manual) toast(tx("동기화했습니다 — 올림 {u} · 받음 {d} · 지움 {x}", { u: rep.uploaded.length, d: rep.downloaded.length, x: rep.deleted_local.length + rep.deleted_remote.length }));
+    if (rep.downloaded.length + rep.deleted_local.length + rep.conflicts.length) await reload(false);
+    return false;
   }
+  const m = String(err);
+  if (m === "BUSY") return false;
+  const many = /^MANY_DELETES:(\d+)$/.exec(m);
+  if (many) {
+    if (SYNC.asking.has(r.name)) return false; // 이미 묻는 중(주기 실행이 다시 알려 와도 겹쳐 묻지 않는다)
+    SYNC.asking.add(r.name);
+    try {
+      if (await ask(tx("동기화가 '{name}' 에서 파일 {n}개를 지우려 합니다(로컬은 휴지통으로). 진행할까요?", { name: r.name, n: many[1] }), tx("진행"), tx("동기화 확인"))) return true;
+    } finally { SYNC.asking.delete(r.name); }
+    SYNC.lastErr[r.name] = tx("많은 삭제를 보류함");
+    return false;
+  }
+  SYNC.lastErr[r.name] = tMsg(m);
+  if (manual) toast(tx("동기화 실패: {e}", { e: tMsg(m) }));
+  return false;
+}
+async function syncRoot(r, manual, force = false) {
+  const skip = TABS.filter((t) => t.dirty).map((t) => t.path);
+  let rep = null, err = null;
+  try { rep = await invoke("sync_now", { root: r.name, force, skip, stamp: stampNow() }); } catch (e) { err = e; }
+  if (await onSyncResult(r, rep, err, manual) && !force) await syncRoot(r, manual, true);
 }
 async function syncAll(manual) {
   const rs = (CONF?.roots || []).filter((r) => r.enabled && r.sync?.enabled);
@@ -1401,12 +1403,25 @@ async function syncAll(manual) {
   try { for (const r of rs) await syncRoot(r, manual); }
   finally { SYNC.running = false; renderStatus(); }
 }
-// 주기 실행 — 30 초마다 보고, 주기가 지난 폴더만
-setInterval(() => {
-  if (SYNC.running) return;
-  const due = (CONF?.roots || []).filter((r) => r.enabled && r.sync?.enabled && r.sync.interval_min > 0 && Date.now() - (SYNC.last[r.name] || 0) >= r.sync.interval_min * 60000);
-  if (due.length) syncAll(false);
-}, 30000);
+// 주기 실행은 Rust(start_sync_scheduler) — 결과·진행만 받는다
+listen("sync-running", (e) => { SYNC.running = !!e.payload; renderStatus(); });
+listen("sync-result", async (e) => {
+  const { root, report, error } = e.payload || {};
+  const r = (CONF?.roots || []).find((x) => x.name === root);
+  if (!r) return;
+  if (await onSyncResult(r, report || null, report ? null : error, false)) await syncRoot(r, false, true);
+  renderStatus();
+});
+// 저장 안 된 문서(동기화에서 건너뛸 것)·시간대를 Rust 에 — 바뀔 때만
+let syncUiKey = null;
+function pushSyncUi() {
+  const dirty = TABS.filter((t) => t.dirty).map((t) => t.path);
+  const tzOffsetMin = -new Date().getTimezoneOffset();
+  const key = dirty.join("\n") + "|" + tzOffsetMin;
+  if (key === syncUiKey) return;
+  syncUiKey = key;
+  invoke("sync_ui_state", { dirty, tzOffsetMin }).catch(() => { syncUiKey = null; });
+}
 function renderSync() {
   const el = $("st-sync");
   const rs = (CONF?.roots || []).filter((r) => r.enabled && r.sync?.enabled);
@@ -1433,6 +1448,7 @@ function renderStatus() {
   $("st-docs").textContent = tx("문서 {n}개 ({parts})", { n: DOCS.length, parts }) +
     (words().length ? tx(" · 검색 결과 {n}", { n: ROWS.length }) : "") + (lastChange ? tx(" · 마지막 변경 {t}", { t: lastChange }) : "");
   const nDirty = TABS.filter((t) => t.dirty).length;
+  pushSyncUi();
   renderSync();
   $("st-tabs").textContent = TABS.length ? tx("탭 {n}", { n: TABS.length }) + (nDirty ? tx(" · 저장 안 됨 {n}", { n: nDirty }) : "") : "";
   const t = activeTab();
