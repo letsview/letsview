@@ -640,6 +640,15 @@ async function enterEdit(t) {
       if (e.key === "Tab" && !e.ctrlKey) {
         e.preventDefault();
         document.execCommand("insertText", false, " ".repeat(CONF?.tab_size || 2));
+        return;
+      }
+      // 마크다운에서 글자를 고른 채 ` 를 치면 바꾸지 않고 감싼다 — 한 줄은 `인라인 코드`, 여러 줄은 ``` 코드 블록.
+      // 서식 도구와 같은 동작이라 Ctrl+Z 한 번에 되돌아가고, 이미 ` 로 감싼 한 줄을 다시 치면 벗긴다
+      const ta = t.ed.ta;
+      if (e.key === "`" && t.doc.kind === "md" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing && ta.selectionStart !== ta.selectionEnd) {
+        e.preventDefault();
+        const multi = ta.value.slice(ta.selectionStart, ta.selectionEnd).includes("\n");
+        EditFormat.apply(ta, t.doc.kind, multi ? "codeblock" : "code");
       }
     });
   }
