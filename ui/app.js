@@ -906,9 +906,9 @@ function rootsHtml(rs) {
     <td class="c"><input type="checkbox" class="sw" role="switch" data-r="enabled" ${r.enabled ? "checked" : ""} title="${tx("켜기/끄기")}"></td>
     <td class="n"><input type="text" data-r="name" value="${esc(r.name)}" spellcheck="false" placeholder="${tx("이름")}"></td>
     <td><input type="text" data-r="path" value="${esc(r.path)}" spellcheck="false"></td>
-    <td class="s"><button class="sm" data-act="r-sync" title="${tx("WebDAV 동기화 설정")}">${r.sync?.enabled ? esc(syncLabel(r.sync)) : tx("동기화…")}</button></td>
-    <td class="b"><button class="sm ic" data-act="r-up" title="${tx("위로")}" ${i ? "" : "disabled"}>↑</button> <button class="sm ic" data-act="r-down" title="${tx("아래로")}" ${i < rs.length - 1 ? "" : "disabled"}>↓</button> <button class="sm" data-act="r-del" title="${tx("빼기")}" ${rs.length > 1 ? "" : "disabled"}>${tx("빼기")}</button></td></tr>`).join("");
-  return `<div data-k="roots"><table class="roots"><thead><tr><th>${tx("켬")}</th><th>${tx("이름")}</th><th>${tx("경로")}</th><th>${tx("동기화")}</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+    <td class="s fit"><button class="sm" data-act="r-sync" title="${tx("WebDAV 동기화 설정")}">${r.sync?.enabled ? esc(syncLabel(r.sync)) : tx("동기화…")}</button></td>
+    <td class="b fit"><button class="sm ic" data-act="r-up" title="${tx("위로")}" ${i ? "" : "disabled"}>↑</button> <button class="sm ic" data-act="r-down" title="${tx("아래로")}" ${i < rs.length - 1 ? "" : "disabled"}>↓</button> <button class="sm" data-act="r-del" title="${tx("빼기")}" ${rs.length > 1 ? "" : "disabled"}>${tx("빼기")}</button></td></tr>`).join("");
+  return `<div data-k="roots"><table class="tbl roots"><thead><tr><th>${tx("켬")}</th><th>${tx("이름")}</th><th>${tx("경로")}</th><th>${tx("동기화")}</th><th></th></tr></thead><tbody>${rows}</tbody></table>
     <div class="addrow"><button data-act="r-add">${tx("폴더 추가…")}</button><button data-act="r-add-default">${tx("기본(~/reports) 추가")}</button></div></div>`;
 }
 
@@ -919,11 +919,11 @@ const PLUGIN_STATE = { running: "실행 중", idle: "대기", off: "꺼짐", bro
 function pluginsHtml(list) {
   const rows = list.map((p) => `<tr data-id="${esc(p.id)}">
     <td class="c"><input type="checkbox" class="sw" role="switch" data-p="enabled" ${p.enabled && p.state !== "broken" ? "checked" : ""} ${p.state === "broken" ? "disabled" : ""} title="${tx("켜기/끄기")}"></td>
-    <td>${p.icon ? `<img class="pic" src="${esc(p.icon)}" alt="">` : ""}<b>${esc(p.name)}</b> ${p.version ? `<span class="mut">${esc(p.version)}</span>` : ""}${p.description ? `<small>${esc(p.description)}</small>` : ""}<small class="path">${esc(tilde(p.dir))}</small></td>
-    <td class="nw">${esc(p.provides.join(", "))}</td>
-    <td class="nw">${tx(PLUGIN_SOURCE[p.source] || p.source)}</td>
+    <td>${p.icon ? `<img class="ico s18" src="${esc(p.icon)}" alt="">` : ""}<b>${esc(p.name)}</b> ${p.version ? `<span class="mut">${esc(p.version)}</span>` : ""}${p.description ? `<small>${esc(p.description)}</small>` : ""}<small class="path">${esc(tilde(p.dir))}</small></td>
+    <td class="fit">${esc(p.provides.join(", "))}</td>
+    <td class="fit">${tx(PLUGIN_SOURCE[p.source] || p.source)}</td>
     <td class="st"><span class="st-${p.state}">${tx(PLUGIN_STATE[p.state] || p.state)}</span>${p.error ? `<small class="err">${esc(tMsg(p.error))}</small>` : ""}</td></tr>`).join("");
-  return `<div data-k="plugins">${list.length ? `<table class="roots plugins"><thead><tr><th>${tx("켬")}</th><th>${tx("이름")}</th><th>${tx("제공")}</th><th>${tx("출처")}</th><th>${tx("상태")}</th></tr></thead><tbody>${rows}</tbody></table>` : `<p class="pnone">${tx("설치된 플러그인이 없습니다")}</p>`}
+  return `<div data-k="plugins">${list.length ? `<table class="tbl plugins"><thead><tr><th>${tx("켬")}</th><th>${tx("이름")}</th><th>${tx("제공")}</th><th>${tx("출처")}</th><th>${tx("상태")}</th></tr></thead><tbody>${rows}</tbody></table>` : `<p class="pnone">${tx("설치된 플러그인이 없습니다")}</p>`}
     <div class="addrow"><button data-act="p-open">${tx("플러그인 폴더 열기")}</button><button data-act="p-rescan">${tx("다시 찾기")}</button></div></div>`;
 }
 function redrawPlugins(pane) {
@@ -2036,7 +2036,7 @@ function openCtx(x, y, items) {
   const pop = $("ctxpop");
   // 항목: [이름, 단축키, 실행, 흐림, 하위 항목, 아이콘(이미지 주소 — 플러그인 아이콘 등)]
   pop.innerHTML = items.map((it, j) => it === "-" ? `<div class="sep"></div>` :
-    `<div class="it2${it[3] ? " dis" : ""}" data-j="${j}"><span>${it[5] ? `<img class="mic" src="${esc(it[5])}" alt="">` : ""}${esc(it[0])}</span><span class="ac">${it[4] ? "▸" : it[1] || ""}</span></div>`).join("");
+    `<div class="it2${it[3] ? " dis" : ""}" data-j="${j}"><span>${it[5] ? `<img class="ico s16" src="${esc(it[5])}" alt="">` : ""}${esc(it[0])}</span><span class="ac">${it[4] ? "▸" : it[1] || ""}</span></div>`).join("");
   pop.hidden = false;
   // 창 밖으로 나가지 않게
   const r = pop.getBoundingClientRect();
@@ -2088,7 +2088,7 @@ function openSub(row, items, selFirst) {
   closeSub();
   const pop = $("subpop");
   pop.innerHTML = items.map((it, j) => it === "-" ? `<div class="sep"></div>` :
-    `<div class="it2${it[3] ? " dis" : ""}" data-j="${j}"><span>${it[5] ? `<img class="mic" src="${esc(it[5])}" alt="">` : ""}${esc(it[0])}</span><span class="ac">${it[1] || ""}</span></div>`).join("");
+    `<div class="it2${it[3] ? " dis" : ""}" data-j="${j}"><span>${it[5] ? `<img class="ico s16" src="${esc(it[5])}" alt="">` : ""}${esc(it[0])}</span><span class="ac">${it[1] || ""}</span></div>`).join("");
   pop.hidden = false;
   // 부모 줄 오른쪽에, 자리가 없으면 왼쪽에
   const r = row.getBoundingClientRect(), pr = pop.getBoundingClientRect();

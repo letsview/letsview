@@ -38,7 +38,7 @@ const LVShare = (() => {
       box.innerHTML = `<p class="note">${tx("받을 곳을 찾는 중…")}</p>`;
       return;
     }
-    box.innerHTML = st.targets.map((t, i) => `<button type="button" class="sh-t${i === st.sel ? " on" : ""}" data-i="${i}" role="option" aria-selected="${i === st.sel}">
+    box.innerHTML = st.targets.map((t, i) => `<button type="button" class="choice${i === st.sel ? " on" : ""}" data-i="${i}" role="option" aria-selected="${i === st.sel}">
       <b>${esc(t.name)}</b>${t.detail ? `<small>${esc(tilde(t.detail))}</small>` : ""}</button>`).join("");
     el("sh-send").disabled = st.sel < 0 || !!st.transfer;
   }
@@ -151,19 +151,19 @@ const LVShare = (() => {
 
   // 창 안의 조작
   el("sh-targets").addEventListener("click", (e) => {
-    const b = e.target.closest(".sh-t");
+    const b = e.target.closest(".choice");
     if (!b || st.transfer) return;
     st.sel = Number(b.dataset.i);
     renderTargets();
   });
-  el("sh-targets").addEventListener("dblclick", (e) => { if (e.target.closest(".sh-t")) send(); });
+  el("sh-targets").addEventListener("dblclick", (e) => { if (e.target.closest(".choice")) send(); });
   el("sh-targets").addEventListener("keydown", (e) => {
     if (!st || st.transfer || !st.targets.length) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       st.sel = (st.sel + (e.key === "ArrowDown" ? 1 : -1) + st.targets.length) % st.targets.length;
       renderTargets();
-      el("sh-targets").querySelector(".sh-t.on")?.focus();
+      el("sh-targets").querySelector(".choice.on")?.focus();
     } else if (e.key === "Enter") {
       e.preventDefault();
       send();
@@ -196,21 +196,8 @@ const LVShare = (() => {
     return jong === 0 || jong === 8 ? "로" : "으로";
   }
 
-  // 보낼 것: 파일은 이름(확장자 포함)·크기, 딸린 폴더는 폴더 이름·파일 수·크기 — 묶음의 첫 경로 조각으로 묶는다
-  const IC_FILE = '<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.5h5.5L12.5 4.5v10h-8.5z"/><path d="M9.5 1.5v3h3"/></svg>';
-  const IC_DIR = '<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5h4l1.5 1.5H14v7.5H2z"/></svg>';
-  function renderFiles(items, box = el("sh-files")) {
-    const groups = new Map(); // 첫 조각 → {dir, n, bytes}
-    for (const it of items) {
-      const [head, ...rest] = it.rel.split("/");
-      const g = groups.get(head) || { dir: rest.length > 0, n: 0, bytes: 0 };
-      g.n++;
-      g.bytes += it.size;
-      groups.set(head, g);
-    }
-    box.innerHTML = [...groups].map(([name, g]) => `<div class="fl">${g.dir ? IC_DIR : IC_FILE}<span class="nm">${esc(name)}</span><span class="sz">${g.dir ? esc(tx("파일 {n}개", { n: g.n })) + " · " : ""}${size(g.bytes)}</span></div>`).join("");
-    box.title = items.map((i) => `${i.rel}  ${size(i.size)}`).join("\n");
-  }
+  // 보낼·받을 것 — 공통 컴포넌트(LVControls.fileList)
+  const renderFiles = (items, box = el("sh-files")) => LVControls.fileList(box, items);
 
   async function open(doc, id, mode = "send") {
     if (!(await refreshProviders()).length) return toast(tx("공유 플러그인이 없습니다 — 설정의 플러그인에서 켭니다"));
@@ -225,16 +212,12 @@ const LVShare = (() => {
     remember.set(pid);
     el("sh-title").textContent = tx("{p}{ro} 공유", { p: name, ro: josaRo(name) });
     el("sh-mode").hidden = !canRecv(provider(pid));
-    el("sh-mode").querySelector('[data-mode="send"]').disabled = !st.doc;
+    modeSeg.enable("send", !!st.doc);
     el("sh-prog").hidden = true;
     el("sh-close").textContent = tx("닫기");
     msg("");
-    // 손잡이는 열 때 바로 제자리(미끄러지지 않게) — 그 뒤 바꿀 때만 움직인다
-    const seg = el("sh-mode");
-    seg.classList.add("noanim");
-    seg.dataset.sel = mode === "recv" ? "1" : "0";
+    modeSeg.set(mode, { animate: false }); // 열 때는 손잡이가 제자리(미끄러지지 않게)
     el("dlg-share").showModal();
-    requestAnimationFrame(() => requestAnimationFrame(() => seg.classList.remove("noanim")));
     await setMode(mode);
   }
 
@@ -249,8 +232,7 @@ const LVShare = (() => {
       if (prev === "recv") stopRecv();
     };
     st.mode = mode;
-    el("sh-mode").dataset.sel = mode === "recv" ? "1" : "0"; // 손잡이 위치
-    el("sh-mode").querySelectorAll("button").forEach((b) => { b.classList.toggle("on", b.dataset.mode === mode); b.setAttribute("aria-selected", b.dataset.mode === mode); });
+    modeSeg.set(mode);
     el("sh-send-pane").hidden = mode !== "send";
     el("sh-recv-pane").hidden = mode !== "recv";
     el("sh-send").hidden = mode !== "send";
@@ -264,13 +246,14 @@ const LVShare = (() => {
       el("sh-send").disabled = true;
       await useProvider(st.id);
       leave();
-      el("sh-targets").querySelector(".sh-t.on")?.focus();
+      el("sh-targets").querySelector(".choice.on")?.focus();
     } else {
       await startRecv();
       leave();
     }
   }
-  el("sh-mode").addEventListener("click", (e) => { const b = e.target.closest("button[data-mode]"); if (b && !b.disabled) setMode(b.dataset.mode); });
+  // [보내기 | 받기] — 공통 컴포넌트(LVControls.segmented)
+  const modeSeg = LVControls.segmented(el("sh-mode"), (v) => setMode(v));
 
   // ── 받기 모드 — 이 창이 받기 모드인 동안만 받는다. 들어오는 요청은 창 안에서 수락(본체가 share://incoming 으로 묻는다) ──
   const queue = []; // 수락을 기다리는 동안 들어온 다른 요청
@@ -278,7 +261,7 @@ const LVShare = (() => {
 
   async function startRecv(inbox) {
     const name = provider(st.id)?.name || st.id;
-    el("rv-dot").classList.remove("on");
+    el("rv-dot").classList.remove("ok");
     el("rv-me").textContent = tx("받을 준비 중…");
     el("rv-dir").textContent = "";
     el("rv-wait").textContent = tx("다른 기기의 {p}에서 이 PC 를 골라 보내면 여기에 나타납니다", { p: name });
@@ -289,7 +272,7 @@ const LVShare = (() => {
       const r = await invoke("share_receive_start", { id, inbox: inbox || null });
       if (!st || st.mode !== "recv" || st.id !== id) return invoke("share_receive_stop", { id }).catch(() => {});
       st.recv = r;
-      el("rv-dot").classList.add("on");
+      el("rv-dot").classList.add("ok");
       el("rv-me").innerHTML = tx("이 PC: <b>{a}</b> — 받을 준비 됨", { a: esc(r.alias || "?") });
       el("rv-dir").textContent = tx("저장 위치: {p}", { p: tilde(String(r.dir)) });
     } catch (e) {

@@ -57,17 +57,12 @@ body.sdrag iframe{pointer-events:none}
 #kind-dd{flex:none;width:96px}
 #rootbar{padding:0 10px 8px;border-bottom:1px solid var(--line)} #rootf-dd{width:100%}
 .it .rt{color:var(--acc);font-weight:500}
-.settings table.roots{width:100%;border-collapse:collapse;font-size:13px}
-.settings table.roots th{font-weight:500;color:var(--mut);text-align:left;padding:2px 4px}
-.settings table.roots td{padding:3px 4px;vertical-align:middle}
-.settings table.roots td.c{width:28px;text-align:center} .settings table.roots td.n{width:130px}
-.settings table.roots td.b{width:1%;white-space:nowrap}
-.settings table.roots td.c .sw{vertical-align:middle}
+.settings table.roots td.n{width:130px}
 .settings .addrow{display:flex;gap:6px;margin-top:6px}
 .settings table.plugins td{vertical-align:top} .settings table.plugins td.c{padding-top:6px}
-.settings table.plugins small{display:block;color:var(--mut);font-size:12px} .settings table.plugins .mut{color:var(--mut);font-size:12px} .settings table.plugins td.nw{white-space:nowrap;width:1%} .settings table.plugins td.st{width:28%} .settings table.plugins small.path{word-break:break-all} #ask-msg{white-space:pre-line}
+.settings table.plugins small{display:block;color:var(--mut);font-size:12px} .settings table.plugins .mut{color:var(--mut);font-size:12px} .settings table.plugins td.st{width:28%} .settings table.plugins small.path{word-break:break-all} #ask-msg{white-space:pre-line}
 .settings table.plugins .st-running{color:var(--ok)} .settings table.plugins .st-broken,.settings table.plugins .st-benched{color:var(--bad)}
-.settings table.plugins .err{color:var(--bad)} .settings .pnone{color:var(--mut);font-size:13px;margin:4px 0}
+.settings table.plugins .err{color:var(--bad)} .settings .pnone{margin:4px 0}
 #count{font-size:12px;color:var(--mut);padding:4px 12px}
 #list{flex:1;overflow:auto;font-family:var(--list-font,inherit);font-size:var(--list-fs,14px)} /* 설정 '목록 글꼴' — 아래 줄들은 제목 크기에 비례(em) */
 .it{padding:7px 12px;border-bottom:1px solid var(--line);cursor:pointer}
@@ -104,7 +99,7 @@ mark{background:#fde68a;color:inherit;border-radius:2px}
 .tli{display:flex;align-items:center;gap:8px;padding:5px 12px;cursor:pointer;font-size:13px}
 .tli:hover,.tli.sel{background:var(--sel)} .tli.on .tt{font-weight:600}
 #palette{position:fixed;left:50%;top:44px;transform:translateX(-50%);z-index:60;width:min(620px,90vw);max-height:60vh;display:flex;flex-direction:column;background:var(--bg);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 28px #0004}
-#pq{margin:8px} #palitems{overflow:auto;padding-bottom:6px} .tli .rc{font-size:10.5px;color:var(--acc);border:1px solid var(--acc);border-radius:8px;padding:0 5px;flex:none} .tli .ac{margin-left:auto;padding-left:12px;color:var(--mut);font-size:12px;flex:none} .pnone{padding:8px 14px;color:var(--mut);font-size:13px}
+#pq{margin:8px} #palitems{overflow:auto;padding-bottom:6px} .tli .rc{font-size:10.5px;color:var(--acc);border:1px solid var(--acc);border-radius:8px;padding:0 5px;flex:none} .tli .ac{margin-left:auto;padding-left:12px;color:var(--mut);font-size:12px;flex:none} 
 .tli .tt{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tli .tp{flex:1;color:var(--mut);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tli .x{color:var(--mut);padding:2px 4px;border-radius:4px;display:inline-flex;align-items:center;flex:none} .tli .x:hover{background:var(--line);color:var(--fg)}
@@ -145,17 +140,14 @@ svg.i.ix{width:12px;height:12px;stroke-width:1.4;stroke-linecap:butt}
 #fq{flex:0 1 420px;background:var(--bg)}
 #fq.none{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 8%,var(--bg))}
 #fcount{font-size:12px;color:var(--mut);min-width:64px}
-#findbar button:not(.ib){background:var(--bg)}
 #frames{flex:1;position:relative;min-height:0}
 #frames iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff}
 #empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--mut)}
 #status{display:flex;gap:16px;align-items:center;padding:2px 12px;border-top:1px solid var(--line);background:var(--bar);font-size:12px;color:var(--mut);min-height:24px;white-space:nowrap}
 #status .sp{flex:1;overflow:hidden;text-overflow:ellipsis}
-#status .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--mut);margin-right:5px;vertical-align:middle}
-#status .dot.ok{background:var(--ok)} #status .dot.bad{background:var(--bad)}
+#status .dot{margin-right:5px}
 #st-mem{cursor:default;font-variant-numeric:tabular-nums} #st-mem.warn{color:#c2410c}
 #st-sync{cursor:pointer} #st-sync:hover{color:var(--fg)} #st-sync.bad{color:var(--bad)}
-.settings table.roots td.s{width:1%;white-space:nowrap}
 dialog{border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);padding:18px 22px;width:min(560px,90vw)}
 dialog::backdrop{background:#0006}
 /* 팝업이 열릴 때 짧게 나타나기(열 때만). 끝나면 효과 속성이 남지 않게 채움(fill) 없이 — 효과가 남아 있으면 WebKit 이
@@ -190,34 +182,16 @@ dialog .btns{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
 
 dialog .err{color:var(--bad);font-size:12px;min-height:1em;margin-top:6px}
 dialog .note{color:var(--mut);font-size:12px;margin-top:6px}
-.it2 .mic{width:16px;height:16px;object-fit:contain;vertical-align:-3px;margin-right:8px}
-.settings table.plugins .pic{width:18px;height:18px;object-fit:contain;vertical-align:-4px;margin-right:6px}
-/* 보낼·받을 파일 목록(공유 창·수락 창) — 파일은 이름·크기, 폴더는 이름·파일 수·크기 */
-.flist{display:flex;flex-direction:column;gap:4px;margin:2px 0 12px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;font-size:13px;max-height:200px;overflow:auto}
-.flist .fl{display:flex;align-items:center;gap:8px;min-width:0} .flist .fl .i{flex:none;color:var(--mut)}
-.flist .fl .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .flist .fl .sz{flex:none;color:var(--mut);font-size:12px}
+.it2 img.ico{margin-right:8px} .settings table.plugins img.ico{margin-right:6px}
 /* 공유 창 머리: 제목 + [보내기|받기] */
 #dlg-share .sh-head{display:flex;align-items:center;gap:12px;margin:0 0 10px} #dlg-share .sh-head h3{margin:0;flex:1;min-width:0}
-/* 슬라이드 세그먼트(둘 중 하나) — 트랙 위 손잡이(.thumb)가 고른 칸 밑으로 미끄러진다. 칸은 같은 너비(grid 1fr).
-   손잡이는 transform 이 아니라 left 로 움직인다 — 합성 레이어가 생기지 않아 WebKit 이 글자를 굵게 그리지 않는다 */
-.seg{position:relative;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;padding:2px;flex:none;background:color-mix(in srgb,var(--fg) 9%,var(--bg));border-radius:8px}
-.seg .thumb{position:absolute;top:2px;bottom:2px;left:2px;width:calc(50% - 2px);border-radius:6px;background:var(--seg-thumb);box-shadow:0 1px 3px #0003,0 0 0 .5px #0002;transition:left .18s ease}
-.seg[data-sel="1"] .thumb{left:50%}
-.seg.noanim .thumb{transition:none}
-.seg button{position:relative;z-index:1;height:26px;padding:0 18px;border:0;border-radius:6px;background:transparent;color:var(--mut);font:inherit;font-size:13px;line-height:1;cursor:pointer;white-space:nowrap}
-.seg button.on{color:var(--fg);font-weight:600;cursor:default}
-.seg button:hover:not(.on):not(:disabled){color:var(--fg)}
-.seg button:disabled{opacity:.4;cursor:default}
-html[data-input=kbd] .seg button:focus-visible{box-shadow:0 0 0 3px var(--ring)}
-@media (prefers-reduced-motion:reduce){.seg .thumb{transition:none}}
 /* 받기 모드 */
-#dlg-share .sh-me{display:flex;align-items:center;gap:8px;margin:0 0 6px;font-size:13px} #dlg-share .sh-me .dot{width:8px;height:8px;border-radius:50%;background:var(--mut);flex:none} #dlg-share .sh-me .dot.on{background:var(--ok)}
+#dlg-share .sh-me{display:flex;align-items:center;gap:8px;margin:0 0 6px;font-size:13px}
 #dlg-share .sh-inbox{display:flex;align-items:center;gap:8px;margin-bottom:10px} #dlg-share .sh-inbox .dest{flex:1;min-width:0;margin:0}
 #dlg-share .dest{word-break:break-all} #dlg-share #rv-req{border:1px solid var(--accf);border-radius:8px;padding:10px 12px;margin:6px 0 10px}
 #dlg-share .from{font-size:13px;margin:0 0 8px} #dlg-share .from small{color:var(--mut)} #dlg-share #rv-log{font-size:12px;color:var(--mut)} #dlg-share #rv-log div{margin-top:3px}
-#dlg-share .sh-targets{display:flex;flex-direction:column;gap:4px;max-height:260px;overflow-y:auto;overflow-x:hidden;margin:4px 0 8px}
-#dlg-share .sh-t{text-align:left;padding:7px 10px;display:block;width:100%;flex:none;white-space:normal;height:auto} #dlg-share .sh-t small{display:block;color:var(--mut);font-size:12px;margin-top:2px;word-break:break-all}
-#dlg-share .sh-t.on{border-color:var(--accf);outline:1px solid var(--accf)} #dlg-share .sh-t.on small{color:inherit;opacity:.85} #dlg-share progress{width:100%;margin-top:4px} #dlg-share #sh-msg.err{color:var(--bad);font-size:12px;margin-top:6px}
+#dlg-share .choices{margin:4px 0 8px} #dlg-share .flist{margin:2px 0 12px}
+#dlg-share progress{width:100%;margin-top:4px} #dlg-share #sh-msg.err{color:var(--bad);font-size:12px;margin-top:6px}
 .settings{position:absolute;inset:0;overflow:auto;background:var(--bg)}
 .settings .in{max-width:960px;margin:0 auto;padding:22px 24px 60px}
 .settings .sfind{position:sticky;top:0;z-index:5;background:var(--bg);padding:6px 0 4px;margin:0 0 4px} .settings .sq{width:100%} .settings .snone{color:var(--mut);font-size:13px;padding:24px 4px}
@@ -238,6 +212,8 @@ html[data-input=kbd] .seg button:focus-visible{box-shadow:0 0 0 3px var(--ring)}
 .settings .foot{display:flex;justify-content:space-between;align-items:center;color:var(--mut);font-size:12px;margin-top:16px}
 .tab .k.set{background:var(--ok)}
 /* ── 공통 컨트롤 — 버튼·입력칸·콤보박스·체크박스·스위치·숫자 입력. 모든 화면이 이 정의 한 벌을 쓴다 ──
+   규칙: 모양(테두리·높이·패딩·배경·글자색·둥글기)은 이 절과 아래 "UI 컴포넌트" 절에서만 정한다. 쓰는 곳은 배치(여백·너비·정렬)만.
+   목록·쓰는 법: docs/ui-components.md
    전환 효과(transition)는 넣지 않는다: 도는 동안 WebKit 이 그 뒤 내용을 다른 레이어로 그려 그 부분 글자만 굵어 보였다 */
 :root{--ctl-h:30px;--ctl-r:6px;--ring:color-mix(in srgb,var(--acc) 30%,transparent)}
 /* 엔진 기본 포커스 외곽선(WebKitGTK 주황 등) 없앰 — 목록·문서 틀(iframe)·탭 영역 등. 키보드 포커스는 아래 컨트롤별 파란 테두리(box-shadow)로만 표시 */
@@ -283,6 +259,42 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 .num button:not(.bare){width:var(--ctl-h);padding:0;font-size:15px;color:var(--mut)}
 .num button:first-child{border-radius:var(--ctl-r) 0 0 var(--ctl-r)} .num button:last-child{border-radius:0 var(--ctl-r) var(--ctl-r) 0}
 .num button:hover{color:var(--fg)}
+/* ── UI 컴포넌트 — 여러 화면이 같이 쓰는 조각. 고치면 쓰는 곳 모두에 반영된다(docs/ui-components.md) ── */
+/* 선택 목록: <div class="choices"> + <button class="choice [on]"><b>이름</b><small>설명</small></button> — 푸시 버튼의 변형(글자 왼쪽·여러 줄) */
+.choices{display:flex;flex-direction:column;gap:4px;max-height:260px;overflow-y:auto;overflow-x:hidden}
+button.choice:not(.bare){text-align:left;padding:7px 10px;display:block;width:100%;flex:none;white-space:normal;height:auto}
+button.choice small{display:block;color:var(--mut);font-size:12px;margin-top:2px;word-break:break-all}
+button.choice.on:not(.bare){border-color:var(--accf);outline:1px solid var(--accf)} button.choice.on small{color:inherit;opacity:.85}
+/* 표: <table class="tbl"> — 열 td.c(가운데·스위치) · td.fit(내용만큼) */
+table.tbl{width:100%;border-collapse:collapse;font-size:13px}
+table.tbl th{font-weight:500;color:var(--mut);text-align:left;padding:2px 4px}
+table.tbl td{padding:3px 4px;vertical-align:middle}
+table.tbl td.c{width:28px;text-align:center} table.tbl td.c .sw{vertical-align:middle}
+table.tbl td.fit{width:1%;white-space:nowrap}
+/* 상태 점: <span class="dot [ok|bad]"> */
+.dot{display:inline-block;flex:none;width:8px;height:8px;border-radius:50%;background:var(--mut);vertical-align:middle}
+.dot.ok{background:var(--ok)} .dot.bad{background:var(--bad)}
+/* 아이콘 그림(플러그인 아이콘 등): <img class="ico s16|s18"> */
+img.ico{object-fit:contain;flex:none} img.ico.s16{width:16px;height:16px;vertical-align:-3px} img.ico.s18{width:18px;height:18px;vertical-align:-4px}
+/* 빈 목록 안내: <p class="pnone"> */
+.pnone{padding:8px 14px;color:var(--mut);font-size:13px}
+/* 파일 목록: LVControls.fileList(box, items) — 파일은 이름·크기, 폴더는 이름·파일 수·크기 */
+.flist{display:flex;flex-direction:column;gap:4px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;font-size:13px;max-height:200px;overflow:auto}
+.flist .fl{display:flex;align-items:center;gap:8px;min-width:0} .flist .fl .i{flex:none;color:var(--mut)}
+.flist .fl .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .flist .fl .sz{flex:none;color:var(--mut);font-size:12px}
+/* 슬라이드 세그먼트: <div class="seg"><button class="bare" data-value>…</button>…</div> + LVControls.segmented(el, onPick).
+   손잡이(.thumb)는 transform 이 아니라 left 로 움직인다 — 합성 레이어가 생기지 않아 WebKit 이 글자를 굵게 그리지 않는다 */
+.seg{position:relative;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;padding:2px;flex:none;background:color-mix(in srgb,var(--fg) 9%,var(--bg));border-radius:8px}
+.seg .thumb{position:absolute;top:2px;bottom:2px;width:calc((100% - 4px) / var(--n,2));left:calc(2px + (100% - 4px) / var(--n,2) * var(--sel,0));border-radius:6px;background:var(--seg-thumb);box-shadow:0 1px 3px #0003,0 0 0 .5px #0002;transition:left .18s ease}
+.seg.noanim .thumb{transition:none}
+.seg button{position:relative;z-index:1;height:26px;padding:0 18px;border:0;border-radius:6px;background:transparent;color:var(--mut);font:inherit;cursor:pointer;white-space:nowrap}
+.seg button.on{color:var(--fg);font-weight:600;cursor:default}
+/* 칸 너비는 굵은 글자 기준으로 늘 같게 — 고른 칸만 굵어져 바꿀 때마다 너비가 흔들리지 않게(보이지 않는 굵은 사본, data-label 은 segmented 가 단다) */
+.seg button::after{content:attr(data-label);display:block;height:0;overflow:hidden;visibility:hidden;font-weight:600}
+.seg button:hover:not(.on):not(:disabled){color:var(--fg)}
+.seg button:disabled{opacity:.4;cursor:default}
+html[data-input=kbd] .seg button:focus-visible{box-shadow:0 0 0 3px var(--ring)}
+@media (prefers-reduced-motion:reduce){.seg .thumb{transition:none}}
 /* 스크롤 막대(앱 화면) */
 ::-webkit-scrollbar{width:10px;height:10px} ::-webkit-scrollbar-track{background:transparent}
 ::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--mut) 35%,transparent);border-radius:6px;border:2px solid transparent;background-clip:padding-box}
@@ -372,10 +384,10 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
   <div class="btns"><button id="pr-no">취소</button><button class="pri" id="pr-ok">확인</button></div></dialog>
 <dialog id="dlg-ask"><h3 id="ask-title">확인</h3><p id="ask-msg"></p>
   <div class="btns"><button id="ask-no">취소</button><button class="pri" id="ask-yes">확인</button></div></dialog>
-<dialog id="dlg-share"><div class="sh-head"><h3 id="sh-title">공유</h3><div class="seg" id="sh-mode" role="tablist" hidden><span class="thumb" aria-hidden="true"></span><button type="button" class="bare" data-mode="send" role="tab">보내기</button><button type="button" class="bare" data-mode="recv" role="tab">받기</button></div></div>
+<dialog id="dlg-share"><div class="sh-head"><h3 id="sh-title">공유</h3><div class="seg" id="sh-mode" hidden><button type="button" class="bare" data-value="send">보내기</button><button type="button" class="bare" data-value="recv">받기</button></div></div>
   <div id="sh-send-pane">
-  <div id="sh-files" class="flist"></div>
-  <label>받는 곳</label><div id="sh-targets" class="sh-targets" role="listbox"></div>
+  <div id="sh-files"></div>
+  <label>받는 곳</label><div id="sh-targets" class="choices" role="listbox"></div>
   <div id="sh-prog" hidden><progress id="sh-bar" max="1" value="0"></progress><div id="sh-pmsg" class="note"></div></div>
   </div>
   <div id="sh-recv-pane" hidden>
@@ -384,7 +396,7 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
   <p class="note" id="rv-wait"></p>
   <div id="rv-req" hidden>
     <p class="from" id="rv-from"></p>
-    <div id="rv-files" class="flist"></div>
+    <div id="rv-files"></div>
     <p class="note dest" id="rv-dest"></p>
     <p class="note" id="rv-skip" hidden></p>
     <div class="btns" style="margin-top:6px"><span class="note" id="rv-left" style="margin-right:auto;align-self:center"></span><button id="rv-no">거절</button><button class="pri" id="rv-yes">받기</button></div>

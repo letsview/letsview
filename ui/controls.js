@@ -1,4 +1,5 @@
-// LetsView 공통 컨트롤 — 콤보박스(드롭다운) · 입력 제안 목록 · 숫자 증감 버튼.
+// LetsView 공통 컨트롤 — 콤보박스(드롭다운) · 입력 제안 목록 · 숫자 증감 버튼 · 세그먼트 · 파일 목록.
+// 모양은 index.html 의 "공통 컨트롤" 절 한 곳에서만 정한다 — 쓰는 곳은 배치(여백·너비·정렬)만 정하고 모양을 덮어쓰지 않는다.
 // 엔진·OS 의 네이티브 팝업(select 펼침 목록·datalist — 리눅스 GTK, Windows·macOS 각자)은 CSS 로 못 꾸미고 모양이 제각각이라, 앱이 직접 그린다.
 // 원래 <select> 는 숨겨서 값 보관용으로 남긴다 — 기존 코드가 .value 를 읽고 쓰고 change 를 받는 방식은 그대로.
 (() => {
@@ -201,6 +202,60 @@
     if (inp.value !== before) inp.dispatchEvent(new Event("change", { bubbles: true }));
   });
 
+  // ── 세그먼트(여럿 중 하나 고르기) — <div class="seg"><button class="bare" data-value>…</button>…</div> ──
+  // 손잡이(.thumb)가 고른 칸 밑으로 미끄러진다. 칸 수·고른 번호는 CSS 변수(--n·--sel)로 넘긴다.
+  //   const seg = LVControls.segmented(el, (value) => …)   — 누른 칸(이미 고른 칸·흐린 칸 제외)
+  //   seg.set(value, { animate })  · seg.enable(value, on)
+  function segmented(root, onPick) {
+    if (!root.querySelector(".thumb")) root.insertAdjacentHTML("afterbegin", '<span class="thumb" aria-hidden="true"></span>');
+    const btns = () => [...root.querySelectorAll("button[data-value]")];
+    root.setAttribute("role", "tablist");
+    root.style.setProperty("--n", btns().length);
+    root.addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-value]");
+      if (b && !b.disabled && !b.classList.contains("on")) onPick?.(b.dataset.value);
+    });
+    return {
+      set(value, { animate = true } = {}) {
+        if (!animate) root.classList.add("noanim"); // 열 때는 미끄러지지 않고 제자리
+        const list = btns();
+        root.style.setProperty("--n", list.length);
+        root.style.setProperty("--sel", Math.max(0, list.findIndex((b) => b.dataset.value === value)));
+        for (const b of list) {
+          b.dataset.label = b.textContent.trim(); // 굵은 글자 너비를 미리 잡아 둔다(CSS ::after) — 언어를 바꿔도 맞게 매번
+          const on = b.dataset.value === value;
+          b.classList.toggle("on", on);
+          b.setAttribute("role", "tab");
+          b.setAttribute("aria-selected", on);
+        }
+        if (!animate) requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove("noanim")));
+      },
+      enable(value, on) {
+        const b = btns().find((x) => x.dataset.value === value);
+        if (b) b.disabled = !on;
+      },
+    };
+  }
+
+  // ── 파일 목록 — 파일은 이름(확장자 포함)·크기, 폴더는 이름·파일 수·크기(상대 경로의 첫 조각으로 묶는다) ──
+  //   LVControls.fileList(box, [{rel, size}…])   — box 에 class="flist" 를 붙여 쓴다
+  const IC_FILE = '<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.5h5.5L12.5 4.5v10h-8.5z"/><path d="M9.5 1.5v3h3"/></svg>';
+  const IC_DIR = '<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5h4l1.5 1.5H14v7.5H2z"/></svg>';
+  const fmtSize = (b) => (b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(1)} MB`);
+  function fileList(box, items) {
+    const groups = new Map(); // 첫 조각 → {dir, n, bytes}
+    for (const it of items) {
+      const [head, ...rest] = String(it.rel).split("/");
+      const g = groups.get(head) || { dir: rest.length > 0, n: 0, bytes: 0 };
+      g.n++;
+      g.bytes += it.size || 0;
+      groups.set(head, g);
+    }
+    box.classList.add("flist");
+    box.innerHTML = [...groups].map(([name, g]) => `<div class="fl">${g.dir ? IC_DIR : IC_FILE}<span class="nm">${escH(name)}</span><span class="sz">${g.dir ? escH(tx("파일 {n}개", { n: g.n })) + " · " : ""}${fmtSize(g.bytes)}</span></div>`).join("");
+    box.title = items.map((i) => `${i.rel}  ${fmtSize(i.size || 0)}`).join("\n");
+  }
+
   // 새로 그려지는 <select> 도 자동으로 바꾼다(설정 탭 등)
   const scan = (root) => root.querySelectorAll?.("select:not([data-dd])").forEach(enhanceSelect);
   scan(document);
@@ -208,5 +263,5 @@
     for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) (n.tagName === "SELECT" ? enhanceSelect(n) : scan(n));
   }).observe(document.body, { childList: true, subtree: true });
 
-  window.LVControls = { closeDrop, attachSuggest, isOpen: () => !!open };
+  window.LVControls = { closeDrop, attachSuggest, isOpen: () => !!open, segmented, fileList };
 })();
