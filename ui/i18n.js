@@ -87,7 +87,7 @@
     "PDF 는 뷰어 왼쪽 위 돋보기(찾기)를 쓰세요": "For PDFs, use the viewer's magnifier (top left)",
     "'{q}' 첫 일치 {p}쪽 — 뷰어 돋보기(왼쪽 위)로 찾기": "First match for '{q}' on page {p} — use the viewer's magnifier (top left)",
     // 이미지·문서 표시
-    "클릭: 화면 맞춤 ↔ 원본 크기": "Click: fit ↔ actual size", "이미지를 열 수 없음": "Cannot open image", "열 수 없음: {e}": "Cannot open: {e}",
+    "클릭: 화면 맞춤 ↔ 원본 크기 · 원본 크기에서 끌어 이동": "Click: fit ↔ actual size · drag to move at actual size", "이미지를 열 수 없음": "Cannot open image", "열 수 없음: {e}": "Cannot open: {e}",
     // 편집·새 문서
     "{kind} 는 보기만 됩니다": "{kind} files are view-only", "저장됨": "Saved", "열 수 없는 링크: {p}": "Cannot open link: {p}", "편집 중": "Editing", "만들었습니다": "Created",
     "켜 둔 문서 폴더가 없습니다 — 설정에서 켜세요": "No document folder is enabled — enable one in Settings",

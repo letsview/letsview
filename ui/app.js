@@ -207,12 +207,21 @@ const activeTab = () => tabOf(ACTIVE);
 // 이미지 보기 — 화면 맞춤 ↔ 원본 크기(클릭), 해상도는 부모에 알린다
 const imgPage = (url) => `<!doctype html><meta charset="utf-8"><style>
 html,body{margin:0;height:100%;background:#1e2227}body{display:flex;align-items:center;justify-content:center;overflow:auto}
-img{max-width:100%;max-height:100%;object-fit:contain;cursor:zoom-in;background:repeating-conic-gradient(#d0d4da 0 25%,#fff 0 50%) 0 0/16px 16px}
-body.full{display:block}body.full img{max-width:none;max-height:none;cursor:zoom-out}</style>
-<body><img src="${url}" title="${tx("클릭: 화면 맞춤 ↔ 원본 크기")}"><script>var i=document.querySelector('img');
+img{max-width:100%;max-height:100%;object-fit:contain;cursor:zoom-in;background:repeating-conic-gradient(#d0d4da 0 25%,#fff 0 50%) 0 0/16px 16px;-webkit-user-drag:none;user-select:none}
+body.full{display:block}body.full img{max-width:none;max-height:none;cursor:grab}body.drag,body.drag img{cursor:grabbing!important}</style>
+<body><img src="${url}" draggable="false" title="${tx("클릭: 화면 맞춤 ↔ 원본 크기 · 원본 크기에서 끌어 이동")}"><script>var i=document.querySelector('img'),b=document.body,sc=document.scrollingElement||document.documentElement;
 i.onload=function(){parent.postMessage({lvImg:1,w:i.naturalWidth,h:i.naturalHeight},'*')};
-i.onerror=function(){document.body.innerHTML='<p style="color:#f85149;font-family:sans-serif">${tx("이미지를 열 수 없음")}</p>'};
-i.onclick=function(){document.body.classList.toggle('full')}<\/script><script>${FIND_JS}<\/script></body>`;
+i.onerror=function(){b.innerHTML='<p style="color:#f85149;font-family:sans-serif">${tx("이미지를 열 수 없음")}</p>'};
+// 원본 크기에서 끌어 이동(4 px 넘게 움직이면 끌기 — 그때는 맞춤 전환을 하지 않는다). 스크롤되는 것은 body 가 아니라 문서(body 의 overflow 는 뷰포트로 넘어간다)
+var down=null,moved=false;
+i.addEventListener('mousedown',function(e){if(e.button!==0)return;down={x:e.clientX,y:e.clientY};moved=false;e.preventDefault();});
+addEventListener('mousemove',function(e){if(!down)return;if(!(e.buttons&1)){down=null;b.classList.remove('drag');return;}
+var dx=e.clientX-down.x,dy=e.clientY-down.y;if(!moved&&Math.abs(dx)+Math.abs(dy)<4)return;
+if(!b.classList.contains('full'))return;moved=true;b.classList.add('drag');sc.scrollLeft-=dx;sc.scrollTop-=dy;down={x:e.clientX,y:e.clientY};});
+addEventListener('mouseup',function(){down=null;b.classList.remove('drag');});
+// 클릭: 맞춤 ↔ 원본. 원본으로 갈 때는 누른 자리가 포인터 밑에 오게
+i.addEventListener('click',function(e){if(moved){moved=false;return;}var r=i.getBoundingClientRect(),fx=(e.clientX-r.left)/r.width,fy=(e.clientY-r.top)/r.height;
+var full=b.classList.toggle('full');if(full){sc.scrollLeft=fx*i.naturalWidth-e.clientX;sc.scrollTop=fy*i.naturalHeight-e.clientY;}});<\/script><script>${FIND_JS}<\/script></body>`;
 
 // ── 보이지 않는 탭은 읽지 않는다 — 문서마다 화면 메모리를 수~50 MB 쓴다(11-10 측정: 탭 8 개 복원 249 MB, 탭 0 개 92 MB).
 // 숨은 탭의 load 는 '읽을 것'으로 표시만 하고 틀을 비운다. 탭을 보일 때(showPane) 읽고, 보던 스크롤 자리로 돌려놓는다.
