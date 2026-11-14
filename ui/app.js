@@ -174,16 +174,76 @@ function renderListInner() {
   if (ws.length) ROWS.sort((a, b) => (metaHit(b) - metaHit(a)) || ((HITS?.[b.path]?.count || 0) - (HITS?.[a.path]?.count || 0)) || (b.mtime - a.mtime));
   else if (CONF?.sort === "name") ROWS.sort((a, b) => a.title.localeCompare(b.title, "ko"));
   const pending = ws.length && HITS === null ? tx(" · 본문 검색 중…") : "";
-  $("count").textContent = tx("{shown} / {total}개", { shown: ROWS.length, total: DOCS.length }) + pending;
+  $("countn").textContent = tx("{shown} / {total}개", { shown: ROWS.length, total: DOCS.length }) + pending;
+  const tree = CONF?.list_view === "tree";
+  $("viewtog").classList.toggle("on", tree);
+  $("viewtog").title = tree ? tx("목록으로 보기") : tx("폴더 구조로 보기");
   const open = new Set(TABS.map((t) => t.path));
-  $("list").innerHTML = ROWS.map((d) => {
+  // 문서 한 줄 — 폴더 구조에서는 들여 쓰고(depth), 아래 줄에 경로 대신 파일 이름
+  const item = (d, depth) => {
     const h = HITS && HITS[d.path];
     const snip = h ? `<div class="s">${tx("본문 {n}회", { n: h.count })} · …${mark(h.snippet, ws)}…</div>` : "";
-    const cls = (ACTIVE === d.path ? " on" : "") + (open.has(d.path) ? " open" : "");
-    return `<div class="it${cls}" data-p="${esc(d.path)}"><div class="t">${isBm(d.path) ? `<span class="bm" title="${esc(tx("책갈피"))}">★</span>` : ""}${mark(d.title, ws)}</div>
-      <div class="m"><span class="tag ${d.kind}">${KIND_LABEL[d.kind] || d.kind}</span>${esc(day(d.mtime))} · ${multiRoot() ? `<span class="rt">${mark(d.root, ws)}</span> › ` : ""}${mark(d.rel, ws)}</div>${snip}</div>`;
-  }).join("");
+    const cls = (ACTIVE === d.path ? " on" : "") + (open.has(d.path) ? " open" : "") + (depth != null ? " tr" : "");
+    const where = depth != null ? mark(LVPath.base(d.rel), ws) : `${multiRoot() ? `<span class="rt">${mark(d.root, ws)}</span> › ` : ""}${mark(d.rel, ws)}`;
+    return `<div class="it${cls}" data-p="${esc(d.path)}"${depth != null ? ` style="--d:${depth}"` : ""}><div class="t">${isBm(d.path) ? `<span class="bm" title="${esc(tx("책갈피"))}">★</span>` : ""}${mark(d.title, ws)}</div>
+      <div class="m"><span class="tag ${d.kind}">${KIND_LABEL[d.kind] || d.kind}</span>${esc(day(d.mtime))} · ${where}</div>${snip}</div>`;
+  };
+  $("list").innerHTML = tree ? treeHtml(ROWS, item, ws.length > 0) : ROWS.map((d) => item(d)).join("");
   renderStatus();
+}
+// ── 폴더 구조 보기(설정 list_view = tree) — 문서 폴더 › 하위 폴더 › 문서. 폴더는 접고 편다(이 PC 에 기억) ──
+// 검색 중에는 맞는 문서가 든 폴더를 모두 펼쳐 보인다. 폴더가 먼저(이름순), 문서는 목록 정렬 그대로
+const TREE_SHUT = "lv.treeShut";
+const treeShut = () => new Set(Array.isArray(store.get(TREE_SHUT)) ? store.get(TREE_SHUT) : []);
+function treeHtml(rows, item, searching) {
+  const node = (name, key) => ({ name, key, dirs: new Map(), files: [], n: 0 });
+  const roots = new Map();
+  for (const d of rows) {
+    let nd = roots.get(d.root) || roots.set(d.root, node(d.root, d.root)).get(d.root);
+    nd.n++;
+    const parts = d.rel.split("/");
+    parts.pop();
+    for (const p of parts) {
+      if (!nd.dirs.has(p)) nd.dirs.set(p, node(p, nd.key + "/" + p));
+      nd = nd.dirs.get(p);
+      nd.n++;
+    }
+    nd.files.push(d);
+  }
+  const shut = searching ? new Set() : treeShut();
+  const out = [];
+  const walk = (nd, depth) => {
+    for (const c of [...nd.dirs.values()].sort((a, b) => a.name.localeCompare(b.name, "ko"))) {
+      const closed = shut.has(c.key);
+      out.push(`<div class="fd${closed ? " shut" : ""}" data-k="${esc(c.key)}" style="--d:${depth}" title="${esc(c.key)}"><svg class="tw" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 7 5l-3.5 3"/></svg>${FOLDER_IC}<span class="fn">${esc(c.name)}</span><span class="n">${c.n}</span></div>`);
+      if (!closed) walk(c, depth + 1);
+    }
+    for (const d of nd.files) out.push(item(d, depth));
+  };
+  if (roots.size === 1 && !multiRoot()) walk([...roots.values()][0], 0);
+  else for (const r of roots.values()) {
+    const closed = shut.has(r.key);
+    out.push(`<div class="fd rt${closed ? " shut" : ""}" data-k="${esc(r.key)}" style="--d:0"><svg class="tw" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 7 5l-3.5 3"/></svg>${FOLDER_IC}<span class="fn">${esc(r.name)}</span><span class="n">${r.n}</span></div>`);
+    if (!closed) walk(r, 1);
+  }
+  return out.join("");
+}
+const FOLDER_IC = '<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5h4l1.5 1.5H14v7.5H2z"/></svg>';
+function toggleFolder(key, open) {
+  const s = treeShut();
+  if (open ?? s.has(key)) s.delete(key); else s.add(key);
+  store.set(TREE_SHUT, [...s]);
+  renderList();
+}
+// 그 문서가 든 폴더들을 편다(목록에서 보기)
+function expandTo(d) {
+  const s = treeShut();
+  const parts = d.rel.split("/");
+  parts.pop();
+  let key = d.root;
+  s.delete(key);
+  for (const p of parts) { key += "/" + p; s.delete(key); }
+  store.set(TREE_SHUT, [...s]);
 }
 let qTimer = null;
 function onQuery() {
@@ -605,14 +665,46 @@ async function pasteImages(t, e) {
   items.push(...(await copyImages(t, uris.map((u) => LVPath.fromUrl(u)).filter(Boolean))));
   insertImages(t, items);
 }
-// 끌어 놓기 — 창에 떨군 파일은 Tauri 가 경로로 넘긴다. 편집 중인 탭이면 그림을 커서 자리에 넣는다
+// 끌어 놓기 — 창에 떨군 파일은 Tauri 가 경로로 넘긴다.
+// 편집 중인 탭에 그림만 떨구면 커서 자리에 넣고, 그 밖에는 문서를 탭으로 연다(문서 폴더 밖이면 바깥 파일로).
+// 폴더를 떨구면 문서 폴더로 추가할지 묻는다. 끄는 동안은 창 위에 안내를 띄운다
+const dropInsertsImages = (paths) => { const t = activeTab(); return !!(t && !t.special && t.mode === "edit" && paths.length && paths.every((p) => IMG_RE.test(p))); };
+function dropHint(paths) {
+  let el = $("drophint");
+  if (!paths) { if (el) el.hidden = true; return; }
+  if (!el) { el = document.createElement("div"); el.id = "drophint"; document.body.appendChild(el); }
+  el.textContent = dropInsertsImages(paths) ? tx("놓으면 그림 넣기") : tx("놓으면 열기");
+  el.hidden = false;
+}
+listen("tauri://drag-enter", (e) => dropHint(e.payload?.paths || []));
+listen("tauri://drag-leave", () => dropHint(null));
 listen("tauri://drag-drop", async (e) => {
-  const t = activeTab();
-  const paths = (e.payload?.paths || []).filter((p) => IMG_RE.test(p));
-  if (!t || t.special || t.mode !== "edit" || !paths.length) return;
-  t.ed.ta.focus();
-  insertImages(t, await copyImages(t, paths));
+  dropHint(null);
+  const paths = e.payload?.paths || [];
+  if (!paths.length) return;
+  if (dropInsertsImages(paths)) {
+    const t = activeTab();
+    t.ed.ta.focus();
+    return insertImages(t, await copyImages(t, paths));
+  }
+  openDropped(paths).catch((err) => toast(tMsg(String(err))));
 });
+async function openDropped(paths) {
+  const kinds = await invoke("classify_paths", { paths });
+  const docs = kinds.filter(([, k]) => k !== "dir" && k !== "other").map(([p]) => p);
+  const dirs = kinds.filter(([, k]) => k === "dir").map(([p]) => p);
+  const other = kinds.filter(([, k]) => k === "other").map(([p]) => LVPath.base(p));
+  for (const p of docs.slice(0, 20)) await openPath(p); // 마지막 것이 보인다
+  if (docs.length > 20) toast(tx("앞의 문서 {n}개만 열었습니다", { n: 20 }));
+  for (const d of dirs) {
+    if (CONF.roots.some((r) => r.path === d)) { toast(tx("이미 문서 폴더입니다: {p}", { p: tilde(d) })); continue; }
+    if (!(await ask(tx("'{p}' 를 문서 폴더로 추가할까요?", { p: tilde(d) }), tx("추가"), tx("문서 폴더 추가")))) continue;
+    await setConf({ roots: [...CONF.roots, { name: "", path: d, enabled: true }] }, null, null);
+    const st = tabOf(SETTINGS);
+    if (st) renderSettings(st.frame);
+  }
+  if (other.length) toast(tx("열 수 없는 형식: {n}", { n: other.slice(0, 3).join(", ") + (other.length > 3 ? " …" : "") }), 4000);
+}
 
 async function enterEdit(t) {
   pinTab(t); // 편집하면 탭 확정
@@ -849,6 +941,7 @@ const FIELDS = [
     { k: "max_size_mb", t: "num", l: "최대 크기 (MB)", h: "이보다 큰 파일은 목록에서 뺀다(1–500). PDF 는 아래 값", min: 1, max: 500 },
     { k: "max_pdf_mb", t: "num", l: "PDF 최대 크기 (MB)", h: "1–2000", min: 1, max: 2000 },
     { k: "sort", t: "sel", l: "목록 정렬", h: "검색어가 없을 때", o: [["mtime", "최신순"], ["name", "제목순"]] },
+    { k: "list_view", t: "sel", l: "목록 보기", h: "폴더 구조는 폴더를 접고 편다. 검색 중에는 맞는 문서가 든 폴더를 모두 펼친다. 목록 위 단추로도 바꾼다", o: [["flat", "목록"], ["tree", "폴더 구조"]] },
   ]],
   ["편집", [
     { k: "editor_font_size", t: "num", l: "글꼴 크기 (px)", min: 9, max: 32 },
@@ -1573,6 +1666,8 @@ async function reloadPaths(paths) {
 
 // ── 이벤트 ─────────────────────────────────────────────────────────────────
 $("list").addEventListener("click", (e) => {
+  const fd = e.target.closest(".fd");
+  if (fd) return toggleFolder(fd.dataset.k);
   const it = e.target.closest(".it");
   const d = it && DOCS.find((x) => x.path === it.dataset.p);
   if (!d) return;
@@ -1586,6 +1681,13 @@ $("list").addEventListener("click", (e) => {
   openFromList(d, !second); // 한 번 누름 = 미리보기
 });
 const listClick = { path: null, at: 0 };
+// 목록 위 단추: 목록 ↔ 폴더 구조
+$("viewtog").addEventListener("click", async () => {
+  if (!(await setConf({ list_view: CONF.list_view === "tree" ? "flat" : "tree" }, null, null))) return;
+  const st = tabOf(SETTINGS);
+  if (st) renderSettings(st.frame);
+  renderList();
+});
 
 // ── 파일 목록 오른쪽 클릭 메뉴 ─────────────────────────────────────────────
 $("list").addEventListener("contextmenu", (e) => {
@@ -2068,6 +2170,7 @@ function revealInList(t) {
   $("q").value = "";
   $("kind").value = "";
   $("rootf").value = "";
+  if (t.doc && !t.doc.external) expandTo(t.doc); // 폴더 구조 보기면 그 문서의 폴더를 편다
   onQuery();
   renderList();
   activate(t.path);

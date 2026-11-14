@@ -68,6 +68,8 @@ struct Config {
     max_pdf_mb: u64,
     /// 목록 기본 정렬: "mtime"(최신순) | "name"(이름순)
     sort: String,
+    /// 목록 보기: "flat"(목록) | "tree"(폴더 구조)
+    list_view: String,
     editor_font_size: u32,
     tab_size: u32,
     /// 편집 중 입력이 멈추고 1.5 s 뒤 자동 저장
@@ -113,6 +115,7 @@ impl Default for Config {
             formats: KINDS.iter().map(|k| k.to_string()).collect(),
             max_pdf_mb: 200,
             sort: "mtime".into(),
+            list_view: "flat".into(),
             editor_font_size: 13,
             tab_size: 2,
             autosave: false,
@@ -368,6 +371,9 @@ fn apply_patch(cur: &Config, patch: &serde_json::Value) -> Result<Config, String
     }
     if !["mtime", "name"].contains(&c.sort.as_str()) {
         return bad("정렬");
+    }
+    if !["flat", "tree"].contains(&c.list_view.as_str()) {
+        return bad("목록 보기");
     }
     if !["system", "light", "dark"].contains(&c.theme.as_str()) {
         return bad("화면 테마");
@@ -2080,6 +2086,26 @@ fn plugin_set_enabled(id: String, enabled: bool, host: State<plugin::Host>) -> R
     Ok(host.list())
 }
 
+/// 창에 떨군 경로 가르기(끌어 놓기로 열기) — 각 경로의 종류: "dir"(폴더) · 문서 종류(md·html·pdf·image) · "other"
+#[tauri::command(async)]
+fn classify_paths(paths: Vec<String>) -> Vec<(String, String)> {
+    paths
+        .into_iter()
+        .take(200)
+        .map(|p| {
+            let path = Path::new(&p);
+            let kind = if path.is_dir() {
+                "dir".to_string()
+            } else if path.is_file() {
+                path.file_name().and_then(|n| doc_kind(&n.to_string_lossy())).unwrap_or("other").to_string()
+            } else {
+                "other".to_string()
+            };
+            (p, kind)
+        })
+        .collect()
+}
+
 /// 화면에서 일어난 플러그인 이벤트(doc.opened·doc.activeChanged) — 검사·전달은 plugin::events. 돌려주는 값: 보낸 플러그인 수
 #[tauri::command(async)]
 fn plugins_emit(name: String, data: serde_json::Value, host: State<plugin::Host>) -> Result<usize, String> {
@@ -2255,7 +2281,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             list_docs, search, render_md, save_asset, copy_asset, export_file, find_js, render_md_text, open_with, initial_path, platform_info, watch_status,
             read_text, write_text, create_doc, discard_blank, move_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, doc_assets, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts, external_doc, app_info, suggest_name, docs_at, sync_ui_state, md_page,
-            plugins_list, plugins_rescan, plugin_set_enabled, plugin_settings_get, plugin_settings_set, plugin_command, plugin_form_action, plugins_emit, plugins_open_dir, plugin_providers, plugin_call, share_bundle, share_send, share_receive_start, share_receive_stop, share_incoming_answer
+            plugins_list, plugins_rescan, plugin_set_enabled, plugin_settings_get, plugin_settings_set, plugin_command, plugin_form_action, plugins_emit, classify_paths, plugins_open_dir, plugin_providers, plugin_call, share_bundle, share_send, share_receive_start, share_receive_stop, share_incoming_answer
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
@@ -2471,6 +2497,8 @@ mod tests {
         assert_eq!((m.roots.len(), m.roots[0].name.as_str(), m.theme.as_str()), (1, "tmp", "dark"));
         assert!(apply_patch(&cur, &serde_json::json!({"max_size_mb": 0})).is_err());
         assert!(apply_patch(&cur, &serde_json::json!({"sort": "size"})).is_err());
+        assert!(apply_patch(&cur, &serde_json::json!({"list_view": "grid"})).is_err());
+        assert_eq!(apply_patch(&cur, &serde_json::json!({"list_view": "tree"})).unwrap().list_view, "tree");
         assert!(apply_patch(&cur, &serde_json::json!({"nope": 1})).is_err());
         assert!(apply_patch(&cur, &serde_json::json!({"roots": [{"name": "a", "path": "/no/such/dir"}]})).is_err());
         assert!(apply_patch(&cur, &serde_json::json!({"code_cmd": "  "})).is_err());

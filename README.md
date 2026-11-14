@@ -10,7 +10,8 @@ If you keep reports, notes and generated HTML pages in a few folders, LetsView g
 
 ## Features
 
-- **List and search** — every HTML, Markdown, PDF and image file in your document folders, searched by title, path and **full content** (all words must match).
+- **List and search** — every HTML, Markdown, PDF and image file in your document folders, searched by title, path and **full content** (all words must match). Show it as a flat list or as **folders** you can collapse (the button above the list).
+- **Drag and drop** — drop files on the window to open them as tabs (also outside your document folders); drop a folder to add it as a document folder; drop images while editing to insert them.
 - **Tabs** — a single click opens a preview tab (italic, reused by the next single click), a double-click keeps it open; right-click a tab for close/reopen/move/copy-path, reopen closed tabs with Ctrl+Shift+T, and restore last session's tabs on startup.
 - **Mermaid charts and math** — ` ```mermaid ` blocks are drawn as diagrams (flowchart, sequence, Gantt, pie…) and `$…$` / `$$…$$` as formulas with KaTeX, in the viewer and the edit preview, offline. Write `\$` for a literal dollar sign next to another `$`.
 - **Code highlighting** — fenced code blocks with a language (`bash`, `python`, `cpp`, `json`… 36 common languages) are colored, with a copy button; guessing the language of unlabeled blocks can be turned on in Settings.

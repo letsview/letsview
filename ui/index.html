@@ -62,7 +62,12 @@ body.sdrag iframe{pointer-events:none}
 .settings table.plugins small{display:block;color:var(--mut);font-size:12px} .settings table.plugins .mut{color:var(--mut);font-size:12px} .settings table.plugins td.st{width:28%} .settings table.plugins small.path{word-break:break-all} #ask-msg{white-space:pre-line}
 .settings table.plugins .st-running{color:var(--ok)} .settings table.plugins .st-broken,.settings table.plugins .st-benched{color:var(--bad)}
 .settings table.plugins .err{color:var(--bad)} .settings .pnone{margin:4px 0}
-#count{font-size:12px;color:var(--mut);padding:4px 12px}
+#count{font-size:12px;color:var(--mut);padding:2px 6px 2px 12px;display:flex;align-items:center;gap:6px} #countn{flex:1;min-width:0}
+/* 폴더 구조 보기: 폴더 줄 .fd(접힘 .shut) · 문서 줄 .it.tr — 깊이는 --d */
+.fd{display:flex;align-items:center;gap:5px;padding:5px 12px 5px calc(8px + var(--d,0) * 14px);border-bottom:1px solid var(--line);cursor:pointer;color:var(--mut);font-size:.88em;user-select:none}
+.fd:hover{background:var(--card);color:var(--fg)} .fd .fn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg)} .fd .n{font-size:.9em}
+.fd .tw{width:10px;height:10px;flex:none;fill:none;stroke:currentColor;stroke-width:1.4;transition:transform .12s;transform:rotate(90deg)} .fd.shut .tw{transform:none}
+.fd.rt .fn{font-weight:600} .it.tr{padding-left:calc(27px + var(--d,0) * 14px)}
 #list{flex:1;overflow:auto;font-family:var(--list-font,inherit);font-size:var(--list-fs,14px)} /* 설정 '목록 글꼴' — 아래 줄들은 제목 크기에 비례(em) */
 .it{padding:7px 12px;border-bottom:1px solid var(--line);cursor:pointer}
 .it:hover{background:var(--card)} .it.on{background:var(--sel)} .it.open .t::after{content:" ●";color:var(--acc);font-size:.72em}
@@ -305,6 +310,8 @@ html[data-input=kbd] .seg button:focus-visible{box-shadow:0 0 0 3px var(--ring)}
 ::-webkit-scrollbar-thumb:hover{background-color:color-mix(in srgb,var(--mut) 60%,transparent)}
 ::-webkit-scrollbar-corner{background:transparent}
 /* 그림 크게 보기 — 창 전체. 그림은 transform-origin 0 0 기준으로 문서 속 자리에서 커진다 */
+#drophint{position:fixed;inset:8px;z-index:9000;border:2px dashed var(--acc);border-radius:10px;background:color-mix(in srgb,var(--bg) 70%,transparent);display:flex;align-items:center;justify-content:center;font-size:18px;color:var(--acc);pointer-events:none}
+#drophint[hidden]{display:none}
 #lightbox{position:fixed;inset:0;z-index:10000;display:grid;overflow:hidden;background:rgba(0,0,0,0);transition:background .22s;cursor:zoom-out;outline:none}
 #lightbox.on{background:rgba(0,0,0,.86)}
 #lightbox img{margin:auto;max-width:calc(100vw - 48px);max-height:calc(100vh - 48px);width:auto;height:auto;transform-origin:0 0;cursor:zoom-in;background:#fff;box-shadow:0 6px 30px rgba(0,0,0,.45)}
@@ -337,7 +344,7 @@ html[data-input=kbd] .seg button:focus-visible{box-shadow:0 0 0 3px var(--ring)}
   <div id="side">
     <div id="bar"><span id="qwrap"><input id="q" placeholder="검색 — 제목·경로·본문 (Ctrl+K)" autocomplete="off"><button class="bare ib sm" id="qclear" type="button" tabindex="-1" title="검색어 지우기 (Esc)"><svg class="qx" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7"/><path d="M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8"/></svg></button></span><select id="kind"><option value="">전체</option><option value="html">HTML</option><option value="md">MD</option><option value="pdf">PDF</option><option value="image">이미지</option></select></div>
     <div id="rootbar" hidden><select id="rootf" title="문서 폴더"></select></div>
-    <div id="count"></div>
+    <div id="count"><span id="countn"></span><button class="bare ib sm" id="viewtog" title="폴더 구조로 보기"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3h4M5 3v9.5M5 7.5h4.5M5 12.5h4.5"/><rect x="10" y="6" width="3.5" height="3" rx=".6"/><rect x="10" y="11" width="3.5" height="3" rx=".6"/></svg></button></div>
     <div id="list"></div>
   </div>
   <div id="sgrip"></div>
