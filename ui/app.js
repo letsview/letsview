@@ -208,7 +208,7 @@ const activeTab = () => tabOf(ACTIVE);
 const imgPage = (url) => `<!doctype html><meta charset="utf-8"><style>
 html,body{margin:0;height:100%;background:#1e2227}body{display:flex;align-items:center;justify-content:center;overflow:auto}
 img{max-width:100%;max-height:100%;object-fit:contain;cursor:zoom-in;background:repeating-conic-gradient(#d0d4da 0 25%,#fff 0 50%) 0 0/16px 16px;-webkit-user-drag:none;user-select:none}
-body.full{display:block}body.full img{max-width:none;max-height:none;cursor:grab}body.drag,body.drag img{cursor:grabbing!important}</style>
+body.full{align-items:flex-start;justify-content:flex-start}body.full img{max-width:none;max-height:none;margin:auto;flex:none;cursor:grab}body.drag,body.drag img{cursor:grabbing!important}</style>
 <body><img src="${url}" draggable="false" title="${tx("클릭: 화면 맞춤 ↔ 원본 크기 · 원본 크기에서 끌어 이동")}"><script>var i=document.querySelector('img'),b=document.body,sc=document.scrollingElement||document.documentElement;
 i.onload=function(){parent.postMessage({lvImg:1,w:i.naturalWidth,h:i.naturalHeight},'*')};
 i.onerror=function(){b.innerHTML='<p style="color:#f85149;font-family:sans-serif">${tx("이미지를 열 수 없음")}</p>'};
@@ -3011,10 +3011,35 @@ function openLightbox(src, d) {
     img.style.visibility = "";
     lbAnimate(img, LB.from);
   });
+  // 원본 크기에서 끌어 이동(4 px 넘게 움직이면 끌기 — 그때는 맞춤 전환·닫기를 하지 않는다)
+  let down = null, moved = false;
+  img.draggable = false;
+  img.addEventListener("mousedown", (e) => { if (e.button === 0) { down = { x: e.clientX, y: e.clientY }; moved = false; e.preventDefault(); } });
+  const onMove = (e) => {
+    if (!down) return;
+    if (!(e.buttons & 1)) { down = null; el.classList.remove("drag"); return; }
+    const dx = e.clientX - down.x, dy = e.clientY - down.y;
+    if ((!moved && Math.abs(dx) + Math.abs(dy) < 4) || !el.classList.contains("full")) return;
+    moved = true;
+    el.classList.add("drag");
+    el.scrollLeft -= dx;
+    el.scrollTop -= dy;
+    down = { x: e.clientX, y: e.clientY };
+  };
+  const onUp = () => { down = null; el.classList.remove("drag"); };
+  window.addEventListener("mousemove", onMove);
+  window.addEventListener("mouseup", onUp);
+  LB.off = () => { window.removeEventListener("mousemove", onMove); window.removeEventListener("mouseup", onUp); };
   el.addEventListener("click", (e) => {
+    if (moved) { moved = false; return; }
     if (e.target !== img) return closeLightbox();
     const from = img.getBoundingClientRect();
-    el.classList.toggle("full");
+    const fx = (e.clientX - from.left) / from.width, fy = (e.clientY - from.top) / from.height;
+    // 원본 크기로 갈 때는 누른 자리가 포인터 밑에 오게(넘치는 쪽은 0 에서 시작, 좁은 쪽은 가운데)
+    if (el.classList.toggle("full")) {
+      el.scrollLeft = fx * img.naturalWidth - e.clientX;
+      el.scrollTop = fy * img.naturalHeight - e.clientY;
+    }
     lbAnimate(img, from, 220);
   });
   el.addEventListener("wheel", (e) => { if (!el.classList.contains("full")) { e.preventDefault(); closeLightbox(); } }, { passive: false });
@@ -3022,7 +3047,8 @@ function openLightbox(src, d) {
 function closeLightbox() {
   const { el, img, from } = LB;
   if (!el) return;
-  LB.el = LB.img = null;
+  LB.off?.();
+  LB.el = LB.img = LB.off = null;
   el.classList.remove("on");
   const to = img.getBoundingClientRect();
   img.style.transition = "transform 220ms cubic-bezier(.4,0,.2,1)";

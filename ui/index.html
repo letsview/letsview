@@ -309,7 +309,7 @@ html[data-input=kbd] .seg button:focus-visible{box-shadow:0 0 0 3px var(--ring)}
 #lightbox.on{background:rgba(0,0,0,.86)}
 #lightbox img{margin:auto;max-width:calc(100vw - 48px);max-height:calc(100vh - 48px);width:auto;height:auto;transform-origin:0 0;cursor:zoom-in;background:#fff;box-shadow:0 6px 30px rgba(0,0,0,.45)}
 #lightbox.full{overflow:auto}
-#lightbox.full img{max-width:none;max-height:none;margin:auto;cursor:zoom-out}
+#lightbox.full img{max-width:none;max-height:none;margin:auto;cursor:grab} #lightbox.drag,#lightbox.drag img{cursor:grabbing}
 /* 앱이 직접 그리는 툴팁 — 엔진·OS 기본 툴팁은 모양·지연·자리가 제각각이고(WebKitGTK 는 옆 버튼으로 옮기면 자리를 못 고쳤다) 연쇄 유지(held)를 못 한다 */
 #tip{position:fixed;z-index:9999;pointer-events:none;max-width:420px;padding:3px 8px;border-radius:4px;font-size:12px;line-height:1.45;background:var(--fg);color:var(--bg);white-space:pre-line;overflow-wrap:anywhere;box-shadow:0 2px 6px rgba(0,0,0,.18)}
 #tip[hidden]{display:none}
