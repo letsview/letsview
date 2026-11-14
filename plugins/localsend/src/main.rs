@@ -1,11 +1,13 @@
 //! LetsView 공유 플러그인 "LocalSend" — share 인터페이스(api 1)를 LocalSend 로 구현한다(lib.rs 가 실제 일).
 //!
-//! - 공유 창이 열리면(discover.start) 서버·기기 찾기를 띄우고, 창이 닫히고 보내는 것도 없으면 내린다
+//! - 공유 창이 열리면(discover.start·receive.set) 서버·기기 찾기를 띄우고, 창이 닫히고 보내는 것도 없으면 내린다
 //!   (공유 창 밖에서는 이 PC 가 다른 기기의 LocalSend 목록에 나타나지 않게).
+//! - 받기(share-receive): share/receive.set {enabled} — 본체는 공유 창의 받기 모드가 열린 동안만 켠다(켜면 {alias, port}).
+//!   들어오면 host/confirmIncoming 으로 묻고(공유 창에서 수락·저장 폴더는 본체), 끝나면 share/received.
 //! - 대상 = 찾은 기기(id = 인증서 지문). 새 기기를 찾으면 share/targets.changed.
 //! - 보내기: 받는 쪽 수락을 기다리는 동안 progress{waiting:true}, 그 뒤 0.2 s 마다 progress, 끝나면 done.
 
-use letsview_localsend::{default_alias, describe, Identity, Item, Lan, Outcome, Transfer};
+use letsview_localsend::{default_alias, describe, Identity, Item, Lan, Offer, Outcome, Receive, Received, Transfer};
 use letsview_plugin::{run, Ctx, Error, Plugin};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -22,6 +24,39 @@ struct Ls {
     open: Arc<AtomicBool>,
     transfers: Arc<Mutex<HashMap<String, Transfer>>>,
     seq: AtomicU64,
+    /// 받기 켜짐(share/receive.set)
+    receiving: Arc<AtomicBool>,
+    ctx: OnceLock<Arc<Ctx>>,
+}
+
+/// 받기 손잡이 — 수락은 본체에 묻고(host/confirmIncoming), 결과는 알린다(share/received)
+struct HostReceive(Arc<Ctx>);
+
+impl Receive for HostReceive {
+    fn decide(&self, o: &Offer) -> Option<std::path::PathBuf> {
+        let total: u64 = o.files.iter().map(|(_, n)| n).sum();
+        let params = json!({
+            "from": {"alias": o.from_alias, "model": o.from_model, "host": o.from_host},
+            "items": o.files.iter().map(|(rel, size)| json!({"rel": rel, "size": size})).collect::<Vec<_>>(),
+            "totalBytes": total,
+            "skipped": o.skipped,
+        });
+        match self.0.request("host/confirmIncoming", params, Duration::from_secs(60)) {
+            Ok(v) if v["accept"] == true => v["dir"].as_str().map(Into::into),
+            Ok(_) => None,
+            Err(e) => {
+                eprintln!("수락을 묻지 못해 거절: {}", e.message);
+                None
+            }
+        }
+    }
+
+    fn done(&self, r: Received) {
+        self.0.notify(
+            "share/received",
+            json!({"from": r.from_alias, "dir": r.dir, "files": r.saved, "failed": r.failed, "cancelled": r.cancelled}),
+        );
+    }
 }
 
 fn ko(ctx: &Ctx) -> bool {
@@ -37,6 +72,8 @@ impl Ls {
             open: Arc::default(),
             transfers: Arc::default(),
             seq: AtomicU64::new(1),
+            receiving: Arc::default(),
+            ctx: OnceLock::new(),
         }
     }
 
@@ -52,14 +89,17 @@ impl Ls {
             .block_on(Lan::start(ident, localsend_port(), true, move |_d| c.notify("share/targets.changed", Value::Null)))
             .map_err(|e| Error::new(format!("LocalSend 를 시작하지 못함: {e:#}")))?;
         eprintln!("LocalSend 시작: 포트 {}", l.port);
+        if self.receiving.load(Ordering::SeqCst) {
+            l.set_receiver(Some(Arc::new(HostReceive(ctx.clone()))));
+        }
         let l = Arc::new(l);
         *g = Some(l.clone());
         Ok(l)
     }
 
-    /// 창도 닫혔고 보내는 것도 없으면 네트워크를 내린다
-    fn maybe_stop(lan: &Mutex<Option<Arc<Lan>>>, open: &AtomicBool, transfers: &Mutex<HashMap<String, Transfer>>, rt: &tokio::runtime::Handle) {
-        if open.load(Ordering::SeqCst) || !transfers.lock().unwrap().is_empty() {
+    /// 창도 닫혔고 보내는 것도 없고 받기도 꺼져 있으면 네트워크를 내린다
+    fn maybe_stop(lan: &Mutex<Option<Arc<Lan>>>, open: &AtomicBool, receiving: &AtomicBool, transfers: &Mutex<HashMap<String, Transfer>>, rt: &tokio::runtime::Handle) {
+        if open.load(Ordering::SeqCst) || receiving.load(Ordering::SeqCst) || !transfers.lock().unwrap().is_empty() {
             return;
         }
         if let Some(l) = lan.lock().unwrap().take() {
@@ -110,6 +150,7 @@ impl Ls {
         self.transfers.lock().unwrap().insert(id.clone(), t.clone());
 
         let (ctx, transfers, lan_slot, open, handle) = (ctx.clone(), self.transfers.clone(), self.lan.clone(), self.open.clone(), self.rt.handle().clone());
+        let receiving = self.receiving.clone();
         let alias = device.device.alias.clone();
         let tid = id.clone();
         self.rt.spawn(async move {
@@ -145,7 +186,7 @@ impl Ls {
             };
             ctx.notify("share/done", done);
             transfers.lock().unwrap().remove(&tid);
-            Ls::maybe_stop(&lan_slot, &open, &transfers, &handle);
+            Ls::maybe_stop(&lan_slot, &open, &receiving, &transfers, &handle);
         });
         Ok(json!({"transferId": id, "totalBytes": total}))
     }
@@ -158,9 +199,12 @@ fn localsend_port() -> u16 {
 
 impl Plugin for Ls {
     fn initialize(&self, ctx: &Arc<Ctx>) -> Result<(), Error> {
-        let ident = Identity::load_or_create(&ctx.data_dir(), default_alias()).map_err(|e| Error::new(format!("기기 정체를 만들지 못함: {e:#}")))?;
+        // 별칭: LETSVIEW_LOCALSEND_ALIAS(같은 PC 에 둘을 띄워 시험할 때·이름을 바꿀 때) 또는 "LetsView (<호스트 이름>)"
+        let alias = std::env::var("LETSVIEW_LOCALSEND_ALIAS").ok().filter(|a| !a.trim().is_empty()).unwrap_or_else(default_alias);
+        let ident = Identity::load_or_create(&ctx.data_dir(), alias).map_err(|e| Error::new(format!("기기 정체를 만들지 못함: {e:#}")))?;
         eprintln!("LocalSend 기기: {} ({}…)", ident.alias, &ident.fingerprint[..12.min(ident.fingerprint.len())]);
         let _ = self.ident.set(Arc::new(ident));
+        let _ = self.ctx.set(ctx.clone());
         Ok(())
     }
 
@@ -178,7 +222,25 @@ impl Plugin for Ls {
             }
             "share/discover.stop" => {
                 self.open.store(false, Ordering::SeqCst);
-                Ls::maybe_stop(&self.lan, &self.open, &self.transfers, self.rt.handle());
+                Ls::maybe_stop(&self.lan, &self.open, &self.receiving, &self.transfers, self.rt.handle());
+                Ok(json!(true))
+            }
+            "share/receive.set" => {
+                let on = params["enabled"] == true;
+                self.receiving.store(on, Ordering::SeqCst);
+                if on {
+                    let lan = self.lan(ctx)?; // 띄우면서 받기 손잡이도 붙는다
+                    lan.set_receiver(Some(Arc::new(HostReceive(ctx.clone()))));
+                    eprintln!("받기 켬");
+                    // 화면에 "이 PC: <별칭>" 으로 보인다 — 보내는 쪽 목록에 나타나는 이름
+                    return Ok(json!({"alias": lan.ident.alias, "port": lan.port}));
+                } else {
+                    if let Some(l) = self.lan.lock().unwrap().as_ref() {
+                        l.set_receiver(None);
+                    }
+                    eprintln!("받기 끔");
+                    Ls::maybe_stop(&self.lan, &self.open, &self.receiving, &self.transfers, self.rt.handle());
+                }
                 Ok(json!(true))
             }
             "share/targets" => Ok(self.targets()),
@@ -202,5 +264,5 @@ impl Plugin for Ls {
 }
 
 fn main() {
-    run(Ls::new(), &["share"]);
+    run(Ls::new(), &["share", "share-receive"]);
 }

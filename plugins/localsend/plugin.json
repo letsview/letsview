@@ -4,7 +4,8 @@
   "version": "0.1.0",
   "api": 1,
   "provides": [
-    "share"
+    "share",
+    "share-receive"
   ],
   "exec": {
     "linux": "bin/letsview-localsend",
@@ -14,9 +15,10 @@
   "activation": "on-demand",
   "permissions": [
     "network.lan",
-    "fs.read.shared"
+    "fs.read.shared",
+    "fs.write.inbox"
   ],
   "license": "MIT AND Apache-2.0",
-  "description": "Send a document and its images to nearby devices running LocalSend (phones, PCs) over the local network",
+  "description": "Send and receive documents with nearby devices running LocalSend (phones, PCs) over the local network",
   "icon": "icon.png"
 }

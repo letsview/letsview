@@ -98,6 +98,8 @@ struct Config {
     labs_bookmarks: bool,
     /// 플러그인 켜고 끔(id → 켬). 없는 id 는 출처 기본값(함께 배포·개발용 켬, 사용자 설치 끔) — docs/plugins.md
     plugins: std::collections::BTreeMap<String, bool>,
+    /// 받을 폴더 — 공유 창 받기 모드에서 마지막에 고른 곳(비면 첫 문서 폴더의 "받은 문서"). 받기는 그 창이 열린 동안만 켜진다
+    receive_inbox: String,
 }
 
 impl Default for Config {
@@ -127,6 +129,7 @@ impl Default for Config {
             body_font_size: 15,
             labs_bookmarks: false,
             plugins: Default::default(),
+            receive_inbox: String::new(),
         }
     }
 }
@@ -1851,9 +1854,11 @@ impl plugin::Sink for PluginSink {
     fn event(&self, plugin: &str, method: &str, params: serde_json::Value) {
         let _ = self.0.emit("plugin://event", serde_json::json!({"plugin": plugin, "method": method, "params": params}));
     }
-    fn request(&self, _plugin: &str, method: &str, _params: serde_json::Value) -> Result<serde_json::Value, plugin::rpc::RpcError> {
-        // 호스트 서비스(수락 창 등)는 인터페이스를 붙일 때 늘린다(P2·P4)
-        Err(plugin::rpc::RpcError::not_found(method))
+    fn request(&self, plugin: &str, method: &str, params: serde_json::Value) -> Result<serde_json::Value, plugin::rpc::RpcError> {
+        match method {
+            "host/confirmIncoming" => Ok(confirm_incoming(&self.0, plugin, params)),
+            _ => Err(plugin::rpc::RpcError::not_found(method)),
+        }
     }
     fn log(&self, plugin: &str, line: &str) {
         eprintln!("[plugin:{plugin}] {line}");
@@ -1889,6 +1894,113 @@ fn plugin_roots(app: &tauri::AppHandle) -> Vec<(PathBuf, plugin::registry::Sourc
 
 fn user_plugin_dir() -> PathBuf {
     data_dir().join("plugins")
+}
+
+// ── 받기(share-receive) ──
+// 공유 창의 받기 모드가 열린 동안만 켠다(share_receive_start ~ stop). 들어오는 전송을 플러그인이 알리면(host/confirmIncoming)
+// 화면(공유 창)에 묻고 답을 기다린다. 저장 폴더는 본체가 정한다(겹치면 하위 폴더 — plugin::share::receive_dir).
+
+/// 지금 받기를 켠 플러그인과 받을 폴더
+static RECEIVING: Mutex<Option<(String, PathBuf)>> = Mutex::new(None);
+/// 화면의 답을 기다리는 수락 요청: 번호 → 답 보낼 곳
+static INCOMING: OnceLock<Mutex<HashMap<u64, mpsc::Sender<bool>>>> = OnceLock::new();
+static INCOMING_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+/// 수락 답을 기다리는 시간 — 보내는 쪽이 지치기 전에
+const INCOMING_WAIT: Duration = Duration::from_secs(55);
+
+fn confirm_incoming(app: &tauri::AppHandle, plugin: &str, p: serde_json::Value) -> serde_json::Value {
+    let deny = serde_json::json!({"accept": false});
+    let Some(inbox) = RECEIVING.lock().unwrap().as_ref().filter(|(id, _)| id == plugin).map(|(_, d)| d.clone()) else {
+        return deny; // 받기 모드가 아니다
+    };
+    let rels: Vec<String> = p["items"].as_array().map(|a| a.iter().filter_map(|i| i["rel"].as_str().map(str::to_string)).collect()).unwrap_or_default();
+    if rels.is_empty() {
+        return deny;
+    }
+    let dir = plugin::share::receive_dir(&inbox, &rels);
+    let id = INCOMING_SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let (tx, rx) = mpsc::channel();
+    INCOMING.get_or_init(Default::default).lock().unwrap().insert(id, tx);
+    let _ = app.emit(
+        "share://incoming",
+        serde_json::json!({"reqId": id, "plugin": plugin, "from": p["from"], "items": p["items"], "totalBytes": p["totalBytes"], "skipped": p["skipped"], "dir": dir, "waitSecs": INCOMING_WAIT.as_secs()}),
+    );
+    if let Some(w) = app.get_webview_window("main") {
+        platform::window::bring_to_front(&w);
+    }
+    let accept = rx.recv_timeout(INCOMING_WAIT).unwrap_or(false);
+    INCOMING.get_or_init(Default::default).lock().unwrap().remove(&id);
+    if !accept {
+        return deny;
+    }
+    if let Err(e) = fs::create_dir_all(&dir) {
+        eprintln!("받을 폴더를 만들지 못함({}): {e}", dir.display());
+        return deny;
+    }
+    serde_json::json!({"accept": true, "dir": dir})
+}
+
+/// 공유 창의 수락 답
+#[tauri::command]
+fn share_incoming_answer(req_id: u64, accept: bool) {
+    if let Some(tx) = INCOMING.get_or_init(Default::default).lock().unwrap().remove(&req_id) {
+        let _ = tx.send(accept);
+    }
+}
+
+/// 받을 폴더 기본값: 첫 문서 폴더 안 "받은 문서"
+fn default_inbox(c: &Config) -> PathBuf {
+    active_roots(c).first().map(|(_, p)| p.join("받은 문서")).unwrap_or_else(|| default_root().join("받은 문서"))
+}
+
+fn save_config(next: Config) -> Result<(), String> {
+    let path = config_path();
+    fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+    fs::write(&path, serde_json::to_string_pretty(&next).unwrap()).map_err(|e| e.to_string())?;
+    *config_lock().write().unwrap() = next;
+    Ok(())
+}
+
+/// 받기 모드 시작 — `inbox` 를 주면 받을 폴더를 그것으로 바꿔 기억한다. 돌려주는 값: {dir, alias}(이 기기의 이름)
+#[tauri::command(async)]
+fn share_receive_start(id: String, inbox: Option<String>, host: State<plugin::Host>) -> Result<serde_json::Value, String> {
+    if !host.providers("share-receive").iter().any(|p| p.id == id) {
+        return Err(format!("{id} 는 받기를 지원하지 않거나 꺼져 있음"));
+    }
+    let mut c = cfg();
+    if let Some(raw) = inbox.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        c.receive_inbox = expand_home(raw).to_string_lossy().into_owned();
+        save_config(c.clone())?;
+    }
+    let dir = if c.receive_inbox.is_empty() { default_inbox(&c) } else { PathBuf::from(&c.receive_inbox) };
+    fs::create_dir_all(&dir).map_err(|e| format!("받을 폴더를 만들지 못함({}): {e}", dir.display()))?;
+    let dir = fs::canonicalize(&dir).unwrap_or(dir);
+    // 다른 플러그인이 받기 중이면 먼저 끈다(한 번에 하나)
+    let prev = RECEIVING.lock().unwrap().take();
+    if let Some((p, _)) = prev.filter(|(p, _)| *p != id) {
+        let _ = host.call(&p, "share/receive.set", serde_json::json!({"enabled": false}), None);
+    }
+    let r = host.call(&id, "share/receive.set", serde_json::json!({"enabled": true}), None)?;
+    *RECEIVING.lock().unwrap() = Some((id, dir.clone()));
+    Ok(serde_json::json!({"dir": dir, "alias": r["alias"]}))
+}
+
+/// 받기 모드 끝(공유 창을 닫거나 보내기로 바꿀 때)
+#[tauri::command(async)]
+fn share_receive_stop(id: String, host: State<plugin::Host>) {
+    {
+        let mut g = RECEIVING.lock().unwrap();
+        if g.as_ref().is_some_and(|(p, _)| *p == id) {
+            *g = None;
+        }
+    }
+    // 대기 중인 수락 요청은 거절로 끝낸다
+    for (_, tx) in INCOMING.get_or_init(Default::default).lock().unwrap().drain() {
+        let _ = tx.send(false);
+    }
+    if let Err(e) = host.call(&id, "share/receive.set", serde_json::json!({"enabled": false}), None) {
+        eprintln!("[plugin:{id}] 받기 끄기 실패: {e}");
+    }
 }
 
 fn start_plugin_host(app: &tauri::AppHandle) {
@@ -2055,7 +2167,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             list_docs, search, render_md, save_asset, copy_asset, export_file, find_js, render_md_text, open_with, initial_path, platform_info, watch_status,
             read_text, write_text, create_doc, discard_blank, move_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, doc_assets, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts, external_doc, app_info, suggest_name, docs_at, sync_ui_state, md_page,
-            plugins_list, plugins_rescan, plugin_set_enabled, plugins_open_dir, plugin_providers, plugin_call, share_bundle, share_send
+            plugins_list, plugins_rescan, plugin_set_enabled, plugins_open_dir, plugin_providers, plugin_call, share_bundle, share_send, share_receive_start, share_receive_stop, share_incoming_answer
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

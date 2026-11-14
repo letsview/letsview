@@ -2088,7 +2088,7 @@ function openSub(row, items, selFirst) {
   closeSub();
   const pop = $("subpop");
   pop.innerHTML = items.map((it, j) => it === "-" ? `<div class="sep"></div>` :
-    `<div class="it2${it[3] ? " dis" : ""}" data-j="${j}"><span>${esc(it[0])}</span><span class="ac">${it[1] || ""}</span></div>`).join("");
+    `<div class="it2${it[3] ? " dis" : ""}" data-j="${j}"><span>${it[5] ? `<img class="mic" src="${esc(it[5])}" alt="">` : ""}${esc(it[0])}</span><span class="ac">${it[1] || ""}</span></div>`).join("");
   pop.hidden = false;
   // 부모 줄 오른쪽에, 자리가 없으면 왼쪽에
   const r = row.getBoundingClientRect(), pr = pop.getBoundingClientRect();
@@ -2317,7 +2317,7 @@ const MENU = {
   open_folder: () => openWith("folder"),
   open_code: () => openWith("code"),
   open_browser: () => openWith("browser"),
-  share: () => { const t = docTab(); if (t && !t.gone && LVShare.available()) LVShare.open(t.doc); },
+  share: () => LVShare.available() && LVShare.openFor(), // 지난번 플러그인 — 문서 탭이면 보내기, 아니면 받기(ui/share.js)
   reload_tab: () => { const t = activeTab(); if (t && t.mode === "view") load(t, true); },
   shortcuts: () => { renderKeys(); $("dlg-keys").showModal(); },
   palette: () => ($("palette").hidden ? palOpen("cmd") : palClose()),
@@ -2383,19 +2383,21 @@ win.onCloseRequested(async (e) => {
 // ── 메뉴바(HTML) · 단축키 ─────────────────────────────────────────────────────
 // 메뉴와 단축키를 이 표 하나로 정의한다. 문서(iframe) 안에서 누른 키는 문서에 넣은 스크립트가 넘겨 준다.
 const MENUS = [
-  ["파일", [["new_doc", "새 문서", "Ctrl+N"], ["new_doc_at", "새 문서 (이름·위치 지정)…", "Ctrl+Shift+N"], ["open_file", "파일 열기…", "Ctrl+O"], ["save", "저장", "Ctrl+S"], "-", ["settings", "설정…", "Ctrl+,"], ["reload", "목록 다시 읽기", "F5"], ["sync_now", "지금 동기화"], "-",
+  ["파일", [["new_doc", "새 문서", "Ctrl+N"], ["new_doc_at", "새 문서 (이름·위치 지정)…", "Ctrl+Shift+N"], ["open_file", "파일 열기…", "Ctrl+O"], ["save", "저장", "Ctrl+S"], ["share", "공유", "Ctrl+Shift+S", () => LVShare.menuEntries()], "-", ["settings", "설정…", "Ctrl+,"], ["reload", "목록 다시 읽기", "F5"], ["sync_now", "지금 동기화"], "-",
     ["close_tab", "탭 닫기", "Ctrl+W"], ["close_others", "다른 탭 모두 닫기"], ["close_all", "모든 탭 닫기", "Ctrl+Shift+W"], ["reopen_tab", "닫은 탭 다시 열기", "Ctrl+Shift+T"], "-", ["quit", "끝내기", "Ctrl+Q"]]],
   ["편집", [["find", "목록 검색", "Ctrl+K"], ["find_in_doc", "문서에서 찾기", "Ctrl+F"], ["find_next", "다음 찾기", "F3"], ["find_prev", "이전 찾기", "Shift+F3"], "-",
     ["copy_path", "문서 경로 복사", "Ctrl+Shift+C"]]],
   ["보기", [["palette", "명령 팔레트…", "Ctrl+Shift+P"], "-", ["toggle_side", "목록 보이기/숨기기", "Ctrl+B"], "-", ["tab_list", "열린 탭 목록…", "Ctrl+Shift+A"], ["next_tab", "다음 탭", "Ctrl+PageDown"], ["prev_tab", "이전 탭", "Ctrl+PageUp"], "-",
     ["zoom_in", "확대", "Ctrl+="], ["zoom_out", "축소", "Ctrl+-"], ["zoom_reset", "원래 크기", "Ctrl+0"]]],
   ["문서", [["toggle_edit", "편집 / 보기 전환", "Ctrl+E"], ["rename_cur", "이름 바꾸기…", "F2"], ["move_cur", "이름·위치 정하기…"], "-", ["bm_toggle", "책갈피 달기 / 떼기", "Ctrl+D"], ["bm_open", "책갈피 모아 보기…", "Ctrl+Shift+D"], "-", ["open_folder", "담긴 폴더 열기", "Ctrl+Shift+O"],
-    ["open_with", "다른 앱으로 열기", "", [["open_code", "VS Code", "Ctrl+Shift+E"], ["open_browser", "기본 브라우저", "Ctrl+Shift+B"]]], ["share", "공유…", "Ctrl+Shift+S"], "-", ["reload_tab", "문서 다시 불러오기", "Ctrl+R"]]],
+    ["open_with", "다른 앱으로 열기", "", [["open_code", "VS Code", "Ctrl+Shift+E"], ["open_browser", "기본 브라우저", "Ctrl+Shift+B"]]], "-", ["reload_tab", "문서 다시 불러오기", "Ctrl+R"]]],
   ["도움말", [["shortcuts", "단축키", "F1"], ["about", "LetsView 정보"]]],
 ];
 // 실험실 기능이 꺼져 있으면 메뉴에서 감출 항목(단축키·팔레트도 MENU 처리기·ok 로 막힌다)
 // 공유는 share 플러그인이 켜져 있을 때만(LVShare — ui/share.js)
 const MENU_HIDE = { bm_toggle: () => !labsBm(), bm_open: () => !labsBm(), share: () => !LVShare.available() };
+// 하위 항목: 배열 [[id, 이름, 단축키, 실행?, 흐림?, 아이콘?]…] 또는 그것을 돌려주는 함수(메뉴를 열 때마다 — 예: 공유 플러그인 목록)
+const subOf = (it) => (typeof it[3] === "function" ? it[3]() : it[3]) || [];
 function menuItems(i) {
   const out = [];
   for (const it of MENUS[i][1]) {
@@ -2407,9 +2409,9 @@ function menuItems(i) {
   return out;
 }
 // 메뉴 표(MENUS)의 단축키 → 키 표(keys.js app 범위). 구현은 아래 LVKeys.provide("app")
-for (const [, items] of MENUS) for (const it of items) for (const x of it === "-" ? [] : [it, ...(it[3] || [])]) if (x[2]) LVKeys.bind("app", x[2], x[0]);
+for (const [, items] of MENUS) for (const it of items) for (const x of it === "-" ? [] : [it, ...(Array.isArray(it[3]) ? it[3] : [])]) if (x[2]) LVKeys.bind("app", x[2], x[0]);
 // 메뉴바 하위 항목 → 하위 메뉴 부품 형식
-const menuSub = (it) => it[3]?.map(([id, label, ac]) => [tx(label), ac, () => MENU[id]?.()]);
+const menuSub = (it) => it[3] && subOf(it).map(([id, label, ac, run, dis, icon]) => [tx(label), ac, run || (() => MENU[id]?.()), !!dis, undefined, icon]);
 LVKeys.bind("app", "Ctrl+Tab", "next_tab");
 
 // ── 명령 팔레트(Ctrl+Shift+P) ────────────────────────────────────────────────
@@ -2419,14 +2421,15 @@ const docTab = () => { const t = activeTab(); return t && !t.special ? t : null;
 const PAL_EXTRA = {
   open_doc: ["문서 열기…", "", () => palOpen("doc")],
   trash_cur: ["현재 문서 휴지통으로 옮기기…", "", () => trashDoc(docTab().doc), () => !!docTab()],
+  share: ["공유…", "Ctrl+Shift+S", () => MENU.share(), () => LVShare.available()],
 };
 const PAL_TOP = ["new_doc", "open_doc", "open_file", "save", "trash_cur", "rename_cur", "toggle_edit", "close_tab", "reopen_tab", "find", "find_in_doc", "settings"];
-const PAL_NEEDS_DOC = new Set(["share", "rename_cur", "move_cur", "bm_toggle", "save", "toggle_edit", "copy_path", "open_folder", "open_code", "open_browser", "reload_tab", "find_next", "find_prev"]);
+const PAL_NEEDS_DOC = new Set(["rename_cur", "move_cur", "bm_toggle", "save", "toggle_edit", "copy_path", "open_folder", "open_code", "open_browser", "reload_tab", "find_next", "find_prev"]);
 function palCommands() {
   const byId = new Map(Object.entries(PAL_EXTRA).map(([id, [l, ac, run, ok]]) => [id, { id, l, ac, run, ok }]));
   for (const [, items] of MENUS)
     for (const it of items)
-      for (const [id, l, ac] of it === "-" ? [] : it[3] || [it])
+      for (const [id, l, ac] of it === "-" ? [] : it[3] ? (Array.isArray(it[3]) ? it[3] : []) : [it])
         if (MENU[id] && id !== "palette") {
           const needDoc = PAL_NEEDS_DOC.has(id), hide = MENU_HIDE[id];
           byId.set(id, { id, l, ac, run: MENU[id], ok: needDoc || hide ? () => !hide?.() && (!needDoc || !!docTab()) : null });

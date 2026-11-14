@@ -5,7 +5,9 @@
 //! - 네트워크: HTTPS 서버 + 기기 찾기. 서버가 필요한 까닭 — 다른 기기는 우리 알림(멀티캐스트)에
 //!   `POST /register` 로 답하고, 그 답은 서버 이벤트로 와서 [`DiscoveryHandle::add_device`] 로 넣는다.
 //!   53317 이 이미 쓰이면(같은 PC 의 LocalSend 앱) 아무 포트로 띄우고 그 포트를 알린다.
-//! - 받기는 아직 없다(들어오는 전송은 거절).
+//! - 받기: [`Receive`] 를 붙이면(set_receiver) 들어오는 전송마다 decide 로 묻고, 수락하면 정해 준 폴더에 받는다.
+//!   보내는 쪽이 준 이름이 폴더 밖을 가리키면(`..`·절대 경로) 받지 않고, 이미 있는 파일은 덮어쓰지 않는다.
+//!   붙이지 않으면 거절.
 //! - 보내기: v2 prepare-upload → 파일마다 upload. 파일 이름에 묶음의 상대 경로(`문서.assets/a.png`)를 그대로
 //!   쓴다 — LocalSend 가 폴더를 보낼 때와 같은 꼴이라 받는 쪽에 폴더 모양이 유지된다.
 
@@ -18,7 +20,8 @@ use localsend::discovery::{
 use localsend::http::client::v2::LsHttpClientV2;
 use localsend::http::client::ClientError;
 use localsend::http::dto_v2::{PrepareUploadRequestDtoV2, RegisterDtoV2};
-use localsend::http::server::v2::{PrepareUploadDecisionV2, ServerEventV2};
+use localsend::http::server::common::save::FileUploadTarget;
+use localsend::http::server::v2::{PrepareUploadDecisionV2, ServerEventV2, SessionEndReasonV2};
 use localsend::http::server::web::WebConfig;
 use localsend::http::server::{start_with_port, ServerConfigV2, ServerHandle, TlsConfig};
 use localsend::http::state::ClientInfo;
@@ -173,6 +176,67 @@ impl Default for Transfer {
     }
 }
 
+/// 들어오는 전송 하나(받을지 묻는 데 쓴다)
+#[derive(Clone, Debug)]
+pub struct Offer {
+    pub from_alias: String,
+    pub from_model: Option<String>,
+    pub from_host: String,
+    /// 받을 수 있는 파일(상대 경로, 크기)
+    pub files: Vec<(String, u64)>,
+    /// 폴더 밖을 가리켜 받지 않는 이름
+    pub skipped: Vec<String>,
+}
+
+/// 받은 결과
+#[derive(Clone, Debug, PartialEq)]
+pub struct Received {
+    pub from_alias: String,
+    pub dir: PathBuf,
+    /// 저장한 파일(상대 경로)
+    pub saved: Vec<String>,
+    /// 못 받은 파일(이미 있음·쓰기 실패·보내는 쪽 중단)
+    pub failed: Vec<String>,
+    /// 보내는 쪽이 취소했는지
+    pub cancelled: bool,
+}
+
+/// 받기 손잡이 — 플러그인이 호스트(수락 창)와 이어 준다
+pub trait Receive: Send + Sync {
+    /// 받을지 정한다: 저장할 폴더(받기) 또는 None(거절). 사람이 누를 때까지 막혀도 된다(따로 스레드에서 부른다)
+    fn decide(&self, offer: &Offer) -> Option<PathBuf>;
+    /// 한 번의 받기가 끝남
+    fn done(&self, r: Received);
+}
+
+/// 받는 이름을 폴더 안의 경로로 — `/` 로 나눈 보통 이름 조각만(`..`·`.`·빈 조각·절대 경로·`\`·드라이브 문자 거부)
+pub fn safe_rel_path(dir: &Path, name: &str) -> Option<PathBuf> {
+    if name.is_empty() || name.contains('\\') || name.contains(':') || name.starts_with('/') {
+        return None;
+    }
+    let mut p = dir.to_path_buf();
+    for part in name.split('/') {
+        if part.is_empty() || part == "." || part == ".." || part.chars().any(|c| c.is_control()) {
+            return None;
+        }
+        p.push(part);
+    }
+    Some(p)
+}
+
+/// 받는 중인 세션 하나
+struct Session {
+    from_alias: String,
+    dir: PathBuf,
+    saved: Vec<String>,
+    failed: Vec<String>,
+    /// 저장 결과를 아직 기다리는 파일 수
+    pending: usize,
+}
+
+type Receiver = Arc<Mutex<Option<Arc<dyn Receive>>>>;
+type Sessions = Arc<Mutex<HashMap<String, Session>>>;
+
 /// 서버 + 기기 찾기
 pub struct Lan {
     pub ident: Arc<Identity>,
@@ -183,6 +247,8 @@ pub struct Lan {
     discovery_stop: Mutex<Option<oneshot::Sender<()>>>,
     /// 보내는 중인 것 — 받는 쪽 취소(CancelReceived)를 찾아 끊는다
     sending: Arc<Mutex<Vec<Transfer>>>,
+    /// 받기 손잡이(없으면 들어오는 전송을 거절)
+    receiver: Receiver,
 }
 
 impl Lan {
@@ -230,9 +296,12 @@ impl Lan {
         }
 
         let sending: Arc<Mutex<Vec<Transfer>>> = Arc::default();
-        // 서버 이벤트: 등록 = 찾은 기기로, 들어오는 전송 = 거절(받기는 아직), 받는 쪽 취소 = 그 보내기 끊기
+        let receiver: Receiver = Arc::default();
+        let sessions: Sessions = Arc::default();
+        // 서버 이벤트: 등록 = 찾은 기기로, 들어오는 전송 = 받기 손잡이에 묻기(없으면 거절), 받는 쪽 취소 = 그 보내기 끊기
         {
             let (discovery, sending, own) = (discovery.clone(), sending.clone(), ident.fingerprint.clone());
+            let (receiver, sessions) = (receiver.clone(), sessions.clone());
             tokio::spawn(async move {
                 while let Some(ev) = server_rx.recv().await {
                     match ev {
@@ -241,9 +310,103 @@ impl Lan {
                                 discovery.add_device(device_from(ip.to_string(), info)).await;
                             }
                         }
-                        ServerEventV2::PrepareUpload { info, decision_tx, .. } => {
-                            eprintln!("받기는 아직 지원하지 않아 거절: {}", info.alias);
-                            let _ = decision_tx.send(PrepareUploadDecisionV2::Decline);
+                        ServerEventV2::PrepareUpload { session_id, ip, info, files, decision_tx, .. } => {
+                            let Some(h) = receiver.lock().unwrap().clone() else {
+                                eprintln!("받기가 꺼져 있어 거절: {}", info.alias);
+                                let _ = decision_tx.send(PrepareUploadDecisionV2::Decline);
+                                continue;
+                            };
+                            // 사람이 누를 때까지 기다리므로 따로 — 다른 이벤트를 막지 않게
+                            let sessions = sessions.clone();
+                            tokio::task::spawn_blocking(move || {
+                                let probe = Path::new("/");
+                                let (ok, bad): (Vec<_>, Vec<_>) = files.values().partition(|f| safe_rel_path(probe, &f.file_name).is_some());
+                                let mut list: Vec<(String, u64)> = ok.iter().map(|f| (f.file_name.clone(), f.size)).collect();
+                                list.sort();
+                                let offer = Offer {
+                                    from_alias: info.alias.clone(),
+                                    from_model: info.device_model.clone(),
+                                    from_host: ip.to_string(),
+                                    files: list,
+                                    skipped: bad.iter().map(|f| f.file_name.clone()).collect(),
+                                };
+                                if offer.files.is_empty() {
+                                    let _ = decision_tx.send(PrepareUploadDecisionV2::Decline);
+                                    return;
+                                }
+                                match h.decide(&offer) {
+                                    Some(dir) => {
+                                        sessions.lock().unwrap().insert(
+                                            session_id,
+                                            Session { from_alias: info.alias, dir, saved: vec![], failed: vec![], pending: 0 },
+                                        );
+                                        let ids = ok.iter().map(|f| f.id.clone()).collect();
+                                        let _ = decision_tx.send(PrepareUploadDecisionV2::Accept(ids));
+                                    }
+                                    None => {
+                                        let _ = decision_tx.send(PrepareUploadDecisionV2::Decline);
+                                    }
+                                }
+                            });
+                        }
+                        ServerEventV2::FileUpload { session_id, file, target_tx, .. } => {
+                            let mut g = sessions.lock().unwrap();
+                            let Some(sess) = g.get_mut(&session_id) else { continue }; // target_tx 를 버리면 500
+                            let path = safe_rel_path(&sess.dir, &file.file_name);
+                            match path {
+                                Some(path) if !path.exists() => {
+                                    if let Some(parent) = path.parent() {
+                                        let _ = std::fs::create_dir_all(parent);
+                                    }
+                                    let (result_tx, result_rx) = oneshot::channel();
+                                    if target_tx.send(FileUploadTarget::Path { path, result_tx, progress_tx: None }).is_err() {
+                                        sess.failed.push(file.file_name);
+                                        continue;
+                                    }
+                                    sess.pending += 1;
+                                    let (sessions, sid, name) = (sessions.clone(), session_id.clone(), file.file_name.clone());
+                                    tokio::spawn(async move {
+                                        let ok = matches!(result_rx.await, Ok(Ok(())));
+                                        if let Some(s) = sessions.lock().unwrap().get_mut(&sid) {
+                                            s.pending -= 1;
+                                            if ok { s.saved.push(name) } else { s.failed.push(name) }
+                                        }
+                                    });
+                                }
+                                _ => {
+                                    // 폴더 밖 이름이거나 이미 있음 — 덮어쓰지 않는다
+                                    eprintln!("받지 않음(이미 있거나 폴더 밖): {}", file.file_name);
+                                    sess.failed.push(file.file_name);
+                                }
+                            }
+                        }
+                        ServerEventV2::SessionEnd { session_id, reason } => {
+                            let (receiver, sessions) = (receiver.clone(), sessions.clone());
+                            tokio::spawn(async move {
+                                // 저장 결과가 다 올 때까지 잠깐 기다린다(세션 끝 알림이 먼저 올 수 있다)
+                                for _ in 0..100 {
+                                    if sessions.lock().unwrap().get(&session_id).is_none_or(|s| s.pending == 0) {
+                                        break;
+                                    }
+                                    tokio::time::sleep(Duration::from_millis(20)).await;
+                                }
+                                let Some(s) = sessions.lock().unwrap().remove(&session_id) else { return };
+                                let h = receiver.lock().unwrap().clone();
+                                if let Some(h) = h {
+                                    let mut saved = s.saved;
+                                    saved.sort();
+                                    h.done(Received {
+                                        from_alias: s.from_alias,
+                                        dir: s.dir,
+                                        saved,
+                                        failed: s.failed,
+                                        cancelled: reason == SessionEndReasonV2::Cancelled,
+                                    });
+                                }
+                            });
+                        }
+                        ServerEventV2::PrepareUploadAborted { session_id } => {
+                            sessions.lock().unwrap().remove(&session_id);
                         }
                         ServerEventV2::CancelReceived { ip, session_id } => {
                             let ip = ip.to_string();
@@ -255,7 +418,6 @@ impl Lan {
                             }
                         }
                         ServerEventV2::ListenerFailed { error } => eprintln!("서버가 멈춤: {error}"),
-                        _ => {}
                     }
                 }
             });
@@ -278,7 +440,13 @@ impl Lan {
             discovery,
             discovery_stop: Mutex::new(Some(disc_stop_tx)),
             sending,
+            receiver,
         })
+    }
+
+    /// 받기 손잡이 붙이기·떼기(None = 들어오는 전송 거절)
+    pub fn set_receiver(&self, r: Option<Arc<dyn Receive>>) {
+        *self.receiver.lock().unwrap() = r;
     }
 
     /// 알림을 보내고(멀티캐스트), 답이 없으면 내 서브넷(/24)들을 훑는다. 찾는 대로 on_device 가 불린다.

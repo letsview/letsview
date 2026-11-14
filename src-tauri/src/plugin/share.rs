@@ -71,6 +71,22 @@ pub fn mime_of(name: &str) -> &'static str {
     }
 }
 
+/// 받을 폴더 — 받는 것의 맨 위 이름(파일·폴더)이 받는 폴더에 하나도 없으면 그대로, 하나라도 있으면
+/// `<첫 이름의 확장자 뺀 이름> (2)` 같은 하위 폴더. 문서와 그림 폴더를 함께 옮겨 상대 링크가 살고, 덮어쓰지 않는다.
+pub fn receive_dir(inbox: &Path, rels: &[String]) -> std::path::PathBuf {
+    let mut tops: Vec<&str> = rels.iter().filter_map(|r| r.split('/').next()).filter(|t| !t.is_empty()).collect();
+    tops.dedup();
+    if tops.iter().all(|t| !inbox.join(t).exists()) {
+        return inbox.to_path_buf();
+    }
+    let first = tops.first().copied().unwrap_or("받은 파일");
+    let stem = Path::new(first).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| first.to_string());
+    (2..)
+        .map(|n| inbox.join(format!("{stem} ({n})")))
+        .find(|d| !d.exists())
+        .unwrap()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -98,6 +114,17 @@ mod tests {
         std::fs::write(a.join("a.png"), [1u8; 10]).unwrap();
         std::fs::write(a.join("sub").join("b.svg"), "<svg/>").unwrap();
         (doc, a)
+    }
+
+    #[test]
+    fn receive_dir_uses_inbox_unless_names_clash() {
+        let d = tmp("recvdir");
+        let rels = vec!["보고서.md".to_string(), "보고서.assets/a.png".to_string()];
+        assert_eq!(receive_dir(&d, &rels), d);
+        std::fs::create_dir_all(d.join("보고서.assets")).unwrap(); // 그림 폴더만 겹쳐도
+        assert_eq!(receive_dir(&d, &rels), d.join("보고서 (2)"));
+        std::fs::create_dir_all(d.join("보고서 (2)")).unwrap();
+        assert_eq!(receive_dir(&d, &rels), d.join("보고서 (3)"));
     }
 
     #[test]
