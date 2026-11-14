@@ -177,6 +177,7 @@ function renderListInner() {
   $("countn").textContent = tx("{shown} / {total}개", { shown: ROWS.length, total: DOCS.length }) + pending;
   const tree = CONF?.list_view === "tree";
   $("viewtog").classList.toggle("on", tree);
+  $("foldall").hidden = $("unfoldall").hidden = !tree;
   $("viewtog").title = tree ? tx("목록으로 보기") : tx("폴더 구조로 보기");
   const open = new Set(TABS.map((t) => t.path));
   // 문서 한 줄 — 폴더 구조에서는 들여 쓰고(depth), 아래 줄에 경로 대신 파일 이름
@@ -196,15 +197,20 @@ function renderListInner() {
 const TREE_SHUT = "lv.treeShut";
 const treeShut = () => new Set(Array.isArray(store.get(TREE_SHUT)) ? store.get(TREE_SHUT) : []);
 function treeHtml(rows, item, searching) {
-  const node = (name, key) => ({ name, key, dirs: new Map(), files: [], n: 0 });
+  const node = (name, key, dir) => ({ name, key, dir, dirs: new Map(), files: [], n: 0 });
   const roots = new Map();
   for (const d of rows) {
-    let nd = roots.get(d.root) || roots.set(d.root, node(d.root, d.root)).get(d.root);
+    if (!roots.has(d.root)) {
+      const rp = d.path.slice(0, d.path.length - d.rel.length - 1); // 문서 폴더 경로(rel 은 / 로 나뉜다)
+      roots.set(d.root, node(d.root, d.root, rp));
+    }
+    let nd = roots.get(d.root);
     nd.n++;
+    const sep = nd.dir.includes("\\") && !nd.dir.includes("/") ? "\\" : "/";
     const parts = d.rel.split("/");
     parts.pop();
     for (const p of parts) {
-      if (!nd.dirs.has(p)) nd.dirs.set(p, node(p, nd.key + "/" + p));
+      if (!nd.dirs.has(p)) nd.dirs.set(p, node(p, nd.key + "/" + p, nd.dir + sep + p));
       nd = nd.dirs.get(p);
       nd.n++;
     }
@@ -215,7 +221,7 @@ function treeHtml(rows, item, searching) {
   const walk = (nd, depth) => {
     for (const c of [...nd.dirs.values()].sort((a, b) => a.name.localeCompare(b.name, "ko"))) {
       const closed = shut.has(c.key);
-      out.push(`<div class="fd${closed ? " shut" : ""}" data-k="${esc(c.key)}" style="--d:${depth}" title="${esc(c.key)}"><svg class="tw" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 7 5l-3.5 3"/></svg>${FOLDER_IC}<span class="fn">${esc(c.name)}</span><span class="n">${c.n}</span></div>`);
+      out.push(`<div class="fd${closed ? " shut" : ""}" data-k="${esc(c.key)}" data-dir="${esc(c.dir)}" style="--d:${depth}" title="${esc(c.key)}"><svg class="tw" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 7 5l-3.5 3"/></svg>${FOLDER_IC}<span class="fn">${esc(c.name)}</span><span class="n">${c.n}</span></div>`);
       if (!closed) walk(c, depth + 1);
     }
     for (const d of nd.files) out.push(item(d, depth));
@@ -223,7 +229,7 @@ function treeHtml(rows, item, searching) {
   if (roots.size === 1 && !multiRoot()) walk([...roots.values()][0], 0);
   else for (const r of roots.values()) {
     const closed = shut.has(r.key);
-    out.push(`<div class="fd rt${closed ? " shut" : ""}" data-k="${esc(r.key)}" style="--d:0"><svg class="tw" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 7 5l-3.5 3"/></svg>${FOLDER_IC}<span class="fn">${esc(r.name)}</span><span class="n">${r.n}</span></div>`);
+    out.push(`<div class="fd rt${closed ? " shut" : ""}" data-k="${esc(r.key)}" data-dir="${esc(r.dir)}" style="--d:0"><svg class="tw" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 7 5l-3.5 3"/></svg>${FOLDER_IC}<span class="fn">${esc(r.name)}</span><span class="n">${r.n}</span></div>`);
     if (!closed) walk(r, 1);
   }
   return out.join("");
@@ -232,6 +238,31 @@ const FOLDER_IC = '<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d
 function toggleFolder(key, open) {
   const s = treeShut();
   if (open ?? s.has(key)) s.delete(key); else s.add(key);
+  store.set(TREE_SHUT, [...s]);
+  renderList();
+}
+// 모든 폴더 열쇠(문서 폴더 전체 기준 — 거름·검색과 상관없이) — prefix 를 주면 그 폴더와 그 아래만
+function allFolderKeys(prefix) {
+  const keys = new Set();
+  for (const d of DOCS) {
+    if (d.external) continue;
+    let key = d.root;
+    keys.add(key);
+    const parts = d.rel.split("/");
+    parts.pop();
+    for (const p of parts) { key += "/" + p; keys.add(key); }
+  }
+  return [...keys].filter((k) => !prefix || k === prefix || k.startsWith(prefix + "/"));
+}
+// 모두 접기·펴기(prefix 가 있으면 그 폴더와 하위 폴더만). 모두 접기라도 하나뿐인 문서 폴더(맨 위 단계가 안 보일 때)는 접지 않는다
+function foldAll(open, prefix) {
+  const s = treeShut();
+  const keys = allFolderKeys(prefix);
+  const single = !multiRoot();
+  for (const k of keys) {
+    if (open) s.delete(k);
+    else if (!(single && !k.includes("/"))) s.add(k);
+  }
   store.set(TREE_SHUT, [...s]);
   renderList();
 }
@@ -1681,6 +1712,8 @@ $("list").addEventListener("click", (e) => {
   openFromList(d, !second); // 한 번 누름 = 미리보기
 });
 const listClick = { path: null, at: 0 };
+$("foldall").addEventListener("click", () => foldAll(false));
+$("unfoldall").addEventListener("click", () => foldAll(true));
 // 목록 위 단추: 목록 ↔ 폴더 구조
 $("viewtog").addEventListener("click", async () => {
   if (!(await setConf({ list_view: CONF.list_view === "tree" ? "flat" : "tree" }, null, null))) return;
@@ -1691,6 +1724,22 @@ $("viewtog").addEventListener("click", async () => {
 
 // ── 파일 목록 오른쪽 클릭 메뉴 ─────────────────────────────────────────────
 $("list").addEventListener("contextmenu", (e) => {
+  const fd = e.target.closest(".fd");
+  if (fd) {
+    e.preventDefault();
+    const k = fd.dataset.k, shut = fd.classList.contains("shut");
+    return openCtx(e.clientX, e.clientY, [
+      [shut ? tx("펴기") : tx("접기"), "", () => toggleFolder(k)],
+      [tx("하위 폴더까지 모두 펴기"), "", () => foldAll(true, k)],
+      [tx("하위 폴더까지 모두 접기"), "", () => foldAll(false, k)],
+      "-",
+      [tx("모두 펴기"), "", () => foldAll(true)],
+      [tx("모두 접기"), "", () => foldAll(false)],
+      "-",
+      [tx("폴더 열기"), "", () => invoke("open_with", { path: fd.dataset.dir, how: "dir" }).catch((err) => toast(tMsg(String(err))))],
+      [tx("경로 복사"), "", () => copyText(fd.dataset.dir, tx("경로 복사됨"))],
+    ]);
+  }
   const it = e.target.closest(".it");
   const d = it && DOCS.find((x) => x.path === it.dataset.p);
   if (!d) return;

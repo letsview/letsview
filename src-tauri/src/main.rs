@@ -1324,6 +1324,9 @@ fn open_with(path: String, how: String) -> Result<(), String> {
             run_or_default(&c, &dir, || platform::launch::reveal(&p))
         }
         "code" => platform::launch::run_user_command(&cfg().code_cmd, &p.to_string_lossy()),
+        // 폴더 자체를 파일 관리자로(목록의 폴더 구조에서)
+        "dir" if p.is_dir() => run_or_default(&cfg().folder_cmd, &p.to_string_lossy(), || platform::launch::open_default(&p.to_string_lossy())),
+        "dir" => Err(format!("폴더가 아님: {}", p.display())),
         _ => Err(format!("모르는 열기 방식: {how}")),
     }
 }
