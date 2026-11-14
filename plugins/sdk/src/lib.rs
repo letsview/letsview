@@ -25,6 +25,7 @@
 //! - `initialize` 는 [`Plugin::initialize`], `shutdown`·`exit` 는 [`Plugin::shutdown`] 뒤 끝낸다.
 //! - 사용자 설정은 [`Ctx::settings`](선언은 plugin.json `settings`), 바뀌면 [`Plugin::settings_changed`].
 //! - 명령(plugin.json `commands`)은 [`Plugin::call`] 의 `"command/run"`, 이벤트(`events`)는 [`Plugin::event`].
+//! - 양식은 [`Ctx::form_open`]·[`Ctx::form_update`]·[`Ctx::form_close`], 단추 누름은 [`Plugin::form_action`].
 //! - 로그는 표준 오류로(`eprintln!`). 표준 출력은 프로토콜 전용이다 — 직접 쓰지 말 것.
 
 use serde_json::{json, Value};
@@ -125,6 +126,20 @@ impl Ctx {
     pub fn setting(&self, key: &str) -> Value {
         self.init()["settings"][key].clone()
     }
+    /// 양식 열기(docs/plugins.md "양식") — 본체가 검사해 그린다. 돌려주는 값: 양식 번호(단추 누름·갱신·닫기에 쓴다).
+    /// 한 번에 하나만 열린다(다른 양식이 열려 있으면 오류)
+    pub fn form_open(&self, spec: Value) -> Result<u64, Error> {
+        let r = self.request("ui/form.open", spec, Duration::from_secs(10))?;
+        r["formId"].as_u64().ok_or_else(|| Error::new("양식 번호가 없음"))
+    }
+    /// 열린 양식 바꾸기: `{values?, message?, error?, busy?}`
+    pub fn form_update(&self, form_id: u64, mut patch: Value) {
+        patch["formId"] = json!(form_id);
+        self.notify("ui/update", patch);
+    }
+    pub fn form_close(&self, form_id: u64) {
+        self.notify("ui/close", json!({"formId": form_id}));
+    }
     /// 호스트 화면 언어("ko" · "en" · "system")
     pub fn locale(&self) -> String {
         self.init()["host"]["locale"].as_str().unwrap_or("ko").to_string()
@@ -144,6 +159,9 @@ pub trait Plugin: Send + Sync + 'static {
     /// 구독한 이벤트(plugin.json `events`) — `name` 은 "doc.opened" 등, `data` 는 docs/plugins.md "이벤트".
     /// 알림이라 답하지 않는다. 입력을 읽는 스레드에서 부르므로 오래 걸리는 일은 스레드로 넘긴다
     fn event(&self, _ctx: &Arc<Ctx>, _name: &str, _data: Value) {}
+    /// 양식 단추 누름 — `button` 이 None 이면 사용자가 닫음(Esc·닫기). close 단추·None 이면 이미 닫혔다.
+    /// 입력을 읽는 스레드에서 부르므로 오래 걸리는 일은 스레드로 넘긴다(그동안 form_update 로 진행을 알린다)
+    fn form_action(&self, _ctx: &Arc<Ctx>, _form_id: u64, _button: Option<&str>, _values: serde_json::Map<String, Value>) {}
     /// 끝나기 직전(shutdown·exit·입력 닫힘)
     fn shutdown(&self, _ctx: &Arc<Ctx>) {}
 }
@@ -182,6 +200,11 @@ pub fn run<P: Plugin>(plugin: P, provides: &[&str]) {
                     ctx.init.lock().unwrap()["settings"] = v.clone();
                 }
                 plugin.settings_changed(&ctx);
+            }
+            (Some(m), None) if m == "ui/action" => {
+                let fid = params["formId"].as_u64().unwrap_or(0);
+                let vals = params["values"].as_object().cloned().unwrap_or_default();
+                plugin.form_action(&ctx, fid, params["button"].as_str(), vals);
             }
             (Some(m), None) if m == "event" => {
                 let name = params["name"].as_str().unwrap_or("").to_string();

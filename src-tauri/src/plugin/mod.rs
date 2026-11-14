@@ -9,11 +9,13 @@
 //! | [`settings`] | 플러그인 설정 선언·검사·지금 값 |
 //! | [`commands`] | 플러그인 명령 선언·문맥·결과 검사 |
 //! | [`events`] | 플러그인 이벤트 선언·data 검사 |
+//! | [`forms`] | 플러그인 양식 선언·갱신·단추 누름 검사 |
 //!
 //! 이 모듈은 Tauri 를 모른다. 화면으로 넘기는 일(이벤트·확인 창)은 [`Sink`] 를 구현한 쪽(main.rs)이 한다.
 
 pub mod commands;
 pub mod events;
+pub mod forms;
 pub mod manifest;
 pub mod process;
 pub mod registry;
@@ -118,6 +120,15 @@ struct State {
     crashes: HashMap<String, VecDeque<Instant>>,
     benched: HashMap<String, String>,
     last_error: HashMap<String, String>,
+    /// 열린 플러그인 양식(한 번에 하나) — 화면은 대화상자 하나로 보인다
+    form: Option<OpenForm>,
+    form_seq: u64,
+}
+
+struct OpenForm {
+    plugin: String,
+    id: u64,
+    spec: forms::FormSpec,
 }
 
 impl State {
@@ -271,6 +282,25 @@ impl Host {
         commands::check_result(&r)
     }
 
+    /// 양식 단추 누름(화면) — 검사한 값을 `ui/action {formId, button, values}` 로 플러그인에 알린다.
+    /// `button` 이 None(Esc·닫기)이거나 close 단추면 양식을 닫은 것으로 친다. 돌려주는 값: 닫았는지
+    pub fn form_action(&self, id: &str, form_id: u64, button: Option<&str>, values: &Map<String, Value>) -> Result<bool, String> {
+        let (close, vals, p) = {
+            let mut st = self.sh.st.lock().unwrap();
+            let f = st.form.as_ref().filter(|f| f.plugin == id && f.id == form_id).ok_or("열려 있지 않은 양식")?;
+            let (close, vals) = f.spec.check_action(button, values)?;
+            if close {
+                st.form = None;
+            }
+            (close, vals, st.procs.get(id).filter(|p| p.is_alive()).cloned())
+        };
+        let p = p.ok_or("플러그인이 실행 중이 아님")?;
+        if !p.notify_nowait("ui/action", json!({"formId": form_id, "button": button, "values": vals})) {
+            return Err("플러그인이 응답하지 않음(대기열이 참)".into());
+        }
+        Ok(close)
+    }
+
     /// 이벤트 보내기 — data 를 검사한 뒤, 실행 중이고 그 이벤트를 선언한 플러그인에 `event {name, data}`(기다리지 않음).
     /// 돌려주는 값: 보낸 플러그인 수(대기열이 차서 버린 것은 빼고)
     pub fn emit_event(&self, name: &str, data: &Value) -> Result<usize, String> {
@@ -364,9 +394,17 @@ impl Host {
         let (s1, s2, s3) = (self.sh.sink.clone(), self.sh.sink.clone(), self.sh.sink.clone());
         let (i1, i2, i3, i4) = (id.to_string(), id.to_string(), id.to_string(), id.to_string());
         let weak: Weak<Shared> = Arc::downgrade(&self.sh);
+        let (w1, w2) = (weak.clone(), weak.clone());
         Arc::new(Hooks {
-            notify: Box::new(move |m, p| s1.event(&i1, m, p)),
-            request: Box::new(move |m, p| s2.request(&i2, m, p)),
+            // 양식(ui/*)은 본체가 가로채 검사한 뒤 화면에 넘긴다
+            notify: Box::new(move |m, p| match (m, w1.upgrade()) {
+                ("ui/update" | "ui/close", Some(sh)) => form_notify(&sh, &i1, m, &p),
+                _ => s1.event(&i1, m, p),
+            }),
+            request: Box::new(move |m, p| match (m, w2.upgrade()) {
+                ("ui/form.open", Some(sh)) => form_open(&sh, &i2, p),
+                _ => s2.request(&i2, m, p),
+            }),
             log: Box::new(move |l| s3.log(&i3, l)),
             exited: Box::new(move |x: ExitInfo| {
                 if let Some(sh) = weak.upgrade() {
@@ -377,7 +415,59 @@ impl Host {
     }
 }
 
+/// `ui/form.open` — 검사하고 열어 둔 뒤 화면에 `ui/form.open {formId, spec}` 로 넘긴다. 답 `{formId}`
+fn form_open(sh: &Shared, plugin: &str, p: Value) -> Result<Value, rpc::RpcError> {
+    let err = |m: String| rpc::RpcError { code: -32602, message: m };
+    let spec: forms::FormSpec = serde_json::from_value(p).map_err(|e| err(format!("양식 형식 오류: {e}")))?;
+    let spec = spec.validate().map_err(err)?;
+    let id = {
+        let mut st = sh.st.lock().unwrap();
+        if let Some(f) = &st.form {
+            return Err(err(format!("다른 양식이 열려 있음({})", f.plugin)));
+        }
+        st.form_seq += 1;
+        let id = st.form_seq;
+        st.form = Some(OpenForm { plugin: plugin.into(), id, spec: spec.clone() });
+        id
+    };
+    sh.sink.event(plugin, "ui/form.open", json!({"formId": id, "spec": spec}));
+    Ok(json!({"formId": id}))
+}
+
+/// `ui/update`·`ui/close` — 이 플러그인이 연 양식일 때만, 검사한 것만 화면에 넘긴다
+fn form_notify(sh: &Shared, plugin: &str, m: &str, p: &Value) {
+    let fid = p["formId"].as_u64();
+    let out = {
+        let mut st = sh.st.lock().unwrap();
+        let Some(f) = st.form.as_ref().filter(|f| f.plugin == plugin && Some(f.id) == fid) else {
+            drop(st);
+            return sh.sink.log(plugin, &format!("{m}: 열려 있지 않은 양식({:?}) — 무시", fid));
+        };
+        if m == "ui/close" {
+            st.form = None;
+            Ok(json!({"formId": fid}))
+        } else {
+            f.spec.check_update(p).map(|mut u| {
+                u["formId"] = json!(fid);
+                u
+            })
+        }
+    };
+    match out {
+        Ok(v) => sh.sink.event(plugin, m, v),
+        Err(e) => sh.sink.log(plugin, &format!("{m} 무시: {e}")),
+    }
+}
+
 fn on_exit(sh: &Shared, id: &str, x: ExitInfo) {
+    // 그 플러그인이 연 양식은 닫는다
+    let closed = {
+        let mut st = sh.st.lock().unwrap();
+        if st.form.as_ref().is_some_and(|f| f.plugin == id) { st.form.take().map(|f| f.id) } else { None }
+    };
+    if let Some(fid) = closed {
+        sh.sink.event(id, "ui/close", json!({"formId": fid, "error": "플러그인이 끝났습니다"}));
+    }
     let mut st = sh.st.lock().unwrap();
     if st.procs.get(id).is_some_and(|p| p.pid == x.pid) {
         st.procs.remove(id);
@@ -675,6 +765,42 @@ pub(crate) mod tests {
             h.call("echo", "events", Value::Null, None).unwrap(),
             json!([{"name": "doc.opened", "data": {"path": "/d/노트.md", "kind": "md", "title": "노트"}}, {"name": "doc.saved", "data": {"path": "/d/노트.md", "kind": "md"}}])
         );
+        h.stop_all();
+    }
+
+    #[test]
+    fn forms_open_update_action_close() {
+        let (h, sink) = host("forms", Source::Dev);
+        let spec = json!({"title": "T", "fields": [{"key": "n", "type": "integer", "title": "N", "max": 9}, {"key": "bar", "type": "progress", "title": ""}],
+                          "buttons": [{"id": "go", "title": "Go", "primary": true}, {"id": "x", "title": "X", "close": true}]});
+        let ask = |p: Value| h.call("echo", "ask", json!({"method": "ui/form.open", "params": p}), None);
+        assert_eq!(ask(spec.clone()).unwrap(), json!({"formId": 1}));
+        let opened = |sink: &TestSink| sink.events.lock().unwrap().iter().filter(|(m, _)| m == "ui/form.open").count();
+        wait_until(|| opened(&sink) == 1);
+        assert_eq!(sink.events.lock().unwrap().iter().find(|(m, _)| m == "ui/form.open").unwrap().1["spec"]["values"], json!({"n": 0, "bar": 0}));
+        assert!(ask(spec.clone()).unwrap_err().contains("다른 양식"), "한 번에 하나");
+        assert!(ask(json!({"title": "T", "buttons": []})).unwrap_err().contains("단추"));
+        // 갱신: 다른 양식 번호는 무시, 맞으면 검사한 것만 화면으로
+        h.call("echo", "notify", json!({"method": "ui/update", "params": {"formId": 7, "message": "무시"}}), None).unwrap();
+        h.call("echo", "notify", json!({"method": "ui/update", "params": {"formId": 1, "values": {"bar": 150}, "busy": true, "x": 1}}), None).unwrap();
+        wait_until(|| sink.events.lock().unwrap().iter().any(|(m, _)| m == "ui/update"));
+        let ups: Vec<Value> = sink.events.lock().unwrap().iter().filter(|(m, _)| m == "ui/update").map(|(_, p)| p.clone()).collect();
+        assert_eq!(ups, [json!({"formId": 1, "values": {"bar": 100.0}, "busy": true})]);
+        // 단추: 값 검사 → ui/action, close 단추면 닫힘
+        assert!(h.form_action("echo", 1, Some("go"), json!({"n": 10}).as_object().unwrap()).unwrap_err().contains("범위"));
+        assert!(!h.form_action("echo", 1, Some("go"), json!({"n": 3}).as_object().unwrap()).unwrap());
+        assert!(h.form_action("echo", 1, Some("x"), &Map::new()).unwrap());
+        assert!(h.form_action("echo", 1, Some("go"), &Map::new()).unwrap_err().contains("열려 있지 않은"));
+        wait_until(|| h.call("echo", "actions", Value::Null, None).unwrap().as_array().is_some_and(|a| a.len() == 2));
+        assert_eq!(
+            h.call("echo", "actions", Value::Null, None).unwrap(),
+            json!([{"formId": 1, "button": "go", "values": {"n": 3}}, {"formId": 1, "button": "x", "values": {"n": 0}}])
+        );
+        // 플러그인이 죽으면 열린 양식은 오류와 함께 닫힌다
+        assert_eq!(ask(spec).unwrap(), json!({"formId": 2}));
+        let _ = h.call("echo", "crash", Value::Null, None);
+        wait_until(|| sink.events.lock().unwrap().iter().any(|(m, p)| m == "ui/close" && p["formId"] == 2));
+        assert!(sink.events.lock().unwrap().iter().any(|(m, p)| m == "ui/close" && p["error"].is_string()));
         h.stop_all();
     }
 

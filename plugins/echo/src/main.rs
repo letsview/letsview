@@ -13,6 +13,7 @@
 //! | `ask` `{method, params}` | 호스트에 요청 하나 보내고 그 답을 돌려주기 |
 //! | `command/run` `{command, context}` | 명령 hello(문서 제목으로 인사·경로 복사)·shout(고른 글자 대문자)·bad(틀린 결과) |
 //! | `events` | 받은 `event` 알림 params 목록(로그에도 `event <이름> <data>`) |
+//! | `actions` | 받은 `ui/action`(양식 단추 누름) params 목록 |
 //! | `last_settings` | 마지막으로 받은 `settings/changed` 알림의 params(없으면 null) |
 //! | `shutdown` → `exit` 알림 | 정상 종료 |
 
@@ -35,6 +36,7 @@ fn main() {
     let mut init_params = Value::Null;
     let mut last_settings = Value::Null;
     let mut events: Vec<Value> = Vec::new();
+    let mut actions: Vec<Value> = Vec::new();
     let mut asks = 0u32;
 
     loop {
@@ -55,6 +57,9 @@ fn main() {
             if method == "settings/changed" {
                 last_settings = params.clone();
             }
+            if method == "ui/action" {
+                actions.push(params.clone());
+            }
             if method == "event" {
                 eprintln!("event {} {}", params["name"].as_str().unwrap_or(""), params["data"]);
                 events.push(params);
@@ -69,6 +74,7 @@ fn main() {
             "init_params" => Ok(init_params.clone()),
             "last_settings" => Ok(last_settings.clone()),
             "events" => Ok(Value::Array(events.clone())),
+            "actions" => Ok(Value::Array(actions.clone())),
             "command/run" => match params["command"].as_str() {
                 Some("hello") => Ok(json!({"message": format!("hello {}", params["context"]["doc"]["title"].as_str().unwrap_or("")), "copy": params["context"]["doc"]["path"], "extra": 1})),
                 Some("shout") => Ok(json!({"message": params["context"]["selection"].as_str().unwrap_or("").to_uppercase()})),

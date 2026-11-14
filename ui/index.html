@@ -281,6 +281,7 @@ img.ico{object-fit:contain;flex:none} img.ico.s16{width:16px;height:16px;vertica
 .pform .pf>label{display:block;font-size:13px;color:var(--mut);margin:0 0 4px} .pform .pf-bool>label{color:var(--fg);display:flex;align-items:center;gap:8px;margin:0}
 .pform input[type=text],.pform .dd{width:100%} .pform .pf-row{display:flex;gap:4px;align-items:center} .pform .pf-row input{flex:1;min-width:0}
 .pform .pf-d{display:block;color:var(--mut);font-size:12px;margin-top:4px;line-height:1.45}
+.pform progress{width:100%;display:block} .pform .pf-t{margin:0;white-space:pre-wrap;line-height:1.5}
 /* 파일 목록: LVControls.fileList(box, items) — 파일은 이름·크기, 폴더는 이름·파일 수·크기 */
 .flist{display:flex;flex-direction:column;gap:4px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;font-size:13px;max-height:200px;overflow:auto}
 .flist .fl{display:flex;align-items:center;gap:8px;min-width:0} .flist .fl .i{flex:none;color:var(--mut)}
@@ -387,6 +388,8 @@ html[data-input=kbd] .seg button:focus-visible{box-shadow:0 0 0 3px var(--ring)}
   <div class="btns"><button id="pr-no">취소</button><button class="pri" id="pr-ok">확인</button></div></dialog>
 <dialog id="dlg-psettings"><h3 id="ps-title">설정</h3><div id="ps-form"></div><div class="err" id="ps-err"></div>
   <div class="btns"><button id="ps-reset" style="margin-right:auto">기본값으로</button><button id="ps-cancel">취소</button><button class="pri" id="ps-save">저장</button></div></dialog>
+<dialog id="dlg-pform"><h3 id="pf-title"></h3><p class="note" id="pf-desc" hidden></p><div id="pf-form"></div><div class="note" id="pf-msg"></div><div class="err" id="pf-err"></div>
+  <div class="btns" id="pf-btns"></div></dialog>
 <dialog id="dlg-ask"><h3 id="ask-title">확인</h3><p id="ask-msg"></p>
   <div class="btns"><button id="ask-no">취소</button><button class="pri" id="ask-yes">확인</button></div></dialog>
 <dialog id="dlg-share"><div class="sh-head"><h3 id="sh-title">공유</h3><div class="seg" id="sh-mode" hidden><button type="button" class="bare" data-value="send">보내기</button><button type="button" class="bare" data-value="recv">받기</button></div></div>
@@ -422,4 +425,5 @@ html[data-input=kbd] .seg button:focus-visible{box-shadow:0 0 0 3px var(--ring)}
 <script src="plugins.js"></script>
 <script src="app.js"></script>
 <script src="share.js"></script>
+<script src="pluginform.js"></script>
 </body></html>

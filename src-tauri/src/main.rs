@@ -2089,6 +2089,12 @@ fn plugins_emit(name: String, data: serde_json::Value, host: State<plugin::Host>
     host.emit_event(&name, &data)
 }
 
+/// 플러그인 양식 단추 누름 — button 이 null 이면 Esc·닫기(취소). 돌려주는 값: 양식을 닫았는지
+#[tauri::command(async)]
+fn plugin_form_action(id: String, form_id: u64, button: Option<String>, values: serde_json::Map<String, serde_json::Value>, host: State<plugin::Host>) -> Result<bool, String> {
+    host.form_action(&id, form_id, button.as_deref(), &values)
+}
+
 /// 플러그인 명령 실행(메뉴·팔레트·단축키) — 문맥은 화면이 만든다: {doc: {path, kind, title}?, selection?}.
 /// 선언·조건·결과 모양 검사는 plugin::commands. 돌려주는 값: {message?, copy?}
 #[tauri::command(async)]
@@ -2249,7 +2255,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             list_docs, search, render_md, save_asset, copy_asset, export_file, find_js, render_md_text, open_with, initial_path, platform_info, watch_status,
             read_text, write_text, create_doc, discard_blank, move_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, doc_assets, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts, external_doc, app_info, suggest_name, docs_at, sync_ui_state, md_page,
-            plugins_list, plugins_rescan, plugin_set_enabled, plugin_settings_get, plugin_settings_set, plugin_command, plugins_emit, plugins_open_dir, plugin_providers, plugin_call, share_bundle, share_send, share_receive_start, share_receive_stop, share_incoming_answer
+            plugins_list, plugins_rescan, plugin_set_enabled, plugin_settings_get, plugin_settings_set, plugin_command, plugin_form_action, plugins_emit, plugins_open_dir, plugin_providers, plugin_call, share_bundle, share_send, share_receive_start, share_receive_stop, share_incoming_answer
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

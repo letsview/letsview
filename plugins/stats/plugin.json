@@ -11,24 +11,51 @@
   },
   "activation": "on-demand",
   "permissions": [
-    "fs.read.doc"
+    "fs.read.doc",
+    "fs.read.chosen-folder"
   ],
   "license": "MIT",
-  "description": "Document statistics — characters, words, lines and reading time (example of plugin commands)",
+  "description": "Document statistics — characters, words, lines and reading time for a document, a selection or a whole folder (example of plugin commands and forms)",
   "icon": "icon.svg",
   "commands": [
     {
       "id": "count",
-      "title": { "ko": "문서 통계", "en": "Document statistics" },
-      "menus": ["tools", "doc", "list"],
-      "kinds": ["md", "html"],
+      "title": {
+        "ko": "문서 통계",
+        "en": "Document statistics"
+      },
+      "menus": [
+        "tools",
+        "doc",
+        "list"
+      ],
+      "kinds": [
+        "md",
+        "html"
+      ],
       "key": "Ctrl+Alt+I"
     },
     {
       "id": "countSelection",
-      "title": { "ko": "고른 글자 통계", "en": "Selection statistics" },
-      "menus": ["doc"],
+      "title": {
+        "ko": "고른 글자 통계",
+        "en": "Selection statistics"
+      },
+      "menus": [
+        "doc"
+      ],
       "needs": "selection"
+    },
+    {
+      "id": "folderStats",
+      "title": {
+        "ko": "폴더 통계…",
+        "en": "Folder statistics…"
+      },
+      "menus": [
+        "tools"
+      ],
+      "needs": "none"
     }
   ]
 }

@@ -260,6 +260,8 @@
   //   const f = LVControls.form(box, schema, values, { pickFolder })   — box 에 class="pform" 을 붙여 쓴다
   //   f.values() → {key: 값}  · f.set(values)
   //   schema 항목: {key, type: string|bool|integer|choice|folder, title, description?, placeholder?, min?, max?, maxLength?, choices?: [{value, title}]}
+  //   보이기만 하는 항목: text(값이 있으면 값, 없으면 title) · progress(값 0~max, 기본 100) — values() 에 안 들어간다
+  //   f.set(일부 값) 은 준 key 만 바꾼다 · f.disable(on) 입력 잠금
   //   글자(title 등)는 문자열 또는 {ko, en} — 화면 언어로 고른다
   const pickText = (t) => {
     if (t == null || typeof t === "string") return t || "";
@@ -274,6 +276,8 @@
       const ttl = escH(pickText(d.title)), desc = d.description ? `<small class="pf-d">${escH(pickText(d.description))}</small>` : "";
       const ph = d.placeholder ? ` placeholder="${escH(pickText(d.placeholder))}"` : "";
       let ctl;
+      if (d.type === "text") return `<div class="pf pf-text" data-key="${escH(d.key)}"><p class="pf-t">${ttl}</p>${desc}</div>`;
+      if (d.type === "progress") return `<div class="pf" data-key="${escH(d.key)}">${ttl ? `<label>${ttl}</label>` : ""}<progress max="${d.max > 0 ? d.max : 100}" value="0"></progress>${desc}</div>`;
       if (d.type === "bool") return `<div class="pf pf-bool" data-key="${escH(d.key)}"><label for="${id}"><input type="checkbox" class="sw" role="switch" id="${id}"> ${ttl}</label>${desc}</div>`;
       if (d.type === "integer") ctl = `<span class="num"><button type="button" data-step="-1" tabindex="-1">−</button><input type="number" id="${id}" step="1"${d.min != null ? ` min="${d.min}"` : ""}${d.max != null ? ` max="${d.max}"` : ""}><button type="button" data-step="1" tabindex="-1">+</button></span>`;
       else if (d.type === "choice") ctl = `<select id="${id}">${(d.choices || []).map((c) => `<option value="${escH(c.value)}">${escH(pickText(c.title))}</option>`).join("")}</select>`;
@@ -282,27 +286,35 @@
       return `<div class="pf" data-key="${escH(d.key)}"><label for="${id}">${ttl}</label>${ctl}${desc}</div>`;
     }).join("");
     const field = (d) => box.querySelector(`.pf[data-key="${CSS.escape(d.key)}"]`);
-    const input = (d) => field(d)?.querySelector("input,select");
+    const input = (d) => field(d)?.querySelector("input,select,progress,.pf-t");
+    const shown = (d) => d.type === "text" || d.type === "progress";
     box.querySelectorAll("[data-pick]").forEach((b) => b.addEventListener("click", async () => {
       const inp = b.parentElement.querySelector("input");
       const p = await (opts.pickFolder ? opts.pickFolder(inp.value) : window.__TAURI__.dialog.open({ directory: true, defaultPath: inp.value || undefined }));
       if (p) { inp.value = p; inp.dispatchEvent(new Event("change", { bubbles: true })); }
     }));
     const api = {
+      // 준 key 만 바꾼다(갱신) — 글 항목은 값이 없으면 title
       set(vals) {
         for (const d of schema) {
           const el = input(d);
-          if (!el) continue;
+          if (!el || !(d.key in vals)) continue;
           const v = vals[d.key];
           if (d.type === "bool") el.checked = !!v;
+          else if (d.type === "text") el.textContent = v ?? pickText(d.title);
+          else if (d.type === "progress") el.value = Number(v) || 0;
           else el.value = v ?? "";
         }
+      },
+      // 입력·단추를 잠그거나 푼다(작업 중)
+      disable(on) {
+        box.querySelectorAll("input,select,button,.dd").forEach((el) => { el.disabled = on; el.classList?.toggle("dis", on); });
       },
       values() {
         const out = {};
         for (const d of schema) {
           const el = input(d);
-          if (!el) continue;
+          if (!el || shown(d)) continue;
           if (d.type === "bool") out[d.key] = el.checked;
           else if (d.type === "integer") out[d.key] = el.value.trim() === "" ? null : Number(el.value);
           else out[d.key] = el.value;

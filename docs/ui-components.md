@@ -30,7 +30,7 @@ LetsView 화면이 같이 쓰는 조각들. **모양은 한 곳에서만 정한�
 | 아이콘 그림 | `<img class="ico s16|s18">` | 16·18 px | — |
 | 빈 목록 안내 | `<p class="pnone">` | — | — |
 | 파일 목록 | `<div>` | 파일 = 이름(확장자)·크기, 폴더 = 이름·파일 수·크기 | `LVControls.fileList(box, [{rel, size}])` |
-| 양식 | `<div>` | 항목 형식 string·bool·integer·choice·folder, 제목·설명·자리 글자(`{ko, en}` 가능) | `LVControls.form(box, schema, values)` → `values()` · `set(values)` |
+| 양식 | `<div>` | 입력 string·bool·integer·choice·folder, 보이기만 하는 text·progress, 제목·설명·자리 글자(`{ko, en}` 가능) | `LVControls.form(box, schema, values)` → `values()` · `set(일부 값)` · `disable(on)` |
 | 대화상자 | `<dialog><h3>…<div class="btns">…` | `.note` · `.err` · `label` · 열 때 나타나기 | 확인 창은 `ask(msg, yes, title)`(app.js) |
 | 메뉴·문맥 메뉴 | `openCtx(x, y, items)`(app.js) | 항목 `[이름, 단축키, 실행, 흐림, 하위 항목, 아이콘]`, 메뉴 표 하위 목록은 배열 또는 함수 | app.js |
 
@@ -46,6 +46,8 @@ LetsView 화면이 같이 쓰는 조각들. **모양은 한 곳에서만 정한�
 - 2026-11-14: 아이콘 버튼 통일 — 새 탭(`#tabnew`), 탭 목록(`#tabmore`), 탭 줄 스크롤 화살표(`.tfade` 안 버튼), 검색 지우기(`#qclear`, `.sm`), 탭·탭 목록 닫기(`.x`, `.xs`), 편집기 도구(`.edb`)가 모두 `.ib` 를 쓴다. 쓰는 곳에는 배치(자리·여백)와 내용(편집 도구 글자 B·I·H1 의 글꼴, 탭 목록 숫자 크기)만 남겼다. 모양이 바뀐 곳: 편집 도구가 흐린 색(올리면 진하게)·26 → 28px(좁은 편집 칸에서 한 칸 일찍 줄바꿈), 탭 목록 버튼이 구분선·막대 바탕 칸에서 다른 아이콘 버튼과 같은 모양으로, 스크롤 화살표 18 → 16px 그림. 전후 7개 장면 캡처로 바뀐 곳이 이 버튼들뿐임을 확인(다른 차이는 포인터 올림·사용자 문서 폴더 변화).
 
 - 2026-11-14: 양식(`LVControls.form`) 추가 — 플러그인 설정 창이 처음 쓴다. 입력칸은 공통 컨트롤(입력칸·숫자 입력·스위치·콤보박스·아이콘 버튼) 그대로, 양식은 배치(항목 간격·제목·설명)만 정한다.
+
+- 2026-11-14: 양식에 보이기만 하는 항목(글·진행 막대), 부분 갱신, 잠금을 더했다 — 플러그인 양식 창(`ui/pluginform.js`)이 쓴다.
 
 ## 남은 후보(모양이 조금 바뀌는 통일)
 
