@@ -82,7 +82,7 @@ letsview                 # open the window
 letsview path/to/doc.md  # open a document (adds a tab if LetsView is already running)
 ```
 
-The default document folder is `~/reports`. Add, remove or reorder folders in **Settings** (Ctrl+,).
+The default document folder is your Documents folder (on Linux the XDG user folder, e.g. `~/Documents`; created if missing). If the default folder of earlier versions already exists, it is kept. Add, remove or reorder folders in **Settings** (Ctrl+,).
 
 | Keys | Action |
 |---|---|

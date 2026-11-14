@@ -126,7 +126,7 @@
     "테마": "Theme", "시스템 설정 따르기": "Follow system", "밝게": "Light", "어둡게": "Dark",
     "언어": "Language", "시스템 언어 따르기": "Follow system language",
     "켜기/끄기": "On/off", "줄이기": "Decrease", "늘리기": "Increase", "이름": "Name", "켬": "On", "경로": "Path",
-    "위로": "Move up", "아래로": "Move down", "빼기": "Remove", "폴더 추가…": "Add folder…", "기본(~/reports) 추가": "Add default (~/reports)",
+    "위로": "Move up", "아래로": "Move down", "빼기": "Remove", "폴더 추가…": "Add folder…", "기본 폴더 추가": "Add default folder", "Tab: 문서 제목에서 뽑은 이름 — {n}": "Tab: name from the document title — {n}",
     "설정 파일: {p}": "Settings file: {p}", "모두 기본값으로": "Reset all", "기본값으로 되돌렸습니다": "Settings reset to defaults",
     // 상태바
     "📁 문서 폴더 {n}개": "📁 {n} document folders", "\n— 설정 탭(Ctrl+,)에서 바꾼다": "\n— change in Settings (Ctrl+,)",
@@ -162,7 +162,7 @@
     "목록을 다시 읽었습니다": "List rescanned", "문서 폴더: {p}": "Document folders: {p}",
     "문서 폴더 밖이거나 목록에 넣지 않는 파일이라 열 수 없습니다: {p}": "Cannot open — outside the document folders or not a listed format: {p}",
     "Let's view — 문서 폴더의 HTML·Markdown 문서를 찾고 보고 고치는 앱.": "Let's view — find, view and edit the HTML and Markdown documents in your folders.",
-    "Tauri v2 · 폴더 변화 실시간 반영": "Tauri v2 · live folder updates", "웹뷰 {e}": "Webview {e}", "엔진 우회: {t}": "engine workarounds: {t}", "'{q}' 첫 일치 {p}쪽으로 열었습니다": "Opened at the first match of '{q}' (page {p})",
+ "웹뷰 {e}": "Webview {e}", "엔진 우회: {t}": "engine workarounds: {t}", "'{q}' 첫 일치 {p}쪽으로 열었습니다": "Opened at the first match of '{q}' (page {p})",
     // 단축키 표
     "문서 목록 검색(제목·경로·본문) · Esc 지우기": "Search the list (title, path, content) · Esc to clear",
     "열린 문서 안에서 찾기 · F3 / Shift+F3 다음·이전": "Find in the open document · F3 / Shift+F3 next/previous",

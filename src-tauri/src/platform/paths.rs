@@ -52,6 +52,37 @@ pub fn data_dir() -> PathBuf {
     base.join(APP_DIR)
 }
 
+/// 사용자 문서 폴더 — 첫 실행 기본 문서 폴더.
+/// 리눅스 XDG 사용자 폴더(`$XDG_CONFIG_HOME/user-dirs.dirs` 의 XDG_DOCUMENTS_DIR, 예: ~/문서 · ~/Documents) ·
+/// macOS ~/Documents · Windows %USERPROFILE%\Documents. 정해 둔 것이 없거나 홈 자체를 가리키면(꺼 둔 경우) ~/Documents.
+pub fn documents_dir() -> PathBuf {
+    let home = home_dir();
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let cfg = env_path("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
+        if let Ok(text) = std::fs::read_to_string(cfg.join("user-dirs.dirs")) {
+            if let Some(p) = xdg_documents(&text, &home) {
+                return p;
+            }
+        }
+    }
+    home.join("Documents")
+}
+
+/// user-dirs.dirs 의 `XDG_DOCUMENTS_DIR="$HOME/문서"` → 경로(홈 자체면 None)
+fn xdg_documents(text: &str, home: &Path) -> Option<PathBuf> {
+    let line = text.lines().map(str::trim).find(|l| l.starts_with("XDG_DOCUMENTS_DIR="))?;
+    let raw = line.trim_start_matches("XDG_DOCUMENTS_DIR=").trim().trim_matches('"');
+    let p = if let Some(rest) = raw.strip_prefix("$HOME") {
+        home.join(rest.trim_start_matches('/'))
+    } else if raw.starts_with('/') {
+        PathBuf::from(raw)
+    } else {
+        return None;
+    };
+    (p != home && p != home.join("")).then_some(p)
+}
+
 /// 설정 화면에 적힌 경로의 `~` 를 홈으로 — `~`, `~/…`, (Windows) `~\…`
 pub fn expand_home(raw: &str) -> PathBuf {
     let raw = raw.trim();
@@ -149,6 +180,15 @@ fn to_slash_abs(s: &str, windows: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn xdg_documents_dir_parsing() {
+        let h = Path::new("/home/u");
+        assert_eq!(xdg_documents("XDG_DESKTOP_DIR=\"$HOME/바탕화면\"\nXDG_DOCUMENTS_DIR=\"$HOME/문서\"\n", h), Some(PathBuf::from("/home/u/문서")));
+        assert_eq!(xdg_documents("XDG_DOCUMENTS_DIR=\"/data/docs\"", h), Some(PathBuf::from("/data/docs")));
+        assert_eq!(xdg_documents("XDG_DOCUMENTS_DIR=\"$HOME/\"", h), None, "홈 자체 = 꺼 둠");
+        assert_eq!(xdg_documents("# 없음", h), None);
+    }
 
     #[test]
     fn url_path_round_trip_per_os() {

@@ -43,7 +43,8 @@
       "deb": {
         "desktopTemplate": "letsview.desktop",
         "recommends": [
-          "poppler-utils"
+          "poppler-utils",
+          "xdg-desktop-portal"
         ]
       }
     }

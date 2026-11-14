@@ -166,7 +166,7 @@
   // 도구 막대 HTML — 설명은 화면 언어로
   function toolbarHtml() {
     return TOOLS.map((x) => x === "|" ? `<span class="edsep"></span>` :
-      `<button type="button" class="bare edb" data-fmt="${x[0]}" tabindex="-1" title="${esc2(tx(x[2]) + (x[3] ? ` (${x[3]})` : ""))}">${x[1]}</button>`).join("");
+      `<button type="button" class="bare ib edb" data-fmt="${x[0]}" tabindex="-1" title="${esc2(tx(x[2]) + (x[3] ? ` (${x[3]})` : ""))}">${x[1]}</button>`).join("");
   }
   const esc2 = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   function apply(ta, kind, action) {

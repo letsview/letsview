@@ -402,7 +402,7 @@ function renderTabs() {
   requestAnimationFrame(updateTabOverflow);
   if (!$("tablist").hidden) renderTabList();
   $("tabs").innerHTML = TABS.map((t) => `<div class="tab${t.path === ACTIVE ? " on" : ""}${t.gone ? " gone" : ""}${t.preview ? " preview" : ""}" data-p="${esc(t.path)}" title="${esc(t.special ? tx("설정") : docLabel(t.doc))}${t.gone ? tx(" (삭제됨)") : ""}${t.preview ? esc(tx(" (미리보기 — 두 번 눌러 계속 열어 두기)")) : ""}">
-    <span class="k ${t.special ? "set" : t.doc.kind}"></span><span class="tt">${esc(t.special ? tx("설정") : t.doc.title)}</span>${penMark(t)}<span class="x" title="${tx("닫기 (Ctrl+W)")}">${ICON.x}</span></div>`).join("");
+    <span class="k ${t.special ? "set" : t.doc.kind}"></span><span class="tt">${esc(t.special ? tx("설정") : t.doc.title)}</span>${penMark(t)}<span class="x ib xs" title="${tx("닫기 (Ctrl+W)")}">${ICON.x}</span></div>`).join("");
 }
 
 // ── 탭 막대 넘침: 스크롤 막대는 숨기고, 양끝 흐림·화살표와 "▾ 개수" 버튼으로 보여 준다 ─────────
@@ -434,7 +434,7 @@ function renderTabList() {
   tlSel = Math.min(tlSel, Math.max(0, rows.length - 1));
   $("tlitems").innerHTML = rows.map((t, i) => `<div class="tli${t.path === ACTIVE ? " on" : ""}${i === tlSel ? " sel" : ""}" data-p="${esc(t.path)}">
     <span class="k ${t.special ? "set" : t.doc.kind}"></span><span class="tt">${esc(t.special ? tx("설정") : t.doc.title)}</span>${penMark(t)}
-    <span class="tp">${esc(t.special ? "" : docLabel(t.doc))}</span><span class="x" title="${tx("닫기")}">${ICON.x}</span></div>`).join("") ||
+    <span class="tp">${esc(t.special ? "" : docLabel(t.doc))}</span><span class="x ib xs" title="${tx("닫기")}">${ICON.x}</span></div>`).join("") ||
     `<div class="tli" style="color:var(--mut)">${tx("일치하는 탭 없음")}</div>`;
   return rows;
 }
@@ -909,7 +909,7 @@ function rootsHtml(rs) {
     <td class="s fit"><button class="sm" data-act="r-sync" title="${tx("WebDAV 동기화 설정")}">${r.sync?.enabled ? esc(syncLabel(r.sync)) : tx("동기화…")}</button></td>
     <td class="b fit"><button class="sm ic" data-act="r-up" title="${tx("위로")}" ${i ? "" : "disabled"}>↑</button> <button class="sm ic" data-act="r-down" title="${tx("아래로")}" ${i < rs.length - 1 ? "" : "disabled"}>↓</button> <button class="sm" data-act="r-del" title="${tx("빼기")}" ${rs.length > 1 ? "" : "disabled"}>${tx("빼기")}</button></td></tr>`).join("");
   return `<div data-k="roots"><table class="tbl roots"><thead><tr><th>${tx("켬")}</th><th>${tx("이름")}</th><th>${tx("경로")}</th><th>${tx("동기화")}</th><th></th></tr></thead><tbody>${rows}</tbody></table>
-    <div class="addrow"><button data-act="r-add">${tx("폴더 추가…")}</button><button data-act="r-add-default">${tx("기본(~/reports) 추가")}</button></div></div>`;
+    <div class="addrow"><button data-act="r-add">${tx("폴더 추가…")}</button><button data-act="r-add-default" title="${esc(tilde(CONF_INFO.default_root || ""))}">${tx("기본 폴더 추가")}</button></div></div>`;
 }
 
 // ── 플러그인 표(설정) — 목록은 LVPlugins(ui/plugins.js)로 읽고 바꾼다 ──
@@ -1626,10 +1626,12 @@ $("ptitle").addEventListener("click", async () => {
   if (el.querySelector("input") || docTab() !== t) return; // 기다리는 사이 다시 눌렀거나 탭이 바뀌었으면 그만
   el.innerHTML = `<input spellcheck="false" autocomplete="off">`;
   const inp = el.querySelector("input");
-  // 바로 시작한 문서(NOTE_날짜_시각)도 그 자리에서 바꾼다 — 폴더는 그대로, 칸에는 문서 안 제목에서 뽑은 이름을 먼저 넣는다.
-  // 위치까지 옮기려면 메뉴 '이름·위치 정하기…'.
-  const initial = suggested || stem;
+  // 칸에는 지금 파일 이름(머리에 보이던 그대로)을 넣는다. 바로 시작한 문서(NOTE_날짜_시각)는 문서 안 제목에서 뽑은
+  // 이름을 Tab 으로 넣을 수 있다(칸 툴팁에 보인다). 폴더는 그대로 — 위치까지 옮기려면 메뉴 '이름·위치 정하기…'.
+  const initial = stem;
   inp.value = initial;
+  const hint = suggested && suggested !== stem ? suggested : "";
+  if (hint) inp.title = tx("Tab: 문서 제목에서 뽑은 이름 — {n}", { n: hint });
   inp.focus();
   inp.select();
   let done = false;
@@ -1641,7 +1643,7 @@ $("ptitle").addEventListener("click", async () => {
     el.innerHTML = "";
     renderPtitle(); // 먼저 원래 이름으로 되돌려 놓는다
     if (!commit || !v || v === stem) return;
-    if (byBlur && v === initial) return; // 넣어 둔 제안 이름은 Enter 로만 — 열었다 바깥만 눌러도 바뀌지 않게
+    if (byBlur && hint && v === hint) return; // Tab 으로 넣은 제안 이름은 Enter 로만 — 넣고 바깥만 눌러도 바뀌지 않게
     if (t.dirty) await save(t, true); // 이름을 바꾸기 전에 저장(메뉴 '이름 바꾸기'와 같음)
     if (t.dirty) return;
     let np;
@@ -1653,6 +1655,7 @@ $("ptitle").addEventListener("click", async () => {
     e.stopPropagation();
     if (e.key === "Enter") { e.preventDefault(); finish(true); }
     else if (e.key === "Escape") { e.preventDefault(); finish(false); }
+    else if (e.key === "Tab" && hint) { e.preventDefault(); inp.value = hint; inp.select(); }
   });
   inp.addEventListener("blur", () => finish(true, true));
 });
@@ -1894,7 +1897,10 @@ function showLinkHint(href) {
   if (!href) { if (el) el.hidden = true; return; }
   if (!el) { el = document.createElement("div"); el.id = "linkhint"; $("frames").appendChild(el); }
   let s = href;
-  try { const u = new URL(href); if (LVPath.isDocUrl(href)) s = shortPath(LVPath.fromUrl(href)) + (u.hash ? decodeURIComponent(u.hash) : ""); } catch {}
+  try {
+    if (href.startsWith("#")) s = decodeURIComponent(href); // 같은 문서 안 이동(문서가 보낸 href 그대로)
+    else if (LVPath.isDocUrl(href)) s = shortPath(LVPath.fromUrl(href)) + (new URL(href).hash ? decodeURIComponent(new URL(href).hash) : "");
+  } catch {}
   el.textContent = s;
   el.hidden = false;
 }
@@ -2921,6 +2927,7 @@ window.addEventListener("message", (e) => {
   if (d && d.lvZoom) return openLightbox(e.source, d);
   if (d && d.lvLink) return onDocLink(e.source, d).catch(uiLog);
   if (d && typeof d.lvHover === "string") return showLinkHint(d.lvHover);
+  if (d && ("lvPress" in d || d.lvScrolling)) return docEdge(d);
   if (!d || !d.lvKey) return;
   if (LB.el && d.key === "Escape") return closeLightbox();
   if (ctxKey(d) || menuKey(d)) return;
@@ -2942,6 +2949,18 @@ $("wclose").onclick = () => win.close().catch(uiLog);
 document.querySelectorAll(".rz").forEach((el) => el.addEventListener("mousedown", (e) => {
   if (e.button === 0) { e.preventDefault(); win.startResizeDragging(el.dataset.d); }
 }));
+// 문서 안(스크롤바 포함)에서 누르고 있는 동안·스크롤 중에는 가장자리 손잡이를 끈다
+// (스크롤바를 끌다 포인터가 창 가장자리에 닿으면 크기 조절 표시가 뜨던 것)
+const EDGE = { press: 0, scroll: 0 };
+function edgeSync() { document.documentElement.classList.toggle("nozr", !!(EDGE.press || EDGE.scroll)); }
+function docEdge(d) {
+  if ("lvPress" in d) EDGE.press = d.lvPress ? 1 : 0;
+  if (d.lvScrolling) { clearTimeout(EDGE.scroll); EDGE.scroll = setTimeout(() => { EDGE.scroll = 0; edgeSync(); }, 600); }
+  edgeSync();
+}
+// 버튼을 놓은 채 앱 화면 위에서 움직이면 누름은 끝난 것(문서에서 놓친 mouseup 대비).
+// 누른 채 움직이는 건 스크롤바를 끌다 문서·창 밖으로 나간 것이라 그대로 둔다.
+document.addEventListener("mousemove", (e) => { if (EDGE.press && !e.buttons) { EDGE.press = 0; edgeSync(); } });
 const MAX_ICON = '<svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9"/></svg>';
 const RESTORE_ICON = '<svg viewBox="0 0 10 10"><rect x=".5" y="2.5" width="7" height="7"/><path d="M2.5 2.5V.5h7v7h-2"/></svg>';
 async function syncMax() {

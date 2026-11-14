@@ -105,7 +105,7 @@ struct Config {
 impl Default for Config {
     fn default() -> Self {
         Config {
-            roots: vec![RootEntry { name: "reports".into(), path: default_root(), enabled: true, sync: None }],
+            roots: vec![default_root_entry()],
             exclude: vec![".*".into(), "node_modules".into(), "__pycache__".into(), "*.bak*".into()],
             max_size_mb: 20,
             formats: KINDS.iter().map(|k| k.to_string()).collect(),
@@ -204,8 +204,20 @@ fn home() -> PathBuf {
     platform::paths::home_dir()
 }
 
+/// 기본 문서 폴더 — 예전 기본값 ~/reports 가 있으면 그대로(쓰던 사람은 바뀌지 않게), 없으면 사용자 문서 폴더
+/// (리눅스 XDG 사용자 폴더 ~/문서·~/Documents, 그 밖 ~/Documents — platform::paths::documents_dir)
 fn default_root() -> PathBuf {
-    home().join("reports")
+    let old = home().join("reports");
+    if old.is_dir() {
+        return old;
+    }
+    platform::paths::documents_dir()
+}
+
+fn default_root_entry() -> RootEntry {
+    let path = default_root();
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).filter(|n| !n.is_empty()).unwrap_or_else(|| "docs".into());
+    RootEntry { name, path, enabled: true, sync: None }
 }
 
 fn config_path() -> PathBuf {
@@ -217,7 +229,12 @@ fn load_config() -> Config {
     let mut c: Config = v.as_ref().and_then(|v| serde_json::from_value(migrate(v.clone())).ok()).unwrap_or_default();
     c.roots.retain(|r| r.path.is_dir());
     if c.roots.is_empty() {
-        c.roots = Config::default().roots;
+        // 첫 실행(또는 폴더가 모두 사라짐) — 기본 문서 폴더가 없으면 만든다(없으면 새 문서를 만들 수 없었다)
+        let d = default_root_entry();
+        if let Err(e) = fs::create_dir_all(&d.path) {
+            eprintln!("기본 문서 폴더를 만들지 못함({}): {e}", d.path.display());
+        }
+        c.roots = vec![d];
     }
     c
 }
@@ -779,8 +796,13 @@ document.addEventListener('mousedown',function(e){if(e.button===1&&e.target.clos
 document.addEventListener('mouseup',function(e){if(e.button===1)__lvLink(e);},false);
 document.addEventListener('auxclick',function(e){if(e.target.closest&&e.target.closest('a[href]'))e.preventDefault();},true);
 document.addEventListener('click',function(e){if(e.button===1&&e.target.closest&&e.target.closest('a[href]'))e.preventDefault();},true);
-document.addEventListener('mouseover',function(e){var a=e.target.closest&&e.target.closest('a[href]');if(a&&(a.getAttribute('href')||'').charAt(0)!=='#')parent.postMessage({lvHover:a.href},'*');},true);
+document.addEventListener('mouseover',function(e){var a=e.target.closest&&e.target.closest('a[href]');if(a){var h=(a.getAttribute('href')||'').trim();parent.postMessage({lvHover:h.charAt(0)==='#'?h:a.href},'*');}},true);
 document.addEventListener('mouseout',function(e){var a=e.target.closest&&e.target.closest('a[href]');if(a&&!(e.relatedTarget&&a.contains(e.relatedTarget)))parent.postMessage({lvHover:''},'*');},true);
+var __lvPr=0,__lvSc=0;
+document.addEventListener('mousedown',function(e){if(e.button===0){__lvPr=1;parent.postMessage({lvPress:1},'*');}},true);
+function __lvUp(){if(__lvPr){__lvPr=0;parent.postMessage({lvPress:0},'*');}}
+addEventListener('mouseup',__lvUp,true);document.addEventListener('mousemove',function(e){if(__lvPr&&!e.buttons)__lvUp();},true);
+addEventListener('scroll',function(){var t=Date.now();if(t-__lvSc>150){__lvSc=t;parent.postMessage({lvScrolling:1},'*');}},{passive:true});
 var __lvSt=0;addEventListener('scroll',function(){clearTimeout(__lvSt);__lvSt=setTimeout(function(){parent.postMessage({lvScroll:1,x:scrollX,y:scrollY},'*');},250);},{passive:true});
 document.addEventListener('contextmenu',function(e){var t=e.target;if(t.closest&&t.closest('input,textarea,select,[contenteditable]'))return;e.preventDefault();
 var a=t.closest&&t.closest('a[href]'),im=t.closest&&t.closest('img'),sv=t.closest&&t.closest('svg');while(sv&&sv.ownerSVGElement)sv=sv.ownerSVGElement;window.__lvSvg=sv||null;
@@ -2140,6 +2162,8 @@ fn main() {
             if let Some(w) = app.get_webview_window("main") {
                 // 한글 등 입력기의 조합 중 글자를 입력칸 안에(platform::window 설명)
                 platform::window::enable_ime_preedit(&w);
+                // 스크롤바 등을 끄는 중엔 창 가장자리 크기 조절 커서를 띄우지 않게(platform::window 설명)
+                platform::window::quiet_edge_cursor_while_dragging(&w);
                 // 창 배경을 테마 색으로 — 화면이 그려지기 전 한 프레임이 비어도 흰색·검은색이 번쩍이지 않게
                 let _ = w.set_background_color(Some(theme_bg(&w)));
                 restore_window_pos(&w);

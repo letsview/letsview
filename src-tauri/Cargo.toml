@@ -15,7 +15,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 walkdir = "2"
 notify = "8"
-tauri-plugin-dialog = "2"
+# 파일 고르기 창: xdg-desktop-portal — 데스크톱마다 제 창(GNOME·KDE 등), 포털이 없으면 zenity. 기본(gtk3)은 어디서나 GTK 창이었다
+tauri-plugin-dialog = { version = "2", default-features = false, features = ["xdg-portal"] }
 tauri-plugin-window-state = "2"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 tauri-plugin-single-instance = "2"
