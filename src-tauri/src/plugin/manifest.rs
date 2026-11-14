@@ -57,6 +57,12 @@ pub struct Manifest {
     /// 플러그인 폴더 기준 아이콘(PNG·SVG, 256 KB 이하) — 메뉴·설정 표에 보인다
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// 사용자 설정 선언 — 본체가 설정 탭에 그리고 저장한다(plugin::settings)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub settings: Vec<super::settings::SettingDef>,
+    /// 명령 선언 — 본체가 메뉴(정해 둔 자리)·명령 팔레트·단축키에 붙인다(plugin::commands)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<super::commands::CommandDef>,
 }
 
 fn on_demand() -> String {
@@ -104,6 +110,8 @@ impl Manifest {
         if self.activation != "on-demand" && self.activation != "startup" {
             return Err(format!("activation 값 오류: {}", self.activation));
         }
+        super::settings::validate(&self.settings)?;
+        super::commands::validate(&self.commands)?;
         let rel = self.exec.get(os_key()).ok_or_else(|| format!("이 OS({}) 용 실행 파일이 없음", os_key()))?;
         if !inside(rel) {
             return Err(format!("실행 파일 경로는 플러그인 폴더 안의 상대 경로여야 함: {rel}"));
@@ -141,6 +149,8 @@ mod tests {
             license: String::new(),
             description: String::new(),
             icon: None,
+            settings: vec![],
+            commands: vec![],
         }
     }
 

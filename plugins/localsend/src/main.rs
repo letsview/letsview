@@ -18,7 +18,8 @@ use tokio::runtime::Runtime;
 
 struct Ls {
     rt: Runtime,
-    ident: OnceLock<Arc<Identity>>,
+    /// 기기 정체(지문은 고정, 이름은 설정에 따라 바뀐다)
+    ident: Mutex<Option<Arc<Identity>>>,
     lan: Arc<Mutex<Option<Arc<Lan>>>>,
     /// 공유 창이 열려 있는지(discover.start ~ stop)
     open: Arc<AtomicBool>,
@@ -67,7 +68,7 @@ impl Ls {
     fn new() -> Ls {
         Ls {
             rt: tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("tokio 런타임"),
-            ident: OnceLock::new(),
+            ident: Mutex::default(),
             lan: Arc::default(),
             open: Arc::default(),
             transfers: Arc::default(),
@@ -82,11 +83,11 @@ impl Ls {
         if let Some(l) = g.as_ref() {
             return Ok(l.clone());
         }
-        let ident = self.ident.get().cloned().ok_or("초기화 전")?;
+        let ident = self.ident.lock().unwrap().clone().ok_or("초기화 전")?;
         let c = ctx.clone();
         let l = self
             .rt
-            .block_on(Lan::start(ident, localsend_port(), true, move |_d| c.notify("share/targets.changed", Value::Null)))
+            .block_on(Lan::start(ident, localsend_port(ctx), true, move |_d| c.notify("share/targets.changed", Value::Null)))
             .map_err(|e| Error::new(format!("LocalSend 를 시작하지 못함: {e:#}")))?;
         eprintln!("LocalSend 시작: 포트 {}", l.port);
         if self.receiving.load(Ordering::SeqCst) {
@@ -192,18 +193,34 @@ impl Ls {
     }
 }
 
-/// 서버 포트 — 기본 53317(LocalSend 표준). 시험용으로 LETSVIEW_LOCALSEND_PORT 로 바꿀 수 있다
-fn localsend_port() -> u16 {
-    std::env::var("LETSVIEW_LOCALSEND_PORT").ok().and_then(|v| v.parse().ok()).unwrap_or(letsview_localsend::localsend::multicast::DEFAULT_PORT)
+/// 서버 포트 — 시험용 환경 변수 LETSVIEW_LOCALSEND_PORT > 설정 "port" > 53317(LocalSend 표준)
+fn localsend_port(ctx: &Ctx) -> u16 {
+    std::env::var("LETSVIEW_LOCALSEND_PORT")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .or_else(|| ctx.setting("port").as_u64().and_then(|n| u16::try_from(n).ok()))
+        .unwrap_or(letsview_localsend::localsend::multicast::DEFAULT_PORT)
+}
+
+/// 이 기기의 이름 — 환경 변수 LETSVIEW_LOCALSEND_ALIAS(같은 PC 에 둘을 띄워 시험할 때) > 설정 "alias" > "LetsView (<호스트 이름>)"
+fn alias(ctx: &Ctx) -> String {
+    let nonempty = |s: String| Some(s.trim().to_string()).filter(|s| !s.is_empty());
+    std::env::var("LETSVIEW_LOCALSEND_ALIAS")
+        .ok()
+        .and_then(nonempty)
+        .or_else(|| ctx.setting("alias").as_str().map(str::to_string).and_then(nonempty))
+        .unwrap_or_else(default_alias)
+}
+
+fn make_ident(ctx: &Ctx) -> Result<Arc<Identity>, Error> {
+    let ident = Identity::load_or_create(&ctx.data_dir(), alias(ctx)).map_err(|e| Error::new(format!("기기 정체를 만들지 못함: {e:#}")))?;
+    eprintln!("LocalSend 기기: {} ({}…)", ident.alias, &ident.fingerprint[..12.min(ident.fingerprint.len())]);
+    Ok(Arc::new(ident))
 }
 
 impl Plugin for Ls {
     fn initialize(&self, ctx: &Arc<Ctx>) -> Result<(), Error> {
-        // 별칭: LETSVIEW_LOCALSEND_ALIAS(같은 PC 에 둘을 띄워 시험할 때·이름을 바꿀 때) 또는 "LetsView (<호스트 이름>)"
-        let alias = std::env::var("LETSVIEW_LOCALSEND_ALIAS").ok().filter(|a| !a.trim().is_empty()).unwrap_or_else(default_alias);
-        let ident = Identity::load_or_create(&ctx.data_dir(), alias).map_err(|e| Error::new(format!("기기 정체를 만들지 못함: {e:#}")))?;
-        eprintln!("LocalSend 기기: {} ({}…)", ident.alias, &ident.fingerprint[..12.min(ident.fingerprint.len())]);
-        let _ = self.ident.set(Arc::new(ident));
+        *self.ident.lock().unwrap() = Some(make_ident(ctx)?);
         let _ = self.ctx.set(ctx.clone());
         Ok(())
     }
@@ -250,6 +267,33 @@ impl Plugin for Ls {
                 Ok(json!(self.transfers.lock().unwrap().get(id).map(|t| t.cancel.cancel()).is_some()))
             }
             _ => Err(Error::not_found(method)),
+        }
+    }
+
+    /// 이름·포트가 바뀜 — 새 정체를 만들고, 네트워크가 떠 있으면 다시 띄운다(보내는 중이면 끝난 뒤 다음에 띄울 때 적용)
+    fn settings_changed(&self, ctx: &Arc<Ctx>) {
+        match make_ident(ctx) {
+            Ok(i) => *self.ident.lock().unwrap() = Some(i),
+            Err(e) => return eprintln!("설정을 적용하지 못함: {}", e.message),
+        }
+        if !self.transfers.lock().unwrap().is_empty() {
+            return eprintln!("보내는 중 — 새 이름·포트는 다음에 띄울 때 적용");
+        }
+        let Some(old) = self.lan.lock().unwrap().take() else { return };
+        self.rt.block_on(old.stop());
+        eprintln!("설정이 바뀌어 LocalSend 를 다시 띄움");
+        if self.open.load(Ordering::SeqCst) || self.receiving.load(Ordering::SeqCst) {
+            match self.lan(ctx) {
+                Ok(lan) if self.open.load(Ordering::SeqCst) => {
+                    let c = ctx.clone();
+                    self.rt.spawn(async move {
+                        lan.discover().await;
+                        c.notify("share/targets.changed", Value::Null);
+                    });
+                }
+                Ok(_) => {}
+                Err(e) => eprintln!("다시 띄우지 못함: {}", e.message),
+            }
         }
     }
 

@@ -11,6 +11,8 @@
 //! | `crash` `{code}` | 그 코드로 바로 끝남(비정상 종료 시험) |
 //! | `notify` `{method, params}` | 호스트에 알림 하나 보내기 |
 //! | `ask` `{method, params}` | 호스트에 요청 하나 보내고 그 답을 돌려주기 |
+//! | `command/run` `{command, context}` | 명령 hello(문서 제목으로 인사·경로 복사)·shout(고른 글자 대문자)·bad(틀린 결과) |
+//! | `last_settings` | 마지막으로 받은 `settings/changed` 알림의 params(없으면 null) |
 //! | `shutdown` → `exit` 알림 | 정상 종료 |
 
 use serde_json::{json, Value};
@@ -30,6 +32,7 @@ fn main() {
     // 호스트에 묻는 동안 먼저 들어온 다른 메시지
     let mut backlog: VecDeque<String> = VecDeque::new();
     let mut init_params = Value::Null;
+    let mut last_settings = Value::Null;
     let mut asks = 0u32;
 
     loop {
@@ -47,6 +50,9 @@ fn main() {
             if method == "exit" {
                 break;
             }
+            if method == "settings/changed" {
+                last_settings = params;
+            }
             continue;
         };
         let result: Result<Value, (i64, String)> = match method.as_str() {
@@ -55,6 +61,13 @@ fn main() {
                 Ok(json!({"provides": ["echo"], "version": env!("CARGO_PKG_VERSION")}))
             }
             "init_params" => Ok(init_params.clone()),
+            "last_settings" => Ok(last_settings.clone()),
+            "command/run" => match params["command"].as_str() {
+                Some("hello") => Ok(json!({"message": format!("hello {}", params["context"]["doc"]["title"].as_str().unwrap_or("")), "copy": params["context"]["doc"]["path"], "extra": 1})),
+                Some("shout") => Ok(json!({"message": params["context"]["selection"].as_str().unwrap_or("").to_uppercase()})),
+                Some("bad") => Ok(json!({"message": 42})),
+                _ => Err((-32602, "모르는 명령".to_string())),
+            },
             "echo" => Ok(params),
             "pid" => Ok(json!(std::process::id())),
             "sleep" => {

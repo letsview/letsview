@@ -98,6 +98,8 @@ struct Config {
     labs_bookmarks: bool,
     /// 플러그인 켜고 끔(id → 켬). 없는 id 는 출처 기본값(함께 배포·개발용 켬, 사용자 설치 끔) — docs/plugins.md
     plugins: std::collections::BTreeMap<String, bool>,
+    /// 플러그인 설정(id → 기본값과 다른 값만). 형식은 각 플러그인 매니페스트의 settings 선언 — docs/plugins.md
+    plugin_settings: std::collections::BTreeMap<String, serde_json::Map<String, serde_json::Value>>,
     /// 받을 폴더 — 공유 창 받기 모드에서 마지막에 고른 곳(비면 첫 문서 폴더의 "받은 문서"). 받기는 그 창이 열린 동안만 켜진다
     receive_inbox: String,
 }
@@ -129,6 +131,7 @@ impl Default for Config {
             body_font_size: 15,
             labs_bookmarks: false,
             plugins: Default::default(),
+            plugin_settings: Default::default(),
             receive_inbox: String::new(),
         }
     }
@@ -1261,6 +1264,11 @@ fn set_config(patch: serde_json::Value, app: tauri::AppHandle, index: State<Inde
             h.replace_enabled(next.plugins.clone());
         }
     }
+    if cur.plugin_settings != next.plugin_settings {
+        if let Some(h) = app.try_state::<plugin::Host>() {
+            h.replace_settings(next.plugin_settings.clone());
+        }
+    }
     let list_changed = cur.roots != next.roots
         || cur.exclude != next.exclude
         || cur.max_size_mb != next.max_size_mb
@@ -2028,7 +2036,7 @@ fn share_receive_stop(id: String, host: State<plugin::Host>) {
 fn start_plugin_host(app: &tauri::AppHandle) {
     let info = serde_json::json!({"name": "LetsView", "version": env!("CARGO_PKG_VERSION"), "locale": cfg().lang, "os": std::env::consts::OS});
     let opt = plugin::Options::new(plugin_roots(app), data_dir().join("plugin-data"), info);
-    let host = plugin::Host::new(opt, std::sync::Arc::new(PluginSink(app.clone())), cfg().plugins);
+    let host = plugin::Host::new(opt, std::sync::Arc::new(PluginSink(app.clone())), cfg().plugins, cfg().plugin_settings);
     app.manage(host);
     let app = app.clone();
     std::thread::spawn(move || app.state::<plugin::Host>().start_startup());
@@ -2056,6 +2064,33 @@ fn plugin_set_enabled(id: String, enabled: bool, host: State<plugin::Host>) -> R
     fs::write(&path, serde_json::to_string_pretty(&next).unwrap()).map_err(|e| e.to_string())?;
     *config_lock().write().unwrap() = next;
     Ok(host.list())
+}
+
+/// 플러그인 명령 실행(메뉴·팔레트·단축키) — 문맥은 화면이 만든다: {doc: {path, kind, title}?, selection?}.
+/// 선언·조건·결과 모양 검사는 plugin::commands. 돌려주는 값: {message?, copy?}
+#[tauri::command(async)]
+fn plugin_command(id: String, command: String, context: serde_json::Value, host: State<plugin::Host>) -> Result<serde_json::Value, String> {
+    host.run_command(&id, &command, &context, Some(std::time::Duration::from_secs(30)))
+}
+
+/// 플러그인 설정 선언과 지금 값(설정 창)
+#[tauri::command(async)]
+fn plugin_settings_get(id: String, host: State<plugin::Host>) -> Result<plugin::SettingsView, String> {
+    host.settings(&id)
+}
+
+/// 플러그인 설정 저장 — 형식 검사는 본체가 한다(틀리면 무엇이 틀렸는지 오류로). 빈 객체 = 모두 기본값
+#[tauri::command(async)]
+fn plugin_settings_set(id: String, values: serde_json::Map<String, serde_json::Value>, host: State<plugin::Host>) -> Result<plugin::SettingsView, String> {
+    let stored = host.set_settings(&id, &values)?;
+    let mut next = cfg();
+    if stored.is_empty() {
+        next.plugin_settings.remove(&id);
+    } else {
+        next.plugin_settings.insert(id.clone(), stored);
+    }
+    save_config(next)?;
+    host.settings(&id)
 }
 
 /// 사용자 플러그인 폴더를 만들고 파일 관리자로 연다
@@ -2191,7 +2226,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             list_docs, search, render_md, save_asset, copy_asset, export_file, find_js, render_md_text, open_with, initial_path, platform_info, watch_status,
             read_text, write_text, create_doc, discard_blank, move_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, doc_assets, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts, external_doc, app_info, suggest_name, docs_at, sync_ui_state, md_page,
-            plugins_list, plugins_rescan, plugin_set_enabled, plugins_open_dir, plugin_providers, plugin_call, share_bundle, share_send, share_receive_start, share_receive_stop, share_incoming_answer
+            plugins_list, plugins_rescan, plugin_set_enabled, plugin_settings_get, plugin_settings_set, plugin_command, plugins_open_dir, plugin_providers, plugin_call, share_bundle, share_send, share_receive_start, share_receive_stop, share_incoming_answer
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

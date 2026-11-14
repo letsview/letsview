@@ -112,12 +112,12 @@ const mdPage = (body, base) => invoke("md_page", { body, base: base || "", origi
 const hasMath = (b) => b.includes('class="math math-');
 const hasCode = (b) => b.includes("<pre><code");
 
-function toast(msg) {
+function toast(msg, ms = 1800) {
   const t = $("toast");
   t.textContent = tMsg(msg); // 백엔드 메시지(한국어 원문)도 번역
   t.classList.add("on");
   clearTimeout(toast.h);
-  toast.h = setTimeout(() => t.classList.remove("on"), 1800);
+  toast.h = setTimeout(() => t.classList.remove("on"), ms);
 }
 
 // 확인 대화상자 → Promise<boolean>
@@ -922,9 +922,35 @@ function pluginsHtml(list) {
     <td>${p.icon ? `<img class="ico s18" src="${esc(p.icon)}" alt="">` : ""}<b>${esc(p.name)}</b> ${p.version ? `<span class="mut">${esc(p.version)}</span>` : ""}${p.description ? `<small>${esc(p.description)}</small>` : ""}<small class="path">${esc(tilde(p.dir))}</small></td>
     <td class="fit">${esc(p.provides.join(", "))}</td>
     <td class="fit">${tx(PLUGIN_SOURCE[p.source] || p.source)}</td>
-    <td class="st"><span class="st-${p.state}">${tx(PLUGIN_STATE[p.state] || p.state)}</span>${p.error ? `<small class="err">${esc(tMsg(p.error))}</small>` : ""}</td></tr>`).join("");
-  return `<div data-k="plugins">${list.length ? `<table class="tbl plugins"><thead><tr><th>${tx("켬")}</th><th>${tx("이름")}</th><th>${tx("제공")}</th><th>${tx("출처")}</th><th>${tx("상태")}</th></tr></thead><tbody>${rows}</tbody></table>` : `<p class="pnone">${tx("설치된 플러그인이 없습니다")}</p>`}
+    <td class="st"><span class="st-${p.state}">${tx(PLUGIN_STATE[p.state] || p.state)}</span>${p.error ? `<small class="err">${esc(tMsg(p.error))}</small>` : ""}</td>
+    <td class="fit">${p.settings?.length && p.state !== "broken" ? `<button class="bare ib" data-act="p-settings" title="${tx("설정")}">${IC_SLIDERS}</button>` : ""}</td></tr>`).join("");
+  return `<div data-k="plugins">${list.length ? `<table class="tbl plugins"><thead><tr><th>${tx("켬")}</th><th>${tx("이름")}</th><th>${tx("제공")}</th><th>${tx("출처")}</th><th>${tx("상태")}</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : `<p class="pnone">${tx("설치된 플러그인이 없습니다")}</p>`}
     <div class="addrow"><button data-act="p-open">${tx("플러그인 폴더 열기")}</button><button data-act="p-rescan">${tx("다시 찾기")}</button></div></div>`;
+}
+const IC_SLIDERS = '<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h2M7.6 4.5h5.9M2.5 11.5h5.9M11.6 11.5h1.9"/><circle cx="6" cy="4.5" r="1.6"/><circle cx="10" cy="11.5" r="1.6"/></svg>';
+// 플러그인 설정 창 — 선언(schema)을 공통 양식(LVControls.form)으로 그리고, 검사·저장은 본체가 한다
+async function openPluginSettings(id) {
+  const p = PLUGINS.find((x) => x.id === id);
+  let view;
+  try { view = await LVPlugins.settings(id); } catch (e) { return toast(tMsg(String(e))); }
+  const d = $("dlg-psettings"), err = $("ps-err");
+  $("ps-title").textContent = tx("{name} 설정", { name: p?.name || id });
+  err.textContent = "";
+  const f = LVControls.form($("ps-form"), view.schema, view.values);
+  const close = () => { d.close(); $("ps-save").onclick = $("ps-cancel").onclick = $("ps-reset").onclick = null; };
+  const save = async (values) => {
+    try {
+      const v = await LVPlugins.setSettings(id, values);
+      f.set(v.values);
+      close();
+      toast(tx("저장됨"));
+    } catch (e) { err.textContent = tMsg(String(e)); }
+  };
+  $("ps-save").onclick = () => save(f.values());
+  $("ps-cancel").onclick = close;
+  $("ps-reset").onclick = () => save({});
+  d.oncancel = close;
+  d.showModal();
 }
 function redrawPlugins(pane) {
   const el = (pane || document).querySelector('[data-k="plugins"]');
@@ -1047,6 +1073,7 @@ function bindSettings(pane) {
     const act = btn?.dataset.act;
     const i = Number(btn?.closest("tr")?.dataset.i);
     const rs = readRoots(pane);
+    if (act === "p-settings") return openPluginSettings(btn.closest("tr")?.dataset.id);
     if (act === "r-add") {
       const p = await window.__TAURI__.dialog.open({ directory: true, defaultPath: enabledRoots()[0]?.path });
       if (p) await saveRoots(pane, [...rs, { name: "", path: p, enabled: true }]);
@@ -1577,6 +1604,7 @@ function listMenuItems(d) {
     [tx("휴지통으로 옮기기…"), "Delete", () => trashDoc(d)],
     "-",
     [tx("이 폴더에 새 문서"), "", () => newDoc(d)],
+    ...(pcMenuItems("list", d).length ? ["-", ...pcMenuItems("list", d)] : []),
   ];
 }
 // 이름 바꾸기 — 같은 폴더 안, 확장자는 그대로(안 쓰면 붙임). 열린 탭·닫은 탭 기록의 경로도 바꾼다
@@ -2017,6 +2045,8 @@ function docMenuItems(t, fr, d) {
     [tx("축소"), "Ctrl+-", () => doZoom("out")],
     [tx("원래 크기"), "Ctrl+0", () => doZoom("reset")],
   );
+  const pc = pcMenuItems("doc", t.doc, d.sel);
+  if (pc.length) items.push("-", ...pc);
   return items;
 }
 // 옆 목록에서 그 문서를 보이게 — 검색·종류·폴더 거름을 풀고 그 줄로 굴린다
@@ -2388,6 +2418,56 @@ win.onCloseRequested(async (e) => {
 
 // ── 메뉴바(HTML) · 단축키 ─────────────────────────────────────────────────────
 // 메뉴와 단축키를 이 표 하나로 정의한다. 문서(iframe) 안에서 누른 키는 문서에 넣은 스크립트가 넘겨 준다.
+// ── 플러그인 명령(docs/plugins.md "명령") — 선언(commands)을 메뉴·문맥 메뉴·팔레트·단축키에 붙인다 ──
+// 실행은 본체가 선언·조건을 검사한 뒤 command/run. 결과는 {message?, copy?} 뿐(알림·클립보드)
+let PCMDS = []; // {key: "pc:<플러그인>:<명령>", pid, def, icon, accel?}
+const PC_KEYS = []; // 플러그인이 잡은 단축키 — 다시 읽을 때 푼다
+const pcTitle = (c) => LVControls.text(c.def.title);
+const pcDocCtx = (doc) => (doc ? { doc: { path: doc.path, kind: doc.kind, title: doc.title || "" } } : {});
+// 이 문서·고른 글자로 쓸 수 있는 명령인지(본체가 실행 때 한 번 더 검사한다)
+function pcFits(c, doc, sel) {
+  const d = c.def;
+  if (d.needs === "none") return true;
+  if (!doc?.path) return false;
+  if (d.kinds?.length && !d.kinds.includes(doc.kind)) return false;
+  return d.needs !== "selection" || !!(sel && sel.trim());
+}
+async function loadPluginCommands() {
+  const list = await LVPlugins.list().catch(() => []);
+  for (const a of PC_KEYS.splice(0)) LVKeys.unbind("app", a);
+  for (const c of PCMDS) delete MENU[c.key];
+  PCMDS = [];
+  for (const p of list) {
+    if (!p.enabled || p.state === "broken" || p.state === "benched") continue;
+    for (const def of p.commands || []) {
+      const c = { key: `pc:${p.id}:${def.id}`, pid: p.id, def, icon: p.icon };
+      MENU[c.key] = () => runPluginCommand(c, pcDocCtx(docTab()?.doc));
+      if (def.key) {
+        if (LVKeys.has("app", def.key)) uiLog(`플러그인 단축키가 겹쳐 붙이지 않음: ${def.key} (${p.id}/${def.id})`);
+        else { LVKeys.bind("app", def.key, c.key); PC_KEYS.push(def.key); c.accel = def.key; }
+      }
+      PCMDS.push(c);
+    }
+  }
+  if (menuOpen < 0) renderMenubar();
+}
+async function runPluginCommand(c, ctx) {
+  try {
+    const r = await invoke("plugin_command", { id: c.pid, command: c.def.id, context: ctx });
+    if (r.copy != null) await copyText(r.copy, r.message || tx("복사됨"));
+    else if (r.message) toast(r.message, Math.min(8000, 2500 + r.message.length * 40));
+  } catch (e) {
+    toast(tMsg(String(e)), 4000);
+  }
+}
+// 메뉴 자리(tools·doc·list)에 붙일 문맥 메뉴 항목 [이름, 단축키, 실행, 흐림, 하위, 아이콘]
+const pcMenuItems = (where, doc, sel = "") =>
+  PCMDS.filter((c) => c.def.menus?.includes(where) && pcFits(c, doc, sel))
+    .map((c) => [pcTitle(c), c.accel || "", () => runPluginCommand(c, { ...pcDocCtx(doc), ...(sel ? { selection: sel } : {}) }), false, undefined, c.icon]);
+// 도구 메뉴(메뉴바) 항목 [id, 이름, 단축키] — 고른 글자가 필요한 명령은 문서 문맥 메뉴에서만
+const pcToolItems = () => PCMDS.filter((c) => c.def.menus?.includes("tools") && c.def.needs !== "selection" && pcFits(c, docTab()?.doc, "")).map((c) => [c.key, pcTitle(c), c.accel || ""]);
+LVPlugins.onChanged(() => { clearTimeout(loadPluginCommands.h); loadPluginCommands.h = setTimeout(loadPluginCommands, 200); });
+
 const MENUS = [
   ["파일", [["new_doc", "새 문서", "Ctrl+N"], ["new_doc_at", "새 문서 (이름·위치 지정)…", "Ctrl+Shift+N"], ["open_file", "파일 열기…", "Ctrl+O"], ["save", "저장", "Ctrl+S"], ["share", "공유", "Ctrl+Shift+S", () => LVShare.menuEntries()], "-", ["settings", "설정…", "Ctrl+,"], ["reload", "목록 다시 읽기", "F5"], ["sync_now", "지금 동기화"], "-",
     ["close_tab", "탭 닫기", "Ctrl+W"], ["close_others", "다른 탭 모두 닫기"], ["close_all", "모든 탭 닫기", "Ctrl+Shift+W"], ["reopen_tab", "닫은 탭 다시 열기", "Ctrl+Shift+T"], "-", ["quit", "끝내기", "Ctrl+Q"]]],
@@ -2397,8 +2477,12 @@ const MENUS = [
     ["zoom_in", "확대", "Ctrl+="], ["zoom_out", "축소", "Ctrl+-"], ["zoom_reset", "원래 크기", "Ctrl+0"]]],
   ["문서", [["toggle_edit", "편집 / 보기 전환", "Ctrl+E"], ["rename_cur", "이름 바꾸기…", "F2"], ["move_cur", "이름·위치 정하기…"], "-", ["bm_toggle", "책갈피 달기 / 떼기", "Ctrl+D"], ["bm_open", "책갈피 모아 보기…", "Ctrl+Shift+D"], "-", ["open_folder", "담긴 폴더 열기", "Ctrl+Shift+O"],
     ["open_with", "다른 앱으로 열기", "", [["open_code", "VS Code", "Ctrl+Shift+E"], ["open_browser", "기본 브라우저", "Ctrl+Shift+B"]]], "-", ["reload_tab", "문서 다시 불러오기", "Ctrl+R"]]],
+  ["도구", () => pcToolItems()], // 플러그인 명령 — 없으면 메뉴바에서 빠진다
   ["도움말", [["shortcuts", "단축키", "F1"], ["about", "LetsView 정보"]]],
 ];
+// 메뉴 항목 목록(함수면 열 때마다 만든다) · 메뉴바에 보이는 메뉴(항목이 없는 동적 메뉴는 뺀다)
+const itemsOf = (m) => (typeof m[1] === "function" ? m[1]() : m[1]);
+const menuList = () => MENUS.filter((m) => typeof m[1] !== "function" || m[1]().length);
 // 실험실 기능이 꺼져 있으면 메뉴에서 감출 항목(단축키·팔레트도 MENU 처리기·ok 로 막힌다)
 // 공유는 share 플러그인이 켜져 있을 때만(LVShare — ui/share.js)
 const MENU_HIDE = { bm_toggle: () => !labsBm(), bm_open: () => !labsBm(), share: () => !LVShare.available() };
@@ -2406,7 +2490,7 @@ const MENU_HIDE = { bm_toggle: () => !labsBm(), bm_open: () => !labsBm(), share:
 const subOf = (it) => (typeof it[3] === "function" ? it[3]() : it[3]) || [];
 function menuItems(i) {
   const out = [];
-  for (const it of MENUS[i][1]) {
+  for (const it of itemsOf(menuList()[i])) {
     if (it !== "-" && MENU_HIDE[it[0]]?.()) continue;
     if (it === "-" && (!out.length || out[out.length - 1] === "-")) continue; // 감춘 항목 때문에 생긴 겹친 구분선
     out.push(it);
@@ -2415,7 +2499,7 @@ function menuItems(i) {
   return out;
 }
 // 메뉴 표(MENUS)의 단축키 → 키 표(keys.js app 범위). 구현은 아래 LVKeys.provide("app")
-for (const [, items] of MENUS) for (const it of items) for (const x of it === "-" ? [] : [it, ...(Array.isArray(it[3]) ? it[3] : [])]) if (x[2]) LVKeys.bind("app", x[2], x[0]);
+for (const [, items] of MENUS) if (Array.isArray(items)) for (const it of items) for (const x of it === "-" ? [] : [it, ...(Array.isArray(it[3]) ? it[3] : [])]) if (x[2]) LVKeys.bind("app", x[2], x[0]);
 // 메뉴바 하위 항목 → 하위 메뉴 부품 형식
 const menuSub = (it) => it[3] && subOf(it).map(([id, label, ac, run, dis, icon]) => [tx(label), ac, run || (() => MENU[id]?.()), !!dis, undefined, icon]);
 LVKeys.bind("app", "Ctrl+Tab", "next_tab");
@@ -2433,13 +2517,15 @@ const PAL_TOP = ["new_doc", "open_doc", "open_file", "save", "trash_cur", "renam
 const PAL_NEEDS_DOC = new Set(["rename_cur", "move_cur", "bm_toggle", "save", "toggle_edit", "copy_path", "open_folder", "open_code", "open_browser", "reload_tab", "find_next", "find_prev"]);
 function palCommands() {
   const byId = new Map(Object.entries(PAL_EXTRA).map(([id, [l, ac, run, ok]]) => [id, { id, l, ac, run, ok }]));
-  for (const [, items] of MENUS)
+  for (const [, items] of MENUS.filter((m) => Array.isArray(m[1])))
     for (const it of items)
       for (const [id, l, ac] of it === "-" ? [] : it[3] ? (Array.isArray(it[3]) ? it[3] : []) : [it])
         if (MENU[id] && id !== "palette") {
           const needDoc = PAL_NEEDS_DOC.has(id), hide = MENU_HIDE[id];
           byId.set(id, { id, l, ac, run: MENU[id], ok: needDoc || hide ? () => !hide?.() && (!needDoc || !!docTab()) : null });
         }
+  // 플러그인 명령 — 지금 문서로 쓸 수 있는 것만
+  for (const c of PCMDS) if (c.def.needs !== "selection") byId.set(c.key, { id: c.key, l: pcTitle(c), ac: c.accel || "", run: MENU[c.key], ok: () => pcFits(c, docTab()?.doc, "") });
   // 설정 항목 — 켜기/끄기는 바로 바꾸고, 나머지는 설정 탭의 그 항목으로 간다
   for (const [title, fs] of FIELDS)
     for (const f of fs)
@@ -2579,14 +2665,15 @@ LVKeys.provide("app", (id) => {
 let menuOpen = -1;
 let menuSel = -1;
 function renderMenubar() {
-  $("menubar").innerHTML = MENUS.map(([t], i) => `<div class="mi${i === menuOpen ? " open" : ""}" data-i="${i}">${tx(t)}</div>`).join("");
+  $("menubar").innerHTML = menuList().map(([t], i) => `<div class="mi${i === menuOpen ? " open" : ""}" data-i="${i}">${tx(t)}</div>`).join("");
 }
 function openMenu(i, sel = -1) {
   LVControls.closeDrop();
   closeCtx();
   closeSub();
   takeFocus();
-  menuOpen = (i + MENUS.length) % MENUS.length;
+  const n = menuList().length;
+  menuOpen = (i + n) % n;
   menuSel = sel;
   renderMenubar();
   const items = menuItems(menuOpen);
@@ -2941,6 +3028,7 @@ window.addEventListener("message", (e) => {
   LVKeys.run("app", d);
 });
 renderMenubar();
+loadPluginCommands(); // 플러그인 명령(도구 메뉴·문맥 메뉴·단축키)
 
 // ── 창 버튼·크기 조절·제목 ──────────────────────────────────────────────────
 $("wmin").onclick = () => win.minimize().catch(uiLog);

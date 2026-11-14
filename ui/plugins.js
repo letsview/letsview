@@ -5,7 +5,7 @@
 //   LVPlugins.call("share", id, "targets", params)  → 플러그인의 share/targets 메서드
 //   LVPlugins.on("share/progress", (params, id) => …) → 플러그인 알림 받기(돌려받은 함수로 끊는다)
 //   LVPlugins.onChanged(fn)                         → 목록·상태가 바뀜(켜고 끔·실행·종료)
-// 관리(설정 탭): list · rescan · setEnabled · openDir. 표를 그리는 일은 app.js 가 한다.
+// 관리(설정 탭): list · rescan · setEnabled · openDir · settings · setSettings. 표를 그리는 일은 app.js 가 한다.
 const LVPlugins = (() => {
   const { invoke } = window.__TAURI__.core;
   const { listen } = window.__TAURI__.event;
@@ -29,6 +29,8 @@ const LVPlugins = (() => {
     rescan: () => invoke("plugins_rescan"),
     setEnabled: (id, enabled) => invoke("plugin_set_enabled", { id, enabled }),
     openDir: () => invoke("plugins_open_dir"),
+    settings: (id) => invoke("plugin_settings_get", { id }), // {schema, values}
+    setSettings: (id, values) => invoke("plugin_settings_set", { id, values }), // 빈 객체 = 모두 기본값
     providers: (cap) => invoke("plugin_providers", { cap }).catch(() => []),
     call: (cap, id, method, params = null) => invoke("plugin_call", { cap, id, method: `${cap}/${method}`, params }),
     on(method, fn) {

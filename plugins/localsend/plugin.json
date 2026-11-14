@@ -20,5 +20,39 @@
   ],
   "license": "MIT AND Apache-2.0",
   "description": "Send and receive documents with nearby devices running LocalSend (phones, PCs) over the local network",
-  "icon": "icon.png"
+  "icon": "icon.png",
+  "settings": [
+    {
+      "key": "alias",
+      "type": "string",
+      "title": {
+        "ko": "이 기기의 이름",
+        "en": "Name of this device"
+      },
+      "description": {
+        "ko": "다른 기기의 LocalSend 목록에 보이는 이름. 비우면 'LetsView (컴퓨터 이름)'",
+        "en": "The name other devices see in their LocalSend list. Empty = 'LetsView (computer name)'"
+      },
+      "placeholder": {
+        "ko": "LetsView (컴퓨터 이름)",
+        "en": "LetsView (computer name)"
+      },
+      "maxLength": 63
+    },
+    {
+      "key": "port",
+      "type": "integer",
+      "title": {
+        "ko": "포트",
+        "en": "Port"
+      },
+      "description": {
+        "ko": "주고받을 때 여는 TCP 포트. 다른 기기는 알림으로 포트를 알아내므로 보통 그대로 둔다 — 방화벽에서 연 포트에 맞출 때만 바꾼다",
+        "en": "TCP port opened for sending and receiving. Other devices learn it from the announcement, so leave it unless your firewall allows a different port"
+      },
+      "min": 1024,
+      "max": 65535,
+      "default": 53317
+    }
+  ]
 }

@@ -19,6 +19,7 @@
     // 실험실: 책갈피
     // 플러그인
     "플러그인": "Plugins", "본체 밖에서 기능을 더하는 프로그램. 직접 설치한 플러그인은 처음 켤 때 확인을 받는다": "Programs that add features from outside the app. Plugins you install yourself ask for confirmation the first time you turn them on",
+    "{name} 설정": "{name} settings", "기본값으로": "Reset to defaults",
     "함께 배포": "Bundled", "직접 설치": "Installed by you", "개발용": "Development",
     "실행 중": "Running", "대기": "Ready", "꺼짐": "Off", "오류": "Error", "멈춤": "Stopped",
     "제공": "Provides", "출처": "Source", "상태": "Status", "설치된 플러그인이 없습니다": "No plugins installed",
@@ -154,7 +155,7 @@
     "'{s}' 문서에서 찾기": "Find '{s}' in document", "'{s}' 목록에서 검색": "Search list for '{s}'", "'{s}' 웹에서 검색": "Search the web for '{s}'", "문서에서 찾기": "Find in document",
     "확대": "Zoom in", "축소": "Zoom out", "원래 크기": "Actual size",
     // 메뉴바
-    "파일": "File", "도움말": "Help", "문서": "Document",
+    "파일": "File", "도움말": "Help", "문서": "Document", "도구": "Tools",
     "새 문서…": "New document…", "설정…": "Settings…", "목록 다시 읽기": "Rescan list", "탭 닫기": "Close tab", "끝내기": "Quit",
     "목록 검색": "Search list", "다음 찾기": "Find next", "이전 찾기": "Find previous", "문서 경로 복사": "Copy document path",
     "목록 보이기/숨기기": "Show/hide list", "열린 탭 목록…": "Open tabs…", "다음 탭": "Next tab", "이전 탭": "Previous tab",
@@ -176,6 +177,10 @@
   };
   // 백엔드 메시지 틀 — {x} 는 아무 글자
   const MSG_EN = {
+    "설정 '{k}' 값이 범위를 벗어남: {n}": "Setting '{k}' is out of range: {n}", "설정 '{k}' 값이 너무 김": "Setting '{k}' is too long",
+    "설정 '{k}' 값이 형식({t})에 맞지 않음: {v}": "Setting '{k}' has the wrong type ({t}): {v}", "설정 '{k}' 에 없는 선택지: {v}": "Setting '{k}' has no option {v}",
+    "설정 '{k}' 은 절대 경로여야 함: {v}": "Setting '{k}' must be an absolute path: {v}", "설정 '{k}' 에 제어 문자가 있음": "Setting '{k}' contains control characters",
+    "모르는 설정: {k}": "Unknown setting: {k}",
     "설정 형식 오류": "Invalid settings format", "모르는 설정: {k}": "Unknown setting: {k}", "값 형식 오류: {e}": "Invalid value: {e}",
     "문서 폴더 {p}: {e}": "Document folder {p}: {e}", "폴더가 아님: {p}": "Not a folder: {p}", "같은 폴더가 두 번 있음: {p}": "Same folder listed twice: {p}",
     "폴더 이름이 겹침: {n}": "Duplicate folder name: {n}", "문서 폴더가 하나는 있어야 함": "At least one document folder is required",

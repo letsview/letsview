@@ -23,6 +23,7 @@
 //! - 요청마다 스레드 하나에서 [`Plugin::call`] 을 부른다(오래 걸리는 일·호스트에 묻기가 다른 요청을 막지 않게).
 //! - `ctx` 는 `Arc` 라 복제해 다른 스레드(전송 등)로 넘길 수 있다 — 끝난 뒤 알림을 보낼 때.
 //! - `initialize` 는 [`Plugin::initialize`], `shutdown`·`exit` 는 [`Plugin::shutdown`] 뒤 끝낸다.
+//! - 사용자 설정은 [`Ctx::settings`](선언은 plugin.json `settings`), 바뀌면 [`Plugin::settings_changed`].
 //! - 로그는 표준 오류로(`eprintln!`). 표준 출력은 프로토콜 전용이다 — 직접 쓰지 말 것.
 
 use serde_json::{json, Value};
@@ -115,6 +116,14 @@ impl Ctx {
         self.init()["dataDir"].as_str().map(Into::into).unwrap_or_else(|| ".".into())
     }
 
+    /// 사용자 설정 지금 값(매니페스트 `settings` 선언의 key → 값, 기본값 포함). 바뀌면 [`Plugin::settings_changed`] 뒤 새 값
+    pub fn settings(&self) -> serde_json::Map<String, Value> {
+        self.init()["settings"].as_object().cloned().unwrap_or_default()
+    }
+    /// 설정 하나(없으면 Null)
+    pub fn setting(&self, key: &str) -> Value {
+        self.init()["settings"][key].clone()
+    }
     /// 호스트 화면 언어("ko" · "en" · "system")
     pub fn locale(&self) -> String {
         self.init()["host"]["locale"].as_str().unwrap_or("ko").to_string()
@@ -128,6 +137,9 @@ pub trait Plugin: Send + Sync + 'static {
     }
     /// 인터페이스 메서드(예: "share/targets")
     fn call(&self, ctx: &Arc<Ctx>, method: &str, params: Value) -> Result<Value, Error>;
+    /// 사용자가 설정을 바꿈 — 새 값은 `ctx.settings()`. 기본: 아무것도 안 함(다음에 읽을 때 새 값).
+    /// 입력을 읽는 스레드에서 부르므로 오래 걸리는 일은 스레드로 넘긴다.
+    fn settings_changed(&self, _ctx: &Arc<Ctx>) {}
     /// 끝나기 직전(shutdown·exit·입력 닫힘)
     fn shutdown(&self, _ctx: &Arc<Ctx>) {}
 }
@@ -161,6 +173,12 @@ pub fn run<P: Plugin>(plugin: P, provides: &[&str]) {
                 }
             }
             (Some(m), None) if m == "exit" => break,
+            (Some(m), None) if m == "settings/changed" => {
+                if let Some(v) = params.get("settings") {
+                    ctx.init.lock().unwrap()["settings"] = v.clone();
+                }
+                plugin.settings_changed(&ctx);
+            }
             (Some(_), None) => {} // 다른 알림은 아직 없다
             (Some(m), Some(id)) if m == "initialize" => {
                 *ctx.init.lock().unwrap() = params;

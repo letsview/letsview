@@ -1,4 +1,4 @@
-// LetsView 공통 컨트롤 — 콤보박스(드롭다운) · 입력 제안 목록 · 숫자 증감 버튼 · 세그먼트 · 파일 목록.
+// LetsView 공통 컨트롤 — 콤보박스(드롭다운) · 입력 제안 목록 · 숫자 증감 버튼 · 세그먼트 · 파일 목록 · 양식.
 // 모양은 index.html 의 "공통 컨트롤" 절 한 곳에서만 정한다 — 쓰는 곳은 배치(여백·너비·정렬)만 정하고 모양을 덮어쓰지 않는다.
 // 엔진·OS 의 네이티브 팝업(select 펼침 목록·datalist — 리눅스 GTK, Windows·macOS 각자)은 CSS 로 못 꾸미고 모양이 제각각이라, 앱이 직접 그린다.
 // 원래 <select> 는 숨겨서 값 보관용으로 남긴다 — 기존 코드가 .value 를 읽고 쓰고 change 를 받는 방식은 그대로.
@@ -256,6 +256,64 @@
     box.title = items.map((i) => `${i.rel}  ${fmtSize(i.size || 0)}`).join("\n");
   }
 
+  // ── 양식 — 선언(schema)으로 입력칸을 그린다. 플러그인 설정 창이 쓴다(docs/plugins.md "설정").
+  //   const f = LVControls.form(box, schema, values, { pickFolder })   — box 에 class="pform" 을 붙여 쓴다
+  //   f.values() → {key: 값}  · f.set(values)
+  //   schema 항목: {key, type: string|bool|integer|choice|folder, title, description?, placeholder?, min?, max?, maxLength?, choices?: [{value, title}]}
+  //   글자(title 등)는 문자열 또는 {ko, en} — 화면 언어로 고른다
+  const pickText = (t) => {
+    if (t == null || typeof t === "string") return t || "";
+    const lang = window.I18N?.lang || "ko";
+    return t[lang] ?? t.en ?? t.ko ?? Object.values(t)[0] ?? "";
+  };
+  const IC_FOLDER = IC_DIR;
+  function form(box, schema, values = {}, opts = {}) {
+    box.classList.add("pform");
+    box.innerHTML = schema.map((d, i) => {
+      const id = `pf-${i}-${Math.random().toString(36).slice(2, 7)}`;
+      const ttl = escH(pickText(d.title)), desc = d.description ? `<small class="pf-d">${escH(pickText(d.description))}</small>` : "";
+      const ph = d.placeholder ? ` placeholder="${escH(pickText(d.placeholder))}"` : "";
+      let ctl;
+      if (d.type === "bool") return `<div class="pf pf-bool" data-key="${escH(d.key)}"><label for="${id}"><input type="checkbox" class="sw" role="switch" id="${id}"> ${ttl}</label>${desc}</div>`;
+      if (d.type === "integer") ctl = `<span class="num"><button type="button" data-step="-1" tabindex="-1">−</button><input type="number" id="${id}" step="1"${d.min != null ? ` min="${d.min}"` : ""}${d.max != null ? ` max="${d.max}"` : ""}><button type="button" data-step="1" tabindex="-1">+</button></span>`;
+      else if (d.type === "choice") ctl = `<select id="${id}">${(d.choices || []).map((c) => `<option value="${escH(c.value)}">${escH(pickText(c.title))}</option>`).join("")}</select>`;
+      else if (d.type === "folder") ctl = `<div class="pf-row"><input type="text" id="${id}" spellcheck="false"${ph}><button type="button" class="bare ib" data-pick title="${escH(tx("폴더 고르기…"))}">${IC_FOLDER}</button></div>`;
+      else ctl = `<input type="text" id="${id}" spellcheck="false"${d.maxLength ? ` maxlength="${d.maxLength}"` : ""}${ph}>`;
+      return `<div class="pf" data-key="${escH(d.key)}"><label for="${id}">${ttl}</label>${ctl}${desc}</div>`;
+    }).join("");
+    const field = (d) => box.querySelector(`.pf[data-key="${CSS.escape(d.key)}"]`);
+    const input = (d) => field(d)?.querySelector("input,select");
+    box.querySelectorAll("[data-pick]").forEach((b) => b.addEventListener("click", async () => {
+      const inp = b.parentElement.querySelector("input");
+      const p = await (opts.pickFolder ? opts.pickFolder(inp.value) : window.__TAURI__.dialog.open({ directory: true, defaultPath: inp.value || undefined }));
+      if (p) { inp.value = p; inp.dispatchEvent(new Event("change", { bubbles: true })); }
+    }));
+    const api = {
+      set(vals) {
+        for (const d of schema) {
+          const el = input(d);
+          if (!el) continue;
+          const v = vals[d.key];
+          if (d.type === "bool") el.checked = !!v;
+          else el.value = v ?? "";
+        }
+      },
+      values() {
+        const out = {};
+        for (const d of schema) {
+          const el = input(d);
+          if (!el) continue;
+          if (d.type === "bool") out[d.key] = el.checked;
+          else if (d.type === "integer") out[d.key] = el.value.trim() === "" ? null : Number(el.value);
+          else out[d.key] = el.value;
+        }
+        return out;
+      },
+    };
+    api.set(values);
+    return api;
+  }
+
   // 새로 그려지는 <select> 도 자동으로 바꾼다(설정 탭 등)
   const scan = (root) => root.querySelectorAll?.("select:not([data-dd])").forEach(enhanceSelect);
   scan(document);
@@ -263,5 +321,5 @@
     for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) (n.tagName === "SELECT" ? enhanceSelect(n) : scan(n));
   }).observe(document.body, { childList: true, subtree: true });
 
-  window.LVControls = { closeDrop, attachSuggest, isOpen: () => !!open, segmented, fileList };
+  window.LVControls = { closeDrop, attachSuggest, isOpen: () => !!open, segmented, fileList, form, text: pickText };
 })();

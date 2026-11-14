@@ -1,0 +1,13 @@
+[package]
+name = "letsview-stats"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "LetsView example plugin — document statistics (characters, words, lines, reading time) as menu commands"
+publish = false
+
+[workspace]
+
+[dependencies]
+letsview-plugin = { path = "../sdk" }
+serde_json = "1"

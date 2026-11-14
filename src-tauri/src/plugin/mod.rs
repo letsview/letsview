@@ -6,20 +6,24 @@
 //! | [`registry`] | 여러 위치 훑기(개발용 → 사용자 설치 → 함께 배포, 앞이 이김) |
 //! | [`rpc`] | 줄 단위 JSON-RPC 2.0 |
 //! | [`process`] | 프로세스 하나: 실행·요청/응답·알림·종료 |
+//! | [`settings`] | 플러그인 설정 선언·검사·지금 값 |
+//! | [`commands`] | 플러그인 명령 선언·문맥·결과 검사 |
 //!
 //! 이 모듈은 Tauri 를 모른다. 화면으로 넘기는 일(이벤트·확인 창)은 [`Sink`] 를 구현한 쪽(main.rs)이 한다.
 
+pub mod commands;
 pub mod manifest;
 pub mod process;
 pub mod registry;
 pub mod rpc;
+pub mod settings;
 pub mod share;
 
 use process::{ExitInfo, Hooks, Proc};
 use registry::{Found, Source};
 use rpc::RpcError;
 use serde::Serialize;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, Weak};
@@ -86,6 +90,17 @@ pub struct PluginInfo {
     pub error: Option<String>,
     /// 아이콘 data URL(매니페스트 icon, 없으면 None) — 화면은 <img> 로만 그린다
     pub icon: Option<String>,
+    /// 설정 선언(비면 설정 단추를 그리지 않는다)
+    pub settings: Vec<settings::SettingDef>,
+    /// 명령 선언(메뉴·팔레트·단축키)
+    pub commands: Vec<commands::CommandDef>,
+}
+
+/// 설정 창이 받는 것: 선언과 지금 값
+#[derive(Serialize, Clone, Debug)]
+pub struct SettingsView {
+    pub schema: Vec<settings::SettingDef>,
+    pub values: Map<String, Value>,
 }
 
 #[derive(Default)]
@@ -93,6 +108,8 @@ struct State {
     found: BTreeMap<String, Found>,
     /// 설정에 적힌 켜고 끔(없으면 출처 기본값)
     enabled: BTreeMap<String, bool>,
+    /// 설정에 적힌 플러그인 설정(기본값과 다른 것만)
+    settings: BTreeMap<String, Map<String, Value>>,
     procs: HashMap<String, Arc<Proc>>,
     crashes: HashMap<String, VecDeque<Instant>>,
     benched: HashMap<String, String>,
@@ -116,9 +133,54 @@ pub struct Host {
 }
 
 impl Host {
-    pub fn new(opt: Options, sink: Arc<dyn Sink>, enabled: BTreeMap<String, bool>) -> Host {
+    pub fn new(opt: Options, sink: Arc<dyn Sink>, enabled: BTreeMap<String, bool>, settings: BTreeMap<String, Map<String, Value>>) -> Host {
         let found = registry::scan(&opt.roots);
-        Host { sh: Arc::new(Shared { opt, sink, st: Mutex::new(State { found, enabled, ..Default::default() }) }) }
+        Host { sh: Arc::new(Shared { opt, sink, st: Mutex::new(State { found, enabled, settings, ..Default::default() }) }) }
+    }
+
+    /// 설정 선언과 지금 값
+    pub fn settings(&self, id: &str) -> Result<SettingsView, String> {
+        let st = self.sh.st.lock().unwrap();
+        let m = st.found.get(id).and_then(|f| f.manifest.as_ref()).ok_or_else(|| format!("플러그인 없음: {id}"))?;
+        Ok(SettingsView { schema: m.settings.clone(), values: settings::effective(&m.settings, st.settings.get(id)) })
+    }
+
+    /// 설정 바꾸기(빈 객체 = 모두 기본값). 실행 중이면 `settings/changed` 로 알린다.
+    /// 돌려주는 값: config 에 남길 값(기본값과 다른 것만) — 저장은 부르는 쪽
+    pub fn set_settings(&self, id: &str, incoming: &Map<String, Value>) -> Result<Map<String, Value>, String> {
+        let (stored, eff, proc_) = {
+            let mut st = self.sh.st.lock().unwrap();
+            let m = st.found.get(id).and_then(|f| f.manifest.as_ref()).ok_or_else(|| format!("플러그인 없음: {id}"))?.clone();
+            let stored = settings::accept(&m.settings, incoming)?;
+            if stored.is_empty() {
+                st.settings.remove(id);
+            } else {
+                st.settings.insert(id.into(), stored.clone());
+            }
+            (stored.clone(), settings::effective(&m.settings, Some(&stored)), st.procs.get(id).filter(|p| p.is_alive()).cloned())
+        };
+        if let Some(p) = proc_ {
+            if let Err(e) = p.notify("settings/changed", json!({ "settings": eff })) {
+                self.sh.sink.log(id, &format!("설정 변경을 알리지 못함: {e}"));
+            }
+        }
+        Ok(stored)
+    }
+
+    /// 설정 표를 통째로 바꾸기(설정 되돌리기 등) — 실행 중인 플러그인에 바뀐 값을 알린다
+    pub fn replace_settings(&self, all: BTreeMap<String, Map<String, Value>>) {
+        let notes: Vec<(Arc<Proc>, Map<String, Value>)> = {
+            let mut st = self.sh.st.lock().unwrap();
+            let before = std::mem::replace(&mut st.settings, all);
+            st.procs
+                .iter()
+                .filter(|(id, p)| p.is_alive() && before.get(*id) != st.settings.get(*id))
+                .filter_map(|(id, p)| st.found.get(id).and_then(|f| f.manifest.as_ref()).map(|m| (p.clone(), settings::effective(&m.settings, st.settings.get(id)))))
+                .collect()
+        };
+        for (p, eff) in notes {
+            let _ = p.notify("settings/changed", json!({ "settings": eff }));
+        }
     }
 
     /// 다시 훑기 — 사라지거나 다른 폴더로 바뀐 플러그인은 끈다
@@ -193,6 +255,18 @@ impl Host {
         p.request(method, params, timeout.unwrap_or(self.sh.opt.call_timeout))
     }
 
+    /// 플러그인 명령 실행 — 선언한 명령인지·문맥이 조건을 채우는지 본 뒤 `command/run`, 결과는 정해 둔 모양만
+    pub fn run_command(&self, id: &str, command: &str, context: &Value, timeout: Option<Duration>) -> Result<Value, String> {
+        let def = {
+            let st = self.sh.st.lock().unwrap();
+            let f = st.found.get(id).ok_or_else(|| format!("플러그인 없음: {id}"))?;
+            f.manifest.as_ref().and_then(|m| m.commands.iter().find(|c| c.id == command)).cloned().ok_or_else(|| format!("선언하지 않은 명령: {id}/{command}"))?
+        };
+        let ctx = commands::check_context(&def, context)?;
+        let r = self.call(id, "command/run", json!({"command": command, "context": ctx}), timeout)?;
+        commands::check_result(&r)
+    }
+
     /// 앱 시작 때: activation=startup 인 켜진 플러그인 실행
     pub fn start_startup(&self) {
         let ids: Vec<String> = {
@@ -242,6 +316,7 @@ impl Host {
             "host": self.sh.opt.host_info,
             "plugin": {"id": m.id, "version": m.version},
             "dataDir": data,
+            "settings": settings::effective(&m.settings, st.settings.get(id)),
         });
         if let Err(e) = p.request("initialize", init, self.sh.opt.init_timeout) {
             let e = format!("초기화 실패: {e}");
@@ -333,6 +408,8 @@ fn info(st: &State, f: &Found) -> PluginInfo {
         state,
         error,
         icon: f.icon.clone(),
+        settings: m.map(|m| m.settings.clone()).unwrap_or_default(),
+        commands: m.map(|m| m.commands.clone()).unwrap_or_default(),
     }
 }
 
@@ -408,7 +485,7 @@ pub(crate) mod tests {
         let sink = Arc::new(TestSink::default());
         let mut opt = Options::new(vec![(root.clone(), source)], root.join("_data"), json!({"name": "test"}));
         opt.stop_grace = Duration::from_secs(1);
-        (Host::new(opt, sink.clone(), BTreeMap::new()), sink)
+        (Host::new(opt, sink.clone(), BTreeMap::new(), BTreeMap::new()), sink)
     }
 
     fn state(h: &Host) -> &'static str {
@@ -509,6 +586,49 @@ pub(crate) mod tests {
         std::thread::sleep(Duration::from_millis(100));
         let p = &h.list()[0];
         assert_eq!((p.state, p.error.clone()), ("idle", None));
+    }
+
+    #[test]
+    fn settings_reach_plugin_at_start_and_on_change() {
+        let (h, _) = host("settings", Source::Dev);
+        let v = h.settings("echo").unwrap();
+        assert_eq!(v.schema.len(), 2);
+        assert_eq!(Value::Object(v.values.clone()), json!({"greeting": "hi", "count": 1}));
+        assert_eq!(h.list()[0].settings.len(), 2, "목록에도 선언이 실린다(설정 단추)");
+        // 실행 전에 바꾸면 initialize 로
+        let stored = h.set_settings("echo", json!({"greeting": "안녕", "count": 1}).as_object().unwrap()).unwrap();
+        assert_eq!(Value::Object(stored), json!({"greeting": "안녕"}), "기본값과 같은 count 는 저장 안 함");
+        let init = h.call("echo", "init_params", Value::Null, None).unwrap();
+        assert_eq!(init["settings"], json!({"greeting": "안녕", "count": 1}));
+        // 실행 중에 바꾸면 settings/changed 알림
+        h.set_settings("echo", json!({"count": 7}).as_object().unwrap()).unwrap();
+        wait_until(|| h.call("echo", "last_settings", Value::Null, None).unwrap() != Value::Null);
+        assert_eq!(h.call("echo", "last_settings", Value::Null, None).unwrap(), json!({"settings": {"greeting": "hi", "count": 7}}), "보낸 값만 남고 나머지는 기본값");
+        // 틀린 값은 거절하고 저장된 값은 그대로
+        assert!(h.set_settings("echo", json!({"count": 11}).as_object().unwrap()).unwrap_err().contains("범위"));
+        assert_eq!(h.settings("echo").unwrap().values["count"], json!(7));
+        // 통째로 바꾸기(설정 되돌리기)도 알린다
+        h.replace_settings(BTreeMap::new());
+        wait_until(|| h.call("echo", "last_settings", Value::Null, None).unwrap()["settings"]["count"] == json!(1));
+        assert!(h.set_settings("nope", &Map::new()).is_err());
+        h.stop_all();
+    }
+
+    #[test]
+    fn commands_are_checked_both_ways() {
+        let (h, _) = host("commands", Source::Dev);
+        assert_eq!(h.list()[0].commands.len(), 3, "목록에 선언이 실린다(메뉴·팔레트)");
+        let doc = json!({"doc": {"path": "/d/노트.md", "kind": "md", "title": "노트"}});
+        assert_eq!(h.run_command("echo", "hello", &doc, None).unwrap(), json!({"message": "hello 노트", "copy": "/d/노트.md"}), "모르는 결과 필드는 버림");
+        assert!(h.run_command("echo", "hello", &json!({"doc": {"path": "/d/a.html", "kind": "html"}}), None).unwrap_err().contains("종류"));
+        assert!(h.run_command("echo", "shout", &doc, None).unwrap_err().contains("고른 뒤"), "조건이 안 맞으면 플러그인을 부르지 않음");
+        let mut sel = doc.clone();
+        sel["selection"] = json!("abc");
+        assert_eq!(h.run_command("echo", "shout", &sel, None).unwrap()["message"], json!("ABC"));
+        assert!(h.run_command("echo", "bad", &json!({}), None).unwrap_err().contains("문자열"), "틀린 결과는 오류");
+        assert!(h.run_command("echo", "nope", &doc, None).unwrap_err().contains("선언하지 않은"));
+        h.set_enabled("echo", false).unwrap();
+        assert!(h.run_command("echo", "hello", &doc, None).unwrap_err().contains("꺼진"));
     }
 
     #[test]

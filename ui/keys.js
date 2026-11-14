@@ -29,6 +29,13 @@ const LVKeys = (() => {
   function bind(scope, accel, action) {
     (maps[scope] ||= new Map()).set(accel, action);
   }
+  function unbind(scope, accel) {
+    maps[scope]?.delete(accel);
+  }
+  // 그 범위에 이미 잡힌 단축키인지(플러그인 단축키가 본체 단축키를 덮지 않게)
+  function has(scope, accel) {
+    return !!maps[scope]?.has(accel);
+  }
   function provide(scope, impl) {
     impls[scope] = impl;
   }
@@ -76,5 +83,5 @@ const LVKeys = (() => {
   }, true);
   addEventListener("pointerdown", () => { document.documentElement.dataset.input = "mouse"; }, true);
 
-  return { accelOf, bind, provide, run, install };
+  return { accelOf, bind, unbind, has, provide, run, install };
 })();

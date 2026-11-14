@@ -1,0 +1,34 @@
+{
+  "id": "stats",
+  "name": "Stats",
+  "version": "0.1.0",
+  "api": 1,
+  "provides": [],
+  "exec": {
+    "linux": "bin/letsview-stats",
+    "macos": "bin/letsview-stats",
+    "windows": "bin/letsview-stats.exe"
+  },
+  "activation": "on-demand",
+  "permissions": [
+    "fs.read.doc"
+  ],
+  "license": "MIT",
+  "description": "Document statistics — characters, words, lines and reading time (example of plugin commands)",
+  "icon": "icon.svg",
+  "commands": [
+    {
+      "id": "count",
+      "title": { "ko": "문서 통계", "en": "Document statistics" },
+      "menus": ["tools", "doc", "list"],
+      "kinds": ["md", "html"],
+      "key": "Ctrl+Alt+I"
+    },
+    {
+      "id": "countSelection",
+      "title": { "ko": "고른 글자 통계", "en": "Selection statistics" },
+      "menus": ["doc"],
+      "needs": "selection"
+    }
+  ]
+}

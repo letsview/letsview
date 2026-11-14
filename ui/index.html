@@ -276,6 +276,11 @@ table.tbl td.fit{width:1%;white-space:nowrap}
 img.ico{object-fit:contain;flex:none} img.ico.s16{width:16px;height:16px;vertical-align:-3px} img.ico.s18{width:18px;height:18px;vertical-align:-4px}
 /* 빈 목록 안내: <p class="pnone"> */
 .pnone{padding:8px 14px;color:var(--mut);font-size:13px}
+/* 양식: LVControls.form(box, schema, values) — 항목마다 제목·입력칸·설명. 입력칸 모양은 공통 컨트롤 그대로 */
+.pform{display:flex;flex-direction:column;gap:12px}
+.pform .pf>label{display:block;font-size:13px;color:var(--mut);margin:0 0 4px} .pform .pf-bool>label{color:var(--fg);display:flex;align-items:center;gap:8px;margin:0}
+.pform input[type=text],.pform .dd{width:100%} .pform .pf-row{display:flex;gap:4px;align-items:center} .pform .pf-row input{flex:1;min-width:0}
+.pform .pf-d{display:block;color:var(--mut);font-size:12px;margin-top:4px;line-height:1.45}
 /* 파일 목록: LVControls.fileList(box, items) — 파일은 이름·크기, 폴더는 이름·파일 수·크기 */
 .flist{display:flex;flex-direction:column;gap:4px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;font-size:13px;max-height:200px;overflow:auto}
 .flist .fl{display:flex;align-items:center;gap:8px;min-width:0} .flist .fl .i{flex:none;color:var(--mut)}
@@ -380,6 +385,8 @@ html[data-input=kbd] .seg button:focus-visible{box-shadow:0 0 0 3px var(--ring)}
 <dialog id="dlg-prompt"><h3 id="pr-title"></h3><label id="pr-label" for="pr-in"></label><input id="pr-in" autocomplete="off" spellcheck="false">
   <div class="err" id="pr-err"></div>
   <div class="btns"><button id="pr-no">취소</button><button class="pri" id="pr-ok">확인</button></div></dialog>
+<dialog id="dlg-psettings"><h3 id="ps-title">설정</h3><div id="ps-form"></div><div class="err" id="ps-err"></div>
+  <div class="btns"><button id="ps-reset" style="margin-right:auto">기본값으로</button><button id="ps-cancel">취소</button><button class="pri" id="ps-save">저장</button></div></dialog>
 <dialog id="dlg-ask"><h3 id="ask-title">확인</h3><p id="ask-msg"></p>
   <div class="btns"><button id="ask-no">취소</button><button class="pri" id="ask-yes">확인</button></div></dialog>
 <dialog id="dlg-share"><div class="sh-head"><h3 id="sh-title">공유</h3><div class="seg" id="sh-mode" hidden><button type="button" class="bare" data-value="send">보내기</button><button type="button" class="bare" data-value="recv">받기</button></div></div>

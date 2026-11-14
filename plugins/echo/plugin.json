@@ -3,7 +3,9 @@
   "name": "Echo (test)",
   "version": "0.1.0",
   "api": 1,
-  "provides": ["echo"],
+  "provides": [
+    "echo"
+  ],
   "exec": {
     "linux": "bin/letsview-echo",
     "macos": "bin/letsview-echo",
@@ -12,5 +14,59 @@
   "activation": "on-demand",
   "permissions": [],
   "license": "MIT",
-  "description": "Plugin host test plugin — returns what it receives"
+  "description": "Plugin host test plugin — returns what it receives",
+  "settings": [
+    {
+      "key": "greeting",
+      "type": "string",
+      "title": {
+        "ko": "인사말",
+        "en": "Greeting"
+      },
+      "default": "hi",
+      "maxLength": 20
+    },
+    {
+      "key": "count",
+      "type": "integer",
+      "title": "Count",
+      "min": 0,
+      "max": 10,
+      "default": 1
+    }
+  ],
+  "commands": [
+    {
+      "id": "hello",
+      "title": {
+        "ko": "인사",
+        "en": "Hello"
+      },
+      "menus": [
+        "tools",
+        "doc",
+        "list"
+      ],
+      "kinds": [
+        "md"
+      ],
+      "key": "Ctrl+Alt+H"
+    },
+    {
+      "id": "shout",
+      "title": "Shout",
+      "menus": [
+        "doc"
+      ],
+      "needs": "selection"
+    },
+    {
+      "id": "bad",
+      "title": "Bad result",
+      "needs": "none",
+      "menus": [
+        "tools"
+      ]
+    }
+  ]
 }

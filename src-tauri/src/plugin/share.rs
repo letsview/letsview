@@ -144,7 +144,7 @@ mod tests {
         let root = fixture(tag, &[("folder", "letsview-folder")]);
         let sink = Arc::new(TestSink::default());
         let opt = Options::new(vec![(root.clone(), Source::Dev)], root.join("_data"), json!({"name": "test", "locale": "ko"}));
-        (Host::new(opt, sink.clone(), BTreeMap::new()), sink)
+        (Host::new(opt, sink.clone(), BTreeMap::new(), BTreeMap::new()), sink)
     }
 
     fn send(h: &Host, target: &str, value: Option<&Path>, items: &[Item]) -> Result<Value, String> {
