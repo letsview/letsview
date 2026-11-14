@@ -19,7 +19,7 @@
     // 실험실: 책갈피
     // 플러그인
     "플러그인": "Plugins", "본체 밖에서 기능을 더하는 프로그램. 직접 설치한 플러그인은 처음 켤 때 확인을 받는다": "Programs that add features from outside the app. Plugins you install yourself ask for confirmation the first time you turn them on",
-    "{name} 설정": "{name} settings", "기본값으로": "Reset to defaults",
+    "받는 이벤트: {e}": "Events it receives: {e}",     "{name} 설정": "{name} settings", "기본값으로": "Reset to defaults",
     "함께 배포": "Bundled", "직접 설치": "Installed by you", "개발용": "Development",
     "실행 중": "Running", "대기": "Ready", "꺼짐": "Off", "오류": "Error", "멈춤": "Stopped",
     "제공": "Provides", "출처": "Source", "상태": "Status", "설치된 플러그인이 없습니다": "No plugins installed",

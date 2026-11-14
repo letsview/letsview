@@ -83,10 +83,11 @@ jobs:
         run: |
           ./plugins/build.sh folder
           ./plugins/build.sh localsend
+          ./plugins/build.sh stats
 
       # 플러그인은 tauri.conf 가 아니라 여기서만 리소스로 넣는다(넣어 두면 플러그인을 빌드하지 않은 cargo build/test 가 깨진다)
       - name: deb 빌드
-        run: npx tauri build --bundles deb --config '{"bundle":{"resources":{"../plugins/dist/folder/":"plugins/folder/","../plugins/dist/localsend/":"plugins/localsend/"}}}'
+        run: npx tauri build --bundles deb --config '{"bundle":{"resources":{"../plugins/dist/folder/":"plugins/folder/","../plugins/dist/localsend/":"plugins/localsend/","../plugins/dist/stats/":"plugins/stats/"}}}'
 
       - name: 결과 모으기
         id: out

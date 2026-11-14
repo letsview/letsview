@@ -45,7 +45,12 @@ pub struct Proc {
     next: AtomicU64,
     alive: Arc<AtomicBool>,
     stopping: Arc<AtomicBool>,
+    /// 이벤트 쓰기 대기열(처음 쓸 때 쓰기 스레드를 띄운다) — 플러그인이 입력을 안 읽어도 부르는 쪽이 막히지 않게
+    events: Mutex<Option<mpsc::SyncSender<String>>>,
 }
+
+/// 이벤트 대기열 길이 — 차면 새 이벤트를 버린다
+const EVENT_QUEUE: usize = 64;
 
 fn write_line(stdin: &Mutex<Option<ChildStdin>>, line: &str) -> Result<(), String> {
     let mut g = stdin.lock().unwrap();
@@ -81,6 +86,7 @@ impl Proc {
             next: AtomicU64::new(1),
             alive: Arc::new(AtomicBool::new(true)),
             stopping: Arc::new(AtomicBool::new(false)),
+            events: Mutex::new(None),
         });
 
         let h = hooks.clone();
@@ -162,6 +168,28 @@ impl Proc {
 
     pub fn notify(&self, method: &str, params: Value) -> Result<(), String> {
         write_line(&self.stdin, &rpc::notification_line(method, &params))
+    }
+
+    /// 기다리지 않는 알림(이벤트) — 플러그인마다 쓰기 스레드 하나가 대기열에서 꺼내 쓴다. 대기열이 차 있으면 버리고 false
+    pub fn notify_nowait(&self, method: &str, params: Value) -> bool {
+        if !self.is_alive() {
+            return false;
+        }
+        let line = rpc::notification_line(method, &params);
+        let mut g = self.events.lock().unwrap();
+        let tx = g.get_or_insert_with(|| {
+            let (tx, rx) = mpsc::sync_channel::<String>(EVENT_QUEUE);
+            let stdin = self.stdin.clone();
+            std::thread::spawn(move || {
+                for l in rx {
+                    if write_line(&stdin, &l).is_err() {
+                        break;
+                    }
+                }
+            });
+            tx
+        });
+        tx.try_send(line).is_ok()
     }
 
     /// 끝내기: shutdown 요청 → exit 알림 → 입력 닫기 → `grace` 안에 안 끝나면 강제 종료.

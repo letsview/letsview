@@ -24,6 +24,7 @@
 //! - `ctx` 는 `Arc` 라 복제해 다른 스레드(전송 등)로 넘길 수 있다 — 끝난 뒤 알림을 보낼 때.
 //! - `initialize` 는 [`Plugin::initialize`], `shutdown`·`exit` 는 [`Plugin::shutdown`] 뒤 끝낸다.
 //! - 사용자 설정은 [`Ctx::settings`](선언은 plugin.json `settings`), 바뀌면 [`Plugin::settings_changed`].
+//! - 명령(plugin.json `commands`)은 [`Plugin::call`] 의 `"command/run"`, 이벤트(`events`)는 [`Plugin::event`].
 //! - 로그는 표준 오류로(`eprintln!`). 표준 출력은 프로토콜 전용이다 — 직접 쓰지 말 것.
 
 use serde_json::{json, Value};
@@ -140,6 +141,9 @@ pub trait Plugin: Send + Sync + 'static {
     /// 사용자가 설정을 바꿈 — 새 값은 `ctx.settings()`. 기본: 아무것도 안 함(다음에 읽을 때 새 값).
     /// 입력을 읽는 스레드에서 부르므로 오래 걸리는 일은 스레드로 넘긴다.
     fn settings_changed(&self, _ctx: &Arc<Ctx>) {}
+    /// 구독한 이벤트(plugin.json `events`) — `name` 은 "doc.opened" 등, `data` 는 docs/plugins.md "이벤트".
+    /// 알림이라 답하지 않는다. 입력을 읽는 스레드에서 부르므로 오래 걸리는 일은 스레드로 넘긴다
+    fn event(&self, _ctx: &Arc<Ctx>, _name: &str, _data: Value) {}
     /// 끝나기 직전(shutdown·exit·입력 닫힘)
     fn shutdown(&self, _ctx: &Arc<Ctx>) {}
 }
@@ -179,7 +183,11 @@ pub fn run<P: Plugin>(plugin: P, provides: &[&str]) {
                 }
                 plugin.settings_changed(&ctx);
             }
-            (Some(_), None) => {} // 다른 알림은 아직 없다
+            (Some(m), None) if m == "event" => {
+                let name = params["name"].as_str().unwrap_or("").to_string();
+                plugin.event(&ctx, &name, params.get("data").cloned().unwrap_or(Value::Null));
+            }
+            (Some(_), None) => {} // 모르는 알림은 버린다(더 새 본체)
             (Some(m), Some(id)) if m == "initialize" => {
                 *ctx.init.lock().unwrap() = params;
                 let r = plugin.initialize(&ctx).map(|_| json!({"provides": provides, "version": "0.1.0"}));

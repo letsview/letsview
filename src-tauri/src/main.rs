@@ -1104,8 +1104,18 @@ fn read_text(path: String) -> Result<String, String> {
 /// 저장. base_mtime 은 편집을 시작할 때의 수정시각 — 그 사이 디스크에서 바뀌었으면 force 없이 거부("CONFLICT").
 /// 반환: 저장 뒤 수정시각.
 #[tauri::command]
-fn write_text(path: String, text: String, base_mtime: u64, force: bool) -> Result<u64, String> {
-    let p = in_reports(&path)?;
+fn write_text(path: String, text: String, base_mtime: u64, force: bool, app: tauri::AppHandle) -> Result<u64, String> {
+    let (p, m) = write_text_file(&path, &text, base_mtime, force)?;
+    // 플러그인 이벤트(구독한 실행 중 플러그인에만, 기다리지 않음)
+    if let (Some(h), Some(kind)) = (app.try_state::<plugin::Host>(), p.file_name().and_then(|n| doc_kind(&n.to_string_lossy()))) {
+        let _ = h.emit_event("doc.saved", &serde_json::json!({"path": p, "kind": kind}));
+    }
+    Ok(m)
+}
+
+/// write_text 의 파일 쓰기(시험이 직접 부른다). 돌려주는 값: (경로, 저장 뒤 수정시각)
+fn write_text_file(path: &str, text: &str, base_mtime: u64, force: bool) -> Result<(PathBuf, u64), String> {
+    let p = in_reports(path)?;
     editable(&p)?;
     if !force && p.exists() && mtime_of(&p) != base_mtime {
         return Err("CONFLICT".into());
@@ -1117,7 +1127,8 @@ fn write_text(path: String, text: String, base_mtime: u64, force: bool) -> Resul
         let _ = fs::remove_file(&tmp);
         e.to_string()
     })?;
-    Ok(mtime_of(&p))
+    let m = mtime_of(&p);
+    Ok((p, m))
 }
 
 /// 새 문서 만들기 — dir 은 문서 폴더 기준 상대 경로(비우면 맨 위), name 에 확장자가 없으면 kind 로 붙인다.
@@ -1766,7 +1777,10 @@ fn start_watch_loop(app: tauri::AppHandle, rx: mpsc::Receiver<notify::Result<not
                     } else {
                         serde_json::json!({ "paths": null })
                     };
-                    let _ = app.emit("docs-changed", payload);
+                    let _ = app.emit("docs-changed", &payload);
+                    if let Some(h) = app.try_state::<plugin::Host>() {
+                        let _ = h.emit_event("folder.changed", &payload);
+                    }
                 }
             }
         }
@@ -2066,6 +2080,15 @@ fn plugin_set_enabled(id: String, enabled: bool, host: State<plugin::Host>) -> R
     Ok(host.list())
 }
 
+/// 화면에서 일어난 플러그인 이벤트(doc.opened·doc.activeChanged) — 검사·전달은 plugin::events. 돌려주는 값: 보낸 플러그인 수
+#[tauri::command(async)]
+fn plugins_emit(name: String, data: serde_json::Value, host: State<plugin::Host>) -> Result<usize, String> {
+    if !matches!(name.as_str(), "doc.opened" | "doc.activeChanged") {
+        return Err(format!("화면이 보낼 수 없는 이벤트: {name}"));
+    }
+    host.emit_event(&name, &data)
+}
+
 /// 플러그인 명령 실행(메뉴·팔레트·단축키) — 문맥은 화면이 만든다: {doc: {path, kind, title}?, selection?}.
 /// 선언·조건·결과 모양 검사는 plugin::commands. 돌려주는 값: {message?, copy?}
 #[tauri::command(async)]
@@ -2226,7 +2249,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             list_docs, search, render_md, save_asset, copy_asset, export_file, find_js, render_md_text, open_with, initial_path, platform_info, watch_status,
             read_text, write_text, create_doc, discard_blank, move_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, doc_assets, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts, external_doc, app_info, suggest_name, docs_at, sync_ui_state, md_page,
-            plugins_list, plugins_rescan, plugin_set_enabled, plugin_settings_get, plugin_settings_set, plugin_command, plugins_open_dir, plugin_providers, plugin_call, share_bundle, share_send, share_receive_start, share_receive_stop, share_incoming_answer
+            plugins_list, plugins_rescan, plugin_set_enabled, plugin_settings_get, plugin_settings_set, plugin_command, plugins_emit, plugins_open_dir, plugin_providers, plugin_call, share_bundle, share_send, share_receive_start, share_receive_stop, share_incoming_answer
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
@@ -2474,10 +2497,10 @@ mod tests {
         assert!(fs::read_to_string(&h).unwrap().contains("<meta charset=\"utf-8\">"));
         // 저장: 기준 시각이 맞으면 쓰고, 다르면 CONFLICT, force 면 덮어쓴다
         let m0 = mtime_of(Path::new(&p));
-        let m1 = write_text(p.clone(), "# 고침".into(), m0, false).unwrap();
+        let m1 = write_text_file(&p, "# 고침", m0, false).unwrap().1;
         assert_eq!(read_text(p.clone()).unwrap(), "# 고침");
-        assert_eq!(write_text(p.clone(), "x".into(), m1 + 999, false).unwrap_err(), "CONFLICT");
-        write_text(p.clone(), "y".into(), 0, true).unwrap();
+        assert_eq!(write_text_file(&p, "x", m1 + 999, false).unwrap_err(), "CONFLICT");
+        write_text_file(&p, "y", 0, true).unwrap();
         assert_eq!(read_text(p.clone()).unwrap(), "y");
         // 폴더 밖·편집 불가 형식 거부
         assert!(read_text("/etc/hostname".into()).is_err());

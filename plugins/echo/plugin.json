@@ -68,5 +68,10 @@
         "tools"
       ]
     }
+  ],
+  "events": [
+    "doc.opened",
+    "doc.saved",
+    "folder.changed"
   ]
 }

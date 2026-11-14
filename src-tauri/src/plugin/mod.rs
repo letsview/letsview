@@ -8,10 +8,12 @@
 //! | [`process`] | 프로세스 하나: 실행·요청/응답·알림·종료 |
 //! | [`settings`] | 플러그인 설정 선언·검사·지금 값 |
 //! | [`commands`] | 플러그인 명령 선언·문맥·결과 검사 |
+//! | [`events`] | 플러그인 이벤트 선언·data 검사 |
 //!
 //! 이 모듈은 Tauri 를 모른다. 화면으로 넘기는 일(이벤트·확인 창)은 [`Sink`] 를 구현한 쪽(main.rs)이 한다.
 
 pub mod commands;
+pub mod events;
 pub mod manifest;
 pub mod process;
 pub mod registry;
@@ -94,6 +96,8 @@ pub struct PluginInfo {
     pub settings: Vec<settings::SettingDef>,
     /// 명령 선언(메뉴·팔레트·단축키)
     pub commands: Vec<commands::CommandDef>,
+    /// 받는 이벤트(켤 때 확인 창에 보인다)
+    pub events: Vec<String>,
 }
 
 /// 설정 창이 받는 것: 선언과 지금 값
@@ -267,6 +271,29 @@ impl Host {
         commands::check_result(&r)
     }
 
+    /// 이벤트 보내기 — data 를 검사한 뒤, 실행 중이고 그 이벤트를 선언한 플러그인에 `event {name, data}`(기다리지 않음).
+    /// 돌려주는 값: 보낸 플러그인 수(대기열이 차서 버린 것은 빼고)
+    pub fn emit_event(&self, name: &str, data: &Value) -> Result<usize, String> {
+        let data = events::check(name, data)?;
+        let targets: Vec<(String, Arc<Proc>)> = {
+            let st = self.sh.st.lock().unwrap();
+            st.procs
+                .iter()
+                .filter(|(id, p)| p.is_alive() && st.found.get(*id).and_then(|f| f.manifest.as_ref()).is_some_and(|m| m.events.iter().any(|e| e == name)))
+                .map(|(id, p)| (id.clone(), p.clone()))
+                .collect()
+        };
+        let mut n = 0;
+        for (id, p) in targets {
+            if p.notify_nowait("event", json!({"name": name, "data": data})) {
+                n += 1;
+            } else {
+                self.sh.sink.log(&id, &format!("이벤트 대기열이 차서 버림: {name}"));
+            }
+        }
+        Ok(n)
+    }
+
     /// 앱 시작 때: activation=startup 인 켜진 플러그인 실행
     pub fn start_startup(&self) {
         let ids: Vec<String> = {
@@ -410,6 +437,7 @@ fn info(st: &State, f: &Found) -> PluginInfo {
         icon: f.icon.clone(),
         settings: m.map(|m| m.settings.clone()).unwrap_or_default(),
         commands: m.map(|m| m.commands.clone()).unwrap_or_default(),
+        events: m.map(|m| m.events.clone()).unwrap_or_default(),
     }
 }
 
@@ -629,6 +657,25 @@ pub(crate) mod tests {
         assert!(h.run_command("echo", "nope", &doc, None).unwrap_err().contains("선언하지 않은"));
         h.set_enabled("echo", false).unwrap();
         assert!(h.run_command("echo", "hello", &doc, None).unwrap_err().contains("꺼진"));
+    }
+
+    #[test]
+    fn events_reach_only_running_subscribers() {
+        let (h, _) = host("events", Source::Dev);
+        let doc = json!({"path": "/d/노트.md", "kind": "md", "title": "노트"});
+        assert_eq!(h.emit_event("doc.opened", &doc).unwrap(), 0, "실행 전이면 보내지 않음(이벤트로 깨우지 않는다)");
+        assert_eq!(h.list()[0].events.len(), 3);
+        h.call("echo", "echo", Value::Null, None).unwrap();
+        assert_eq!(h.emit_event("doc.opened", &doc).unwrap(), 1);
+        assert_eq!(h.emit_event("doc.saved", &doc).unwrap(), 1);
+        assert_eq!(h.emit_event("doc.activeChanged", &json!({"path": null})).unwrap(), 0, "선언하지 않은 이벤트는 보내지 않음");
+        assert!(h.emit_event("doc.opened", &json!({"path": "rel"})).is_err());
+        wait_until(|| h.call("echo", "events", Value::Null, None).unwrap().as_array().is_some_and(|a| a.len() == 2));
+        assert_eq!(
+            h.call("echo", "events", Value::Null, None).unwrap(),
+            json!([{"name": "doc.opened", "data": {"path": "/d/노트.md", "kind": "md", "title": "노트"}}, {"name": "doc.saved", "data": {"path": "/d/노트.md", "kind": "md"}}])
+        );
+        h.stop_all();
     }
 
     #[test]

@@ -269,6 +269,7 @@ function openDoc(d, preview = false, background = false) {
     // 지금 미리보기 탭의 내용을 바꾼다(같은 자리·같은 틀)
     Object.assign(pv, { path: d.path, doc: d, gone: false, conflict: false, base: 0, imgDims: null, find: null, scroll: null, loaded: false, pending: null });
     load(pv);
+    pluginEvent("doc.opened", pcDocCtx(d).doc);
     activate(d.path);
     return pv;
   }
@@ -287,6 +288,7 @@ function openDoc(d, preview = false, background = false) {
     t = { path: d.path, doc: d, frame, gone: false, mode: "view", ed: null, base: 0, dirty: false, conflict: false, preview };
     TABS.push(t);
     load(t); // 보이지 않으면(배경 열기) 읽기를 미룬다
+    pluginEvent("doc.opened", pcDocCtx(d).doc);
   }
   if (!background) activate(d.path);
   else { renderTabs(); persist(); } // 뒤에 연 탭도 탭 줄·복원 목록에
@@ -330,6 +332,7 @@ function activate(p) {
   renderTabs();
   renderList();
   showFindFor(t);
+  pluginActiveChanged(t);
   document.querySelector("#list .it.on")?.scrollIntoView({ block: "nearest" });
   document.querySelector("#tabs .tab.on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   persist();
@@ -962,7 +965,8 @@ async function togglePlugin(pane, input) {
   const m = pane.querySelector('[data-m="plugins"]');
   if (input.checked && p.source === "user") {
     const perms = p.permissions.length ? p.permissions.join(", ") : tx("(선언 없음)");
-    const ok = await ask(tx("직접 설치한 플러그인 '{name}' 을 켤까요? 이 프로그램은 앱과 같은 권한으로 실행됩니다.\n\n위치: {dir}\n선언한 권한: {perms}", { name: p.name, dir: tilde(p.dir), perms }), tx("켜기"));
+    const evs = p.events?.length ? "\n" + tx("받는 이벤트: {e}", { e: p.events.join(", ") }) : "";
+    const ok = await ask(tx("직접 설치한 플러그인 '{name}' 을 켤까요? 이 프로그램은 앱과 같은 권한으로 실행됩니다.\n\n위치: {dir}\n선언한 권한: {perms}", { name: p.name, dir: tilde(p.dir), perms }) + evs, tx("켜기"));
     if (!ok) { input.checked = false; return; }
   }
   try {
@@ -2437,6 +2441,7 @@ async function loadPluginCommands() {
   for (const a of PC_KEYS.splice(0)) LVKeys.unbind("app", a);
   for (const c of PCMDS) delete MENU[c.key];
   PCMDS = [];
+  PSUBS = new Set(list.filter((p) => p.enabled && p.state === "running").flatMap((p) => p.events || []));
   for (const p of list) {
     if (!p.enabled || p.state === "broken" || p.state === "benched") continue;
     for (const def of p.commands || []) {
@@ -2450,6 +2455,18 @@ async function loadPluginCommands() {
     }
   }
   if (menuOpen < 0) renderMenubar();
+}
+// 플러그인 이벤트(docs/plugins.md "이벤트") — 실행 중인 플러그인이 구독한 것만 본체로 넘긴다(본체가 다시 거른다)
+let PSUBS = new Set();
+let PEV_ACTIVE; // 마지막으로 알린 활성 문서(같은 것을 거듭 알리지 않게)
+function pluginEvent(name, data) {
+  if (PSUBS.has(name)) invoke("plugins_emit", { name, data }).catch(uiLog);
+}
+function pluginActiveChanged(t) {
+  const key = t && !t.special ? t.path : null;
+  if (key === PEV_ACTIVE) return;
+  PEV_ACTIVE = key;
+  pluginEvent("doc.activeChanged", key ? pcDocCtx(t.doc).doc : { path: null });
 }
 async function runPluginCommand(c, ctx) {
   try {

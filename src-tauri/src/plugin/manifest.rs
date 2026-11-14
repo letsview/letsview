@@ -63,6 +63,9 @@ pub struct Manifest {
     /// 명령 선언 — 본체가 메뉴(정해 둔 자리)·명령 팔레트·단축키에 붙인다(plugin::commands)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub commands: Vec<super::commands::CommandDef>,
+    /// 받을 이벤트(plugin::events::KNOWN 중) — 실행 중일 때만 알림으로 받는다
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub events: Vec<String>,
 }
 
 fn on_demand() -> String {
@@ -112,6 +115,7 @@ impl Manifest {
         }
         super::settings::validate(&self.settings)?;
         super::commands::validate(&self.commands)?;
+        super::events::validate(&self.events)?;
         let rel = self.exec.get(os_key()).ok_or_else(|| format!("이 OS({}) 용 실행 파일이 없음", os_key()))?;
         if !inside(rel) {
             return Err(format!("실행 파일 경로는 플러그인 폴더 안의 상대 경로여야 함: {rel}"));
@@ -151,6 +155,7 @@ mod tests {
             icon: None,
             settings: vec![],
             commands: vec![],
+            events: vec![],
         }
     }
 
