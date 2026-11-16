@@ -171,6 +171,9 @@ function renderListInner() {
   $("viewtog").classList.toggle("on", tree);
   $("foldall").hidden = $("unfoldall").hidden = !tree;
   $("viewtog").title = tree ? tx("목록으로 보기") : tx("폴더 구조로 보기");
+  const byName = CONF?.sort === "name";
+  $("sorttog").classList.toggle("name", byName);
+  $("sorttog").title = byName ? tx("제목순 — 누르면 최신순") : tx("최신순 — 누르면 제목순");
   const open = new Set(TABS.map((t) => t.path));
   // 문서 한 줄 — 폴더 구조에서는 들여 쓰고(depth), 아래 줄에 경로 대신 파일 이름
   const item = (d, depth) => {
@@ -1723,13 +1726,15 @@ $("list").addEventListener("click", (e) => {
 const listClick = { path: null, at: 0 };
 $("foldall").addEventListener("click", () => foldAll(false));
 $("unfoldall").addEventListener("click", () => foldAll(true));
-// 목록 위 단추: 목록 ↔ 폴더 구조
-$("viewtog").addEventListener("click", async () => {
-  if (!(await setConf({ list_view: CONF.list_view === "tree" ? "flat" : "tree" }, null, null))) return;
+// 목록 위 단추: 정렬(최신순 ↔ 제목순) · 보기(목록 ↔ 폴더 구조) — 설정 값을 바꾸고, 열린 설정 탭도 다시 그린다
+async function listConf(patch) {
+  if (!(await setConf(patch, null, null))) return;
   const st = tabOf(SETTINGS);
   if (st) renderSettings(st.frame);
   renderList();
-});
+}
+$("sorttog").addEventListener("click", () => listConf({ sort: CONF.sort === "name" ? "mtime" : "name" }));
+$("viewtog").addEventListener("click", () => listConf({ list_view: CONF.list_view === "tree" ? "flat" : "tree" }));
 
 // ── 파일 목록 오른쪽 클릭 메뉴 ─────────────────────────────────────────────
 $("list").addEventListener("contextmenu", (e) => {
