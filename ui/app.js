@@ -1,7 +1,7 @@
 // LetsView — 목록·검색(제목·경로 + 본문 전체)·탭 미리보기·편집·새 문서·설정·메뉴·상태바·실시간 갱신.
 // ES 모듈 — 화면의 시작점(index.html 이 이 파일 하나만 부른다). 다른 모듈은 app.js 를 모르고, app.js 가 init·provide 로 고리를 넣는다.
 import { I18N, tx, tMsg } from "./i18n.js";
-import { invoke, listen, $, uiLog, esc, size, store, toast } from "./util.js";
+import { invoke, listen, $, uiLog, esc, size, store, toast, koCompare } from "./util.js";
 import { LVPath } from "./path.js";
 import { LVWebview } from "./webview.js";
 import { LVControls } from "./controls.js";
@@ -164,7 +164,7 @@ function renderListInner() {
   const bms = k === "bm" ? new Set(bmList()) : null;
   ROWS = DOCS.filter((d) => (!k || (bms ? bms.has(d.path) : d.kind === k)) && (!rf || d.root === rf) && (!ws.length || metaHit(d) || (HITS && HITS[d.path])));
   if (ws.length) ROWS.sort((a, b) => (metaHit(b) - metaHit(a)) || ((HITS?.[b.path]?.count || 0) - (HITS?.[a.path]?.count || 0)) || (b.mtime - a.mtime));
-  else if (CONF?.sort === "name") ROWS.sort((a, b) => a.title.localeCompare(b.title, "ko"));
+  else if (CONF?.sort === "name") ROWS.sort((a, b) => koCompare(a.title, b.title));
   const pending = ws.length && HITS === null ? tx(" · 본문 검색 중…") : "";
   $("countn").textContent = tx("{shown} / {total}개", { shown: ROWS.length, total: DOCS.length }) + pending;
   const tree = CONF?.list_view === "tree";
@@ -215,7 +215,7 @@ function treeHtml(rows, item, searching) {
     nd.files.push(d);
   }
   const shut = searching ? new Set() : treeShut();
-  const byName = (a, b) => a.name.localeCompare(b.name, "ko");
+  const byName = (a, b) => koCompare(a.name, b.name);
   const order = !searching && CONF?.sort !== "name" ? (a, b) => b.t - a.t || byName(a, b) : byName;
   const out = [];
   const walk = (nd, depth) => {
