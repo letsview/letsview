@@ -12,8 +12,14 @@
 //
 // 보내기 흐름: discover.start → targets(바뀌면 share/targets.changed) → share_send(묶음은 본체가 만든다)
 //       → share/progress … share/done. 창을 닫으면 discover.stop, 보내는 중이면 취소.
-// util.js(esc·size·toast·invoke·listen)·i18n.js(tx·tMsg)·menu.js(LVMenu)를 쓴다. 앱 상태는 init 으로 받는다.
-const LVShare = (() => {
+// 앱 상태는 init 으로 받는다(app.js 를 import 하지 않는다).
+import { I18N, tx, tMsg } from "./i18n.js";
+import { invoke, uiLog, esc, size, toast } from "./util.js";
+import { LVPath } from "./path.js";
+import { LVControls } from "./controls.js";
+import { LVPlugins } from "./plugins.js";
+import { LVMenu } from "./menu.js";
+export const LVShare = (() => {
   const LAST = "lv.shareProvider";
   let providers = [];
   let st = null; // 열린 창 상태 {doc, id, mode, targets, sel, transfer, total, recv}
@@ -40,7 +46,7 @@ const LVShare = (() => {
       return;
     }
     box.innerHTML = st.targets.map((t, i) => `<button type="button" class="choice${i === st.sel ? " on" : ""}" data-i="${i}" role="option" aria-selected="${i === st.sel}">
-      <b>${esc(t.name)}</b>${t.detail ? `<small>${esc(tilde(t.detail))}</small>` : ""}</button>`).join("");
+      <b>${esc(t.name)}</b>${t.detail ? `<small>${esc(LVPath.tilde(t.detail))}</small>` : ""}</button>`).join("");
     el("sh-send").disabled = st.sel < 0 || !!st.transfer;
   }
 
@@ -127,7 +133,7 @@ const LVShare = (() => {
     finish();
     if (p.ok) {
       const part = p.offered && p.accepted < p.offered ? " " + tx("(받은 파일 {a}/{o})", { a: p.accepted, o: p.offered }) : "";
-      toast((p.dest ? tx("보냈습니다: {p}", { p: tilde(p.dest) }) : tx("보냈습니다")) + part);
+      toast((p.dest ? tx("보냈습니다: {p}", { p: LVPath.tilde(p.dest) }) : tx("보냈습니다")) + part);
       close();
     } else if (p.cancelled) {
       el("sh-prog").hidden = true;
@@ -275,7 +281,7 @@ const LVShare = (() => {
       st.recv = r;
       el("rv-dot").classList.add("ok");
       el("rv-me").innerHTML = tx("이 PC: <b>{a}</b> — 받을 준비 됨", { a: esc(r.alias || "?") });
-      el("rv-dir").textContent = tx("저장 위치: {p}", { p: tilde(String(r.dir)) });
+      el("rv-dir").textContent = tx("저장 위치: {p}", { p: LVPath.tilde(String(r.dir)) });
     } catch (e) {
       el("rv-me").textContent = tx("받기를 시작하지 못했습니다");
       msg(tMsg(String(e)), true);
@@ -307,7 +313,7 @@ const LVShare = (() => {
     const from = q.from || {};
     el("rv-from").innerHTML = tx("<b>{a}</b> 이(가) 보내려 합니다", { a: esc(from.alias || "?") }) + ` <small>${esc([from.model, from.host].filter(Boolean).join(" · "))}</small>`;
     renderFiles(q.items || [], el("rv-files"));
-    el("rv-dest").textContent = tx("저장 위치: {p}", { p: tilde(String(q.dir || "")) });
+    el("rv-dest").textContent = tx("저장 위치: {p}", { p: LVPath.tilde(String(q.dir || "")) });
     const skip = q.skipped || [];
     el("rv-skip").hidden = !skip.length;
     el("rv-skip").textContent = skip.length ? tx("폴더 밖을 가리키는 이름이라 받지 않음: {n}", { n: skip.join(", ") }) : "";
@@ -338,7 +344,7 @@ const LVShare = (() => {
     let m;
     if (p.cancelled && !n) m = tx("{a} 이(가) 보내기를 취소했습니다", { a: p.from || "?" });
     else {
-      m = tx("받았습니다: 파일 {n}개 — {p}", { n, p: tilde(String(p.dir || "")) });
+      m = tx("받았습니다: 파일 {n}개 — {p}", { n, p: LVPath.tilde(String(p.dir || "")) });
       if (bad) m += " · " + tx("못 받음 {n}개(이미 있음 등)", { n: bad });
     }
     toast(m);

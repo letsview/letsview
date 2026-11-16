@@ -1,6 +1,10 @@
 // LetsView 플러그인 양식 — 플러그인이 선언한 양식(본체가 검사한 것)을 공통 양식(LVControls.form)으로 그린다.
 // 화면 핸들은 플러그인에 주지 않는다: 열기·바꾸기·닫기는 알림(ui/form.open·ui/update·ui/close)으로 오고,
 // 단추를 누르면 본체(plugin_form_action)가 값을 검사해 플러그인에 ui/action 으로 알린다. 설계: docs/plugins.md "양식"
+import { tMsg } from "./i18n.js";
+import { invoke, toast } from "./util.js";
+import { LVControls } from "./controls.js";
+import { LVPlugins } from "./plugins.js";
 (() => {
   const $ = (id) => document.getElementById(id);
   const escH = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);

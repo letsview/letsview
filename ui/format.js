@@ -1,6 +1,7 @@
 // LetsView 편집기 서식 도구 — textarea 에 Markdown 문법(또는 HTML 태그)을 넣는다.
 // 글자는 document.execCommand("insertText") 로 넣어 브라우저 입력 기록에 남긴다(Ctrl+Z 로 되돌리기 가능, input 이벤트도 남).
-(() => {
+import { tx } from "./i18n.js";
+export const EditFormat = (() => {
   const I = (d) => `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
   // [동작, 표시, 설명(원문), 단축키]  · "|" = 구분선
   const TOOLS = [
@@ -255,5 +256,5 @@
   // 서식 항목(되돌리기·다시 하기 제외) — 편집기 오른쪽 클릭 메뉴의 '서식' 하위 항목. [동작, 설명(원문), 단축키] 또는 "|"
   const formatItems = () => TOOLS.filter((x) => x === "|" || (x[0] !== "undo" && x[0] !== "redo")).map((x) => (x === "|" ? x : [x[0], x[2], x[3] || ""]))
     .filter((x, i, a) => !(x === "|" && (i === 0 || a[i - 1] === "|")));
-  window.EditFormat = { init, toolbarHtml, apply, history, insertImages, formatItems };
+  return { init, toolbarHtml, apply, history, insertImages, formatItems };
 })();

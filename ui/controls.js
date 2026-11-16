@@ -2,7 +2,8 @@
 // 모양은 index.html 의 "공통 컨트롤" 절 한 곳에서만 정한다 — 쓰는 곳은 배치(여백·너비·정렬)만 정하고 모양을 덮어쓰지 않는다.
 // 엔진·OS 의 네이티브 팝업(select 펼침 목록·datalist — 리눅스 GTK, Windows·macOS 각자)은 CSS 로 못 꾸미고 모양이 제각각이라, 앱이 직접 그린다.
 // 원래 <select> 는 숨겨서 값 보관용으로 남긴다 — 기존 코드가 .value 를 읽고 쓰고 change 를 받는 방식은 그대로.
-(() => {
+import { I18N, tx } from "./i18n.js";
+export const LVControls = (() => {
   const CHEV = '<svg class="chev" viewBox="0 0 10 6" width="10" height="6"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const escH = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const VALUE = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
@@ -265,7 +266,7 @@
   //   글자(title 등)는 문자열 또는 {ko, en} — 화면 언어로 고른다
   const pickText = (t) => {
     if (t == null || typeof t === "string") return t || "";
-    const lang = window.I18N?.lang || "ko";
+    const lang = I18N.lang || "ko";
     return t[lang] ?? t.en ?? t.ko ?? Object.values(t)[0] ?? "";
   };
   const IC_FOLDER = IC_DIR;
@@ -333,5 +334,5 @@
     for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) (n.tagName === "SELECT" ? enhanceSelect(n) : scan(n));
   }).observe(document.body, { childList: true, subtree: true });
 
-  window.LVControls = { closeDrop, attachSuggest, isOpen: () => !!open, segmented, fileList, form, text: pickText };
+  return { closeDrop, attachSuggest, isOpen: () => !!open, segmented, fileList, form, text: pickText };
 })();

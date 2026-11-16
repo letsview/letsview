@@ -6,7 +6,8 @@
 //   LVPlugins.on("share/progress", (params, id) => …) → 플러그인 알림 받기(돌려받은 함수로 끊는다)
 //   LVPlugins.onChanged(fn)                         → 목록·상태가 바뀜(켜고 끔·실행·종료)
 // 관리(설정 탭): list · rescan · setEnabled · openDir · settings · setSettings. 표를 그리는 일은 app.js 가 한다.
-const LVPlugins = (() => {
+import { invoke, listen } from "./util.js";
+export const LVPlugins = (() => {
   const subs = new Map(); // 알림 메서드 → Set(fn)
   const changed = new Set();
 

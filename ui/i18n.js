@@ -1,7 +1,7 @@
 // LetsView 화면 언어 — 원문(한국어)을 열쇠로 쓰고, 다른 언어는 사전에서 찾는다(없으면 원문).
 // tx("문서 {n}개", { n }) 처럼 {이름} 자리에 값을 넣는다. 언어 추가 = DICT 에 사전 하나 더.
 // 백엔드(Rust) 메시지는 한국어로 오므로 tMsg() 가 아래 MSG 틀에 맞춰 바꾼다.
-(() => {
+export const I18N = (() => {
   const EN = {
     // 공통·대화상자
     "확인": "OK", "취소": "Cancel", "닫기": "Close", "저장 안 됨": "Unsaved", "충돌": "Conflict",
@@ -293,8 +293,8 @@
   const locale = () => (lang === "ko" ? "ko-KR" : "en-US");
   // 원문과 모든 언어의 번역 — 설정 검색이 지금 언어와 상관없이 어느 말로 쳐도 찾게
   const all = (ko) => [ko, ...Object.values(DICT).map((d) => d[ko]).filter(Boolean)];
-  window.I18N = { t, tMsg, all, applyStatic, setLang, locale, get lang() { return lang; } };
+  return { t, tMsg, all, applyStatic, setLang, locale, get lang() { return lang; } };
 })();
 // app.js 는 t 를 탭 변수로 많이 써서 번역 함수는 tx
-const tx = (ko, vars) => I18N.t(ko, vars);
-const tMsg = (s) => I18N.tMsg(s);
+export const tx = (ko, vars) => I18N.t(ko, vars);
+export const tMsg = (s) => I18N.tMsg(s);

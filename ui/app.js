@@ -1,5 +1,16 @@
 // LetsView — 목록·검색(제목·경로 + 본문 전체)·탭 미리보기·편집·새 문서·설정·메뉴·상태바·실시간 갱신.
-// 공용 도구($·invoke·listen·uiLog·esc·size·store·toast)는 util.js, 화면 언어(tx·tMsg)는 i18n.js
+// ES 모듈 — 화면의 시작점(index.html 이 이 파일 하나만 부른다). 다른 모듈은 app.js 를 모르고, app.js 가 init·provide 로 고리를 넣는다.
+import { I18N, tx, tMsg } from "./i18n.js";
+import { invoke, listen, $, uiLog, esc, size, store, toast } from "./util.js";
+import { LVPath } from "./path.js";
+import { LVWebview } from "./webview.js";
+import { LVControls } from "./controls.js";
+import { EditFormat } from "./format.js";
+import { LVKeys } from "./keys.js";
+import { LVPlugins } from "./plugins.js";
+import { LVMenu } from "./menu.js";
+import { LVShare } from "./share.js";
+import "./pluginform.js"; // 플러그인 양식(알림을 받아 스스로 그린다)
 const win = window.__TAURI__.window.getCurrentWindow();
 // 버튼 SVG 아이콘(index.html 의 svg.i 와 같은 꼴)
 const ICON = {

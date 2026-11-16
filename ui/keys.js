@@ -7,7 +7,7 @@
 //   · 전역 keydown·keyup 을 한 곳에서 받아 순서대로 넘기기(install)
 //   · 키보드·마우스 중 무엇으로 움직이는지 판정(초점 테두리용, data-input)
 // 구현(무엇을 할지)은 app.js 가 provide 로 넣는다. 동작 함수가 false 를 돌려주면 "해당 없음" — 키는 원래대로 간다.
-const LVKeys = (() => {
+export const LVKeys = (() => {
   // ── 단축키 문자열 ──
   // 이벤트 또는 { key, ctrl, shift, alt } → "Ctrl+Alt+Shift+K". 글자 하나는 대문자, Shift 가 바꾼 기호는 원래 키로(Ctrl++ = Ctrl+=)
   function norm(e) {

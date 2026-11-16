@@ -132,10 +132,16 @@ Set `LETSVIEW_MULTI=1` to start a second, independent instance (useful for testi
 ## Project layout
 
 ```
-ui/              front end (plain HTML/CSS/JS, no bundler)
-  index.html     layout and styles
-  app.js         list, tabs, editor, menus, settings, status bar
-  controls.js    shared controls (dropdowns, suggestions, number steppers)
+ui/              front end (plain HTML/CSS/JS ES modules, no bundler)
+  index.html     layout and styles — loads only the entry point app.js
+  app.js         list, tabs, editor, settings, status bar, command registry (menus, shortcuts, palette)
+  menu.js        menu component (menu bar, context menus, submenus)
+  keys.js        shortcut tables and key handling
+  controls.js    shared controls (dropdowns, suggestions, number steppers, forms)
+  format.js      editor formatting tools and undo history
+  share.js       share dialog · plugins.js plugin bridge · pluginform.js plugin forms
+  path.js        paths and document URLs · webview.js webview engine quirks
+  util.js        small shared helpers ($, invoke, esc, toast, …)
   i18n.js        translations (Korean source text → English)
 src-tauri/       Rust back end (scanning, search index, file watching, rdoc:// protocol)
 install.sh       build and per-user install

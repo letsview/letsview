@@ -4,7 +4,7 @@
 // 리눅스·macOS: /home/a/b.md ↔ rdoc://localhost/home/a/b.md
 // Windows:      C:\Users\a\b.md ↔ http://rdoc.localhost/C:/Users/a/b.md, \\srv\share\x ↔ http://rdoc.localhost//srv/share/x
 //               (Tauri 는 Windows 에서 사용자 프로토콜을 http://<이름>.localhost 로 연다)
-const LVPath = (() => {
+export const LVPath = (() => {
   const info = { os: "linux", sep: "/", home: "" };
   const win = () => info.sep === "\\";
   const lastSep = (p) => (win() ? Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\")) : p.lastIndexOf("/"));

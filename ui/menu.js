@@ -9,7 +9,7 @@
 // 항목: "-"(구분선) 또는 객체
 //   { label: 보일 이름(번역된 글), accel?: 단축키 표시, run?: 실행 함수, disabled?: 흐림, hidden?: 뺌,
 //     children?: 하위 항목 배열 또는 그것을 돌려주는 함수(열 때마다), icon?: 그림 주소 }
-const LVMenu = (() => {
+export const LVMenu = (() => {
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const cfg = { beforeOpen: () => {} };

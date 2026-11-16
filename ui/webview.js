@@ -5,7 +5,7 @@
 // 엔진과 무관하게 앱이 같은 동작을 하도록 정한 것(특성 아님 — docs/platform.md '웹뷰 엔진 차이'):
 // 편집기 되돌리기 기록(format.js history), 직접 그리는 툴팁·선택 목록(controls.js), 초점 테두리 판정(data-input),
 // 초점 거두기(focussink), 문서 안 링크·# 이동·가운데 클릭 처리(백엔드 FIND_JS).
-const LVWebview = (() => {
+export const LVWebview = (() => {
   // 특성 → 그 특성이 있는 엔진들. 확인한 것만 적는다(모르는 엔진은 없음으로 본다 — 우회를 끈 기본 동작).
   const TRAITS = {
     // 입력기 조합 중 다른 곳을 누르면 조합 글자가 지워지고, 확정 글자가 새로 누른 칸으로 새거나 사라진다

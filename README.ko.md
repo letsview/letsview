@@ -135,10 +135,16 @@ git push origin master v0.4
 ## 구성
 
 ```
-ui/              화면(빌드 도구 없는 HTML/CSS/JS)
-  index.html     배치·스타일
-  app.js         목록·탭·편집기·메뉴·설정·상태바
-  controls.js    공통 컨트롤(콤보박스·입력 제안·숫자 증감)
+ui/              화면(빌드 도구 없는 HTML/CSS/JS, ES 모듈)
+  index.html     배치·스타일 — 시작점 app.js 하나만 부른다
+  app.js         목록·탭·편집기·설정·상태바, 명령 등록부(메뉴·단축키·팔레트)
+  menu.js        메뉴 부품(메뉴바·문맥 메뉴·하위 메뉴)
+  keys.js        단축키 표·키 입력 받기
+  controls.js    공통 컨트롤(콤보박스·입력 제안·숫자 증감·양식)
+  format.js      편집기 서식 도구·되돌리기 기록
+  share.js       공유 창 · plugins.js 플러그인 연결 · pluginform.js 플러그인 양식
+  path.js        경로·문서 주소 · webview.js 웹뷰 엔진 특성
+  util.js        공용 도구($·invoke·esc·toast 등)
   i18n.js        번역(한국어 원문 → 영어)
 src-tauri/       Rust 백엔드(폴더 훑기·검색 색인·파일 감시·rdoc:// 프로토콜)
 install.sh       빌드·사용자 계정 설치
