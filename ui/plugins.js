@@ -7,8 +7,6 @@
 //   LVPlugins.onChanged(fn)                         → 목록·상태가 바뀜(켜고 끔·실행·종료)
 // 관리(설정 탭): list · rescan · setEnabled · openDir · settings · setSettings. 표를 그리는 일은 app.js 가 한다.
 const LVPlugins = (() => {
-  const { invoke } = window.__TAURI__.core;
-  const { listen } = window.__TAURI__.event;
   const subs = new Map(); // 알림 메서드 → Set(fn)
   const changed = new Set();
 

@@ -1,7 +1,5 @@
 // LetsView — 목록·검색(제목·경로 + 본문 전체)·탭 미리보기·편집·새 문서·설정·메뉴·상태바·실시간 갱신.
-const { invoke } = window.__TAURI__.core;
-const { listen } = window.__TAURI__.event;
-const $ = (id) => document.getElementById(id);
+// 공용 도구($·invoke·listen·uiLog·esc·size·store·toast)는 util.js, 화면 언어(tx·tMsg)는 i18n.js
 const win = window.__TAURI__.window.getCurrentWindow();
 // 버튼 SVG 아이콘(index.html 의 svg.i 와 같은 꼴)
 const ICON = {
@@ -11,10 +9,6 @@ const ICON = {
 };
 // 탭의 편집 표시 — 편집 중이면 흐린 연필, 저장 안 된 변경이 있으면 강조색 연필(예전의 ✎ 접두·● 대신)
 const penMark = (t) => (t.dirty || t.mode === "edit" ? `<span class="pen${t.dirty ? " dirty" : ""}" title="${t.dirty ? tx("저장 안 됨") : tx("편집 중")}">${ICON.pen}</span>` : "");
-// 화면 오류는 터미널로(개발·진단용)
-const uiLog = (m) => window.__TAURI__.core.invoke("ui_log", { msg: String(m) }).catch(() => {});
-window.addEventListener("error", (e) => uiLog(`오류 ${e.message} @${e.lineno}:${e.colno}`));
-window.addEventListener("unhandledrejection", (e) => uiLog(`거부 ${e.reason}`));
 // ── 성능 기록(진단용, 기본 꺼짐) — Ctrl+Alt+Shift+P 로 켜고 끈다. 켜 있으면 화면 프레임이 40 ms 넘게 멈춘 때를
 // 그 사이에 돈 작업(이름·걸린 시간)과 입력 지연과 함께 로그([ui] perf …)로 남기고, 10 초마다 요약한다
 const PERF = { on: false, marks: [], last: 0, t0: 0, frames: 0, stalls: 0, worst: 0, lat: 0, latMax: 0 };
@@ -72,9 +66,7 @@ let DEFAULTS = null;
 let CONF_INFO = {};
 const SETTINGS = "lv:settings"; // 설정 탭의 경로 자리 표시
 
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const day = (t) => new Date(t * 1000).toLocaleString(I18N.locale(), { year: "2-digit", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
-const size = (b) => (b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(1)} MB`);
 const LS = { tabs: "lv.tabs", active: "lv.active", side: "lv.side", sideW: "lv.sideW" };
 // ── 실험실: 책갈피(문서 단위) — 경로 목록(최근 단 것이 앞)을 이 PC 의 localStorage 에 둔다 ──
 const BM_KEY = "lv.bookmarks";
@@ -92,10 +84,6 @@ function toggleBm(p) {
   toast(on ? tx("책갈피를 달았습니다") : tx("책갈피를 뗐습니다"));
   renderList();
 }
-const store = {
-  get: (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
-  set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
-};
 const KIND_LABEL = { html: "HTML", md: "MD", pdf: "PDF", image: "IMG" };
 const viewOnly = (d) => d.kind === "pdf" || d.kind === "image"; // 편집·문서 안 찾기(앱) 대상 아님
 const tilde = (p) => LVPath.tilde(p);
@@ -112,13 +100,6 @@ const mdPage = (body, base) => invoke("md_page", { body, base: base || "", origi
 const hasMath = (b) => b.includes('class="math math-');
 const hasCode = (b) => b.includes("<pre><code");
 
-function toast(msg, ms = 1800) {
-  const t = $("toast");
-  t.textContent = tMsg(msg); // 백엔드 메시지(한국어 원문)도 번역
-  t.classList.add("on");
-  clearTimeout(toast.h);
-  toast.h = setTimeout(() => t.classList.remove("on"), ms);
-}
 
 // 확인 대화상자 → Promise<boolean>
 function ask(msg, yes = tx("확인"), title = tx("확인")) {
@@ -423,7 +404,7 @@ function activate(p) {
   $("empty").hidden = !!t;
   $("acts").hidden = !t || t.gone || !!t.special;
   $("btn-edit").hidden = !!t && !t.special && viewOnly(t.doc);
-  $("btn-edit").title = t && t.mode === "edit" ? tx("보기로 전환 (Ctrl+E)") : tx("편집 (Ctrl+E)");
+  $("btn-edit").title = cmdTip(t && t.mode === "edit" ? "보기로 전환" : "편집", "toggle_edit");
   $("btn-edit").classList.toggle("on", !!t && t.mode === "edit");
   $("btn-save").hidden = !t || t.mode !== "edit";
   renderPtitle(t);
@@ -665,7 +646,7 @@ function insertImages(t, items) {
   toast(tx("그림 {n}개를 넣었습니다", { n: items.length }));
 }
 // 도구 막대 '그림 넣기' — 파일을 골라 복사
-window.lvPickImage = async (ta) => {
+EditFormat.init({ pickImage: async (ta) => {
   const t = TABS.find((x) => x.ed?.ta === ta);
   if (!t) return;
   const ps = await window.__TAURI__.dialog.open({
@@ -676,7 +657,7 @@ window.lvPickImage = async (ta) => {
   const list = (ps == null ? [] : Array.isArray(ps) ? ps : [ps]).map((p) => (typeof p === "string" ? p : p.path));
   ta.focus();
   insertImages(t, await copyImages(t, list));
-};
+} });
 // 붙여넣기 — 스크린샷(그림 바이트) 또는 파일 관리자에서 복사한 그림 파일
 async function pasteImages(t, e) {
   const cd = e.clipboardData;
@@ -1290,6 +1271,7 @@ function renderKeys() {
 // 언어가 바뀌면 화면 전체를 다시 그린다
 function applyLang() {
   I18N.applyStatic();
+  applyCmdTips();
   LVMenu.renderBar();
   renderRootFilter();
   renderList();
@@ -2605,6 +2587,15 @@ LVMenu.init({
   menus: () => menuList().map((m) => ({ label: tx(m[0]), items: () => itemsOf(m).map(menuEntry) })),
   beforeOpen: () => { LVControls.closeDrop(); takeFocus(); },
 });
+// 단추 툴팁 = 이름 + 명령 단축키(등록부) — <button data-tip="저장" data-cmd="save">, 명령이 여럿이면 " / " 로 잇는다.
+// 화면 언어가 바뀌면 다시 붙인다(I18N.applyStatic 은 data-cmd 단추를 건너뛴다)
+function cmdTip(tip, ids) {
+  const keys = ids.split(" ").map((id) => CMDS.get(id)?.accel).filter(Boolean);
+  return tx(tip) + (keys.length ? ` (${keys.join(" / ")})` : "");
+}
+const applyCmdTips = () => document.querySelectorAll("[data-cmd]").forEach((el) => { el.title = cmdTip(el.dataset.tip, el.dataset.cmd); });
+applyCmdTips();
+LVShare.init({ currentDoc: () => { const t = activeTab(); return t && !t.special && !t.gone ? t.doc : null; } });
 
 // ── 명령 팔레트(Ctrl+Shift+P) ────────────────────────────────────────────────
 // 명령 = 자주 쓰는 것(PAL_TOP 순서)을 위에, 나머지는 명령 등록부 순서대로. 문서가 있어야 하는 명령은 문서 탭일 때만 보인다.
@@ -3100,6 +3091,7 @@ function setTitle(t) {
   DEFAULTS = CONF_INFO.defaults;
   applyConf();
   I18N.applyStatic(); // 정적 화면을 설정 언어로
+  applyCmdTips();
   LVMenu.renderBar();
   setWatch(await invoke("watch_status"));
   DOCS = await invoke("list_docs");

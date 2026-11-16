@@ -1,0 +1,24 @@
+// LetsView 화면 공용 도구 — 앱 기능을 모르는 작은 도구만. 모든 화면 파일이 쓴다(i18n.js 다음, 나머지보다 먼저 불러온다).
+//   $(id) · invoke(명령, 인자) · listen(이벤트, fn) — Tauri
+//   uiLog(글) — 화면 오류·진단을 터미널로 · esc(글) — HTML 이스케이프 · size(바이트) — "1.2 KB"
+//   store.get/set — localStorage(JSON, 막혀 있으면 조용히 무시) · toast(글, ms) — 아래 알림(백엔드 한국어 메시지도 번역)
+const { invoke } = window.__TAURI__.core;
+const { listen } = window.__TAURI__.event;
+const $ = (id) => document.getElementById(id);
+// 화면 오류는 터미널로(개발·진단용)
+const uiLog = (m) => invoke("ui_log", { msg: String(m) }).catch(() => {});
+window.addEventListener("error", (e) => uiLog(`오류 ${e.message} @${e.lineno}:${e.colno}`));
+window.addEventListener("unhandledrejection", (e) => uiLog(`거부 ${e.reason}`));
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const size = (b) => (b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(1)} MB`);
+const store = {
+  get: (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+  set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+function toast(msg, ms = 1800) {
+  const t = $("toast");
+  t.textContent = tMsg(msg); // 백엔드 메시지(한국어 원문)도 번역
+  t.classList.add("on");
+  clearTimeout(toast.h);
+  toast.h = setTimeout(() => t.classList.remove("on"), ms);
+}

@@ -29,7 +29,7 @@
     "함께 배포": "Bundled", "직접 설치": "Installed by you", "개발용": "Development",
     "실행 중": "Running", "대기": "Ready", "꺼짐": "Off", "오류": "Error", "멈춤": "Stopped",
     "제공": "Provides", "출처": "Source", "상태": "Status", "설치된 플러그인이 없습니다": "No plugins installed",
-    "공유…": "Share…", "공유 (Ctrl+Shift+S)": "Share (Ctrl+Shift+S)", "공유": "Share", "{p}{ro} 공유": "Share via {p}", "<b>{a}</b> 이(가) 보내려 합니다": "<b>{a}</b> wants to send", "저장 위치: {p}": "Save to: {p}", "{s}초 뒤 거절": "Declines in {s} s", "거절": "Decline", "받기": "Receive", "폴더 고르기…": "Choose folder…", "바꾸기…": "Change…", "받을 준비 중…": "Getting ready to receive…", "이 PC: <b>{a}</b> — 받을 준비 됨": "This PC: <b>{a}</b> — ready to receive",
+    "공유…": "Share…", "공유": "Share", "{p}{ro} 공유": "Share via {p}", "<b>{a}</b> 이(가) 보내려 합니다": "<b>{a}</b> wants to send", "저장 위치: {p}": "Save to: {p}", "{s}초 뒤 거절": "Declines in {s} s", "거절": "Decline", "받기": "Receive", "폴더 고르기…": "Choose folder…", "바꾸기…": "Change…", "받을 준비 중…": "Getting ready to receive…", "이 PC: <b>{a}</b> — 받을 준비 됨": "This PC: <b>{a}</b> — ready to receive",
     "다른 기기의 {p}에서 이 PC 를 골라 보내면 여기에 나타납니다": "Pick this PC in {p} on the other device and send — it appears here", "받기를 시작하지 못했습니다": "Could not start receiving", "받기를 지원하는 켜진 플러그인이 없습니다": "No enabled plugin supports receiving",
     "폴더 밖을 가리키는 이름이라 받지 않음: {n}": "Not received (name points outside the folder): {n}", "{a} 이(가) 보내기를 취소했습니다": "{a} cancelled sending", "받았습니다: 파일 {n}개 — {p}": "Received {n} file(s) — {p}", "못 받음 {n}개(이미 있음 등)": "{n} not received (already exists, etc.)",
  "파일 {n}개": "{n} files", "받는 곳": "Send to", "보내기": "Send", "보내기 취소": "Cancel sending",
@@ -49,12 +49,12 @@
     "{shown} / {total}개": "{shown} / {total}", " · 본문 검색 중…": " · searching content…",
     "본문 {n}회": "{n} in content",
     // 탭·제목줄·머리
-    "최소화": "Minimize", "최대화": "Maximize", "이전 크기로": "Restore", "닫기 (Ctrl+Q)": "Close (Ctrl+Q)",
-    "왼쪽 탭": "Tabs to the left", "오른쪽 탭": "Tabs to the right", "열린 탭 목록 (Ctrl+Shift+A)": "Open tabs (Ctrl+Shift+A)",
+    "최소화": "Minimize", "최대화": "Maximize", "이전 크기로": "Restore",
+    "왼쪽 탭": "Tabs to the left", "오른쪽 탭": "Tabs to the right",
     "열린 탭에서 찾기 — Enter 열기 · Esc 닫기": "Find in open tabs — Enter to open · Esc to close",
     "일치하는 탭 없음": "No matching tabs", "설정": "Settings", " (삭제됨)": " (deleted)", "닫기 (Ctrl+W)": "Close (Ctrl+W)",
     "문서를 고르세요": "Pick a document", "편집": "Edit", "보기": "View", "저장": "Save",
-    "편집 / 보기 전환 (Ctrl+E)": "Toggle edit / view (Ctrl+E)", "편집 (Ctrl+E)": "Edit (Ctrl+E)", "보기로 전환 (Ctrl+E)": "Switch to view (Ctrl+E)", "저장 (Ctrl+S)": "Save (Ctrl+S)",
+    "열린 탭 목록": "Open tabs", "담긴 폴더를 파일 관리자로": "Show in file manager", "VS Code·기본 브라우저로 열기": "Open in VS Code or the browser", "이전": "Previous", "다음": "Next",
     "담긴 폴더를 파일 관리자로 (Ctrl+Shift+O)": "Open the containing folder (Ctrl+Shift+O)", "폴더 열기": "Open folder",
     "VS Code 로 열기 (Ctrl+Shift+E)": "Open in VS Code (Ctrl+Shift+E)", "기본 브라우저로 열기 (Ctrl+Shift+B)": "Open in default browser (Ctrl+Shift+B)",
     "브라우저": "Browser", "다른 앱으로 열기": "Open with", "Mermaid 오류": "Mermaid error", "언어 없는 코드 블록 색칠": "Highlight code blocks without a language", "Markdown 에서 언어를 적지 않은 코드 블록도 내용을 보고 언어를 짐작해 색칠한다(로그·출력이 엉뚱하게 칠해질 수 있음)": "Guess the language of Markdown code blocks that don't name one and highlight them (logs and output may be colored oddly)", "Mermaid 를 불러오지 못했습니다": "Could not load Mermaid", "동기화": "Sync", "동기화할 파일": "Files to sync", "문서와 딸린 웹 파일(CSS·JS·글꼴)": "Documents and their web files (CSS, JS, fonts)",
@@ -88,8 +88,7 @@
     "왼쪽 목록에서 문서를 고르면 탭으로 열립니다 · 새 문서는 Ctrl+N": "Pick a document on the left to open it in a tab · Ctrl+N for a new document",
     "다시 열 탭이 없습니다": "No closed tabs to reopen",
     // 찾기
-    "문서에서 찾기 (Enter 다음 · Shift+Enter 이전 · Esc 닫기)": "Find in document (Enter next · Shift+Enter previous · Esc close)",
-    "이전 (Shift+F3)": "Previous (Shift+F3)", "다음 (F3)": "Next (F3)", "닫기 (Esc)": "Close (Esc)", "없음": "None", "검색어 지우기 (Esc)": "Clear search (Esc)", "그림 넣기": "Insert image", "딸린 그림 폴더 '{f}' (파일 {n}개)도 함께 옮깁니다.": "Its image folder '{f}' ({n} files) will be moved too.", "그림 폴더를 휴지통으로 옮기지 못함: {p}": "Could not move the image folder to the trash: {p}", "SVG로 저장…": "Save as SVG…", "PNG로 저장…": "Save as PNG…", "SVG를 읽지 못했습니다": "Could not read the SVG", "PNG로 바꾸지 못했습니다: {e}": "Could not convert to PNG: {e}", "저장했습니다: {p}": "Saved: {p}", "SVG·PNG 파일로만 저장할 수 있음: {p}": "Can only save as SVG or PNG: {p}", "그림": "Images", "그림 {n}개를 넣었습니다": "Inserted {n} image(s)", "그림을 찾을 수 없음": "Image not found", "버전": "Version",
+    "문서에서 찾기 (Enter 다음 · Shift+Enter 이전 · Esc 닫기)": "Find in document (Enter next · Shift+Enter previous · Esc close)", "닫기 (Esc)": "Close (Esc)", "없음": "None", "검색어 지우기 (Esc)": "Clear search (Esc)", "그림 넣기": "Insert image", "딸린 그림 폴더 '{f}' (파일 {n}개)도 함께 옮깁니다.": "Its image folder '{f}' ({n} files) will be moved too.", "그림 폴더를 휴지통으로 옮기지 못함: {p}": "Could not move the image folder to the trash: {p}", "SVG로 저장…": "Save as SVG…", "PNG로 저장…": "Save as PNG…", "SVG를 읽지 못했습니다": "Could not read the SVG", "PNG로 바꾸지 못했습니다: {e}": "Could not convert to PNG: {e}", "저장했습니다: {p}": "Saved: {p}", "SVG·PNG 파일로만 저장할 수 있음: {p}": "Can only save as SVG or PNG: {p}", "그림": "Images", "그림 {n}개를 넣었습니다": "Inserted {n} image(s)", "그림을 찾을 수 없음": "Image not found", "버전": "Version",
     "PDF 는 뷰어 왼쪽 위 돋보기(찾기)를 쓰세요": "For PDFs, use the viewer's magnifier (top left)",
     "'{q}' 첫 일치 {p}쪽 — 뷰어 돋보기(왼쪽 위)로 찾기": "First match for '{q}' on page {p} — use the viewer's magnifier (top left)",
     // 이미지·문서 표시
@@ -97,7 +96,7 @@
     // 편집·새 문서
     "{kind} 는 보기만 됩니다": "{kind} files are view-only", "저장됨": "Saved", "열 수 없는 링크: {p}": "Cannot open link: {p}", "편집 중": "Editing", "만들었습니다": "Created",
     "켜 둔 문서 폴더가 없습니다 — 설정에서 켜세요": "No document folder is enabled — enable one in Settings",
-    "새 문서": "New document", "새 문서 (Ctrl+N)": "New document (Ctrl+N)", "새 문서 (이름·위치 지정)…": "New document (choose name and place)…",
+    "새 문서": "New document", "새 문서 (이름·위치 지정)…": "New document (choose name and place)…",
     "이름·위치 정하기": "Name and place", "이름·위치 정하기…": "Name and place…", "옮기기": "Move", "옮겼습니다": "Moved", "이 폴더에 새 문서": "New document in this folder",
     "새 문서 바로 시작(이름·위치는 나중에 F2) · Ctrl+Shift+N 이름·위치 먼저 정하기": "Start a new document right away (name and place later with F2) · Ctrl+Shift+N to choose name and place first",
     "예: NOTE_2026-11-08 — 확장자는 안 써도 된다": "e.g. NOTE_2026-11-08 — extension optional",
@@ -264,7 +263,7 @@
     const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
     for (let n = walk.currentNode; n; n = walk.nextNode()) {
       if (n.nodeType === 1) {
-        if (n.closest?.("[data-noi18n],#list,#tabs,#tlitems,.settings,#menupop,#ctxpop,.ddpop,#menubar")) continue;
+        if (n.closest?.("[data-noi18n],[data-cmd],#list,#tabs,#tlitems,.settings,#menupop,#ctxpop,.ddpop,#menubar")) continue; // data-cmd 툴팁은 app.js(applyCmdTips)
         let o = orig.get(n);
         if (!o) { o = {}; for (const a of ATTRS) if (n.hasAttribute(a)) o[a] = n.getAttribute(a); orig.set(n, o); }
         for (const a of ATTRS) if (o[a] != null && /[가-힣]/.test(o[a])) n.setAttribute(a, t(o[a]));

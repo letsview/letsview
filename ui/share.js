@@ -1,5 +1,6 @@
 // LetsView 공유 창 — share 인터페이스(docs/plugins.md)의 화면 쪽. 플러그인은 LVPlugins 로만 부른다.
 //
+//   LVShare.init({ currentDoc }) 앱이 넣는 고리 — currentDoc() = 지금 문서 탭의 문서(없으면 null)
 //   LVShare.open(doc, id?, mode?) 공유 창 — mode "send"(문서 하나 + 딸린 그림 보내기) | "recv"(받기, 문서 없어도 됨)
 //   LVShare.openFor(id?)  파일 메뉴 "공유 ▸"·Ctrl+Shift+S — 문서 탭이면 보내기, 아니면 받기 모드로 연다
 //   LVShare.menuEntries() 파일 메뉴 "공유 ▸" 의 하위 항목(플러그인 아이콘·이름, ui/menu.js 항목 형식)
@@ -11,7 +12,7 @@
 //
 // 보내기 흐름: discover.start → targets(바뀌면 share/targets.changed) → share_send(묶음은 본체가 만든다)
 //       → share/progress … share/done. 창을 닫으면 discover.stop, 보내는 중이면 취소.
-// app.js 의 tx·esc·size·toast·tMsg·invoke 를 쓴다(app.js 뒤에 불러온다).
+// util.js(esc·size·toast·invoke·listen)·i18n.js(tx·tMsg)·menu.js(LVMenu)를 쓴다. 앱 상태는 init 으로 받는다.
 const LVShare = (() => {
   const LAST = "lv.shareProvider";
   let providers = [];
@@ -176,16 +177,16 @@ const LVShare = (() => {
   });
   el("dlg-share").addEventListener("cancel", (e) => { e.preventDefault(); el("sh-close").click(); }); // Esc = 닫기(보내는 중이면 취소)
 
-  // 문서 머리 '공유 ▾' — 버튼 아래에 제공자(아이콘·이름)를 펼친다(다시 누르면 닫기). LVMenu 는 menu.js, activeTab 은 app.js
+  // 문서 머리 '공유 ▾' — 버튼 아래에 제공자(아이콘·이름)를 펼친다(다시 누르면 닫기)
   el("btn-share").addEventListener("mousedown", (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
     if (LVMenu.isOpen()) return void LVMenu.close();
-    const t = activeTab();
-    if (!t || t.special || t.gone || !providers.length) return;
+    const doc = docNow();
+    if (!doc || !providers.length) return;
     const r = el("btn-share").getBoundingClientRect();
-    LVMenu.popup(r.left, r.bottom + 3, providers.map((p) => ({ label: p.name, run: () => open(t.doc, p.id), icon: p.icon })));
+    LVMenu.popup(r.left, r.bottom + 3, providers.map((p) => ({ label: p.name, run: () => open(doc, p.id), icon: p.icon })));
   });
 
   // "LocalSend로"·"메일로"·"슬랙으로" — 한글로 끝나면 받침(ㄹ 빼고)이 있을 때 "으로". 한글이 아니면 "로"(읽는 법을 알 수 없다)
@@ -345,12 +346,14 @@ const LVShare = (() => {
   });
 
   // 파일 메뉴 "공유 ▸" — 플러그인(아이콘·이름)마다 한 줄. 문서 탭이면 보내기로, 아니면 받기로 연다(받기를 못 하는 것은 흐림)
-  const docNow = () => { const t = activeTab(); return t && !t.special && !t.gone ? t.doc : null; };
+  // 지금 보고 있는 문서(없으면 null) — 앱이 init 으로 넣는다
+  let docNow = () => null;
+  const init = (o) => { if (o.currentDoc) docNow = o.currentDoc; };
   const openFor = (id) => open(docNow(), id, "send");
   function menuEntries() {
     const doc = docNow();
     return providers.map((p) => ({ label: p.name, run: () => openFor(p.id), disabled: !doc && !canRecv(p), icon: p.icon }));
   }
 
-  return { open, openFor, menuEntries, available: () => providers.length > 0 };
+  return { init, open, openFor, menuEntries, available: () => providers.length > 0 };
 })();

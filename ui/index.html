@@ -334,7 +334,7 @@ html[data-input=kbd] .seg button:focus-visible{box-shadow:0 0 0 3px var(--ring)}
   <div id="winbtns">
     <button class="bare" id="wmin" title="최소화"><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></button>
     <button class="bare" id="wmax" title="최대화"><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9"/></svg></button>
-    <button class="bare" id="wclose" title="닫기 (Ctrl+Q)"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10"/></svg></button>
+    <button class="bare" id="wclose" data-tip="닫기" data-cmd="quit"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10"/></svg></button>
   </div>
 </div>
 <div id="menupop" hidden></div>
@@ -352,11 +352,11 @@ html[data-input=kbd] .seg button:focus-visible{box-shadow:0 0 0 3px var(--ring)}
   </div>
   <div id="sgrip"></div>
   <div id="main">
-    <div id="tabwrap"><div id="tabin"><div class="tfade l" id="tfl" hidden title="왼쪽 탭"><button type="button" class="bare ib" tabindex="-1"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 4 6 8l4 4"/></svg></button></div><div id="tabs"></div><div class="tfade r" id="tfr" hidden title="오른쪽 탭"><button type="button" class="bare ib" tabindex="-1"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg></button></div></div><button class="bare ib" id="tabnew" title="새 문서 (Ctrl+N)"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg></button><button class="bare ib" id="tabmore" hidden title="열린 탭 목록 (Ctrl+Shift+A)"></button>
+    <div id="tabwrap"><div id="tabin"><div class="tfade l" id="tfl" hidden title="왼쪽 탭"><button type="button" class="bare ib" tabindex="-1"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 4 6 8l4 4"/></svg></button></div><div id="tabs"></div><div class="tfade r" id="tfr" hidden title="오른쪽 탭"><button type="button" class="bare ib" tabindex="-1"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg></button></div></div><button class="bare ib" id="tabnew" data-tip="새 문서" data-cmd="new_doc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg></button><button class="bare ib" id="tabmore" hidden data-tip="열린 탭 목록" data-cmd="tab_list"></button>
       <div id="tablist" hidden><input id="tlq" placeholder="열린 탭에서 찾기 — Enter 열기 · Esc 닫기" autocomplete="off"><div id="tlitems"></div></div></div>
     <div id="head"><div id="ptitle">문서를 고르세요</div>
-      <div id="acts" hidden><button class="bare ib" id="btn-edit" title="편집 (Ctrl+E)"><svg class="i i-edit" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13l.8-3.2L10.6 3 13 5.4l-6.8 6.8z"/></svg><svg class="i i-view" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8c1.8-3 4-4.5 6.5-4.5s4.7 1.5 6.5 4.5c-1.8 3-4 4.5-6.5 4.5S3.3 11 1.5 8z"/><circle cx="8" cy="8" r="1.8"/></svg></button><button class="bare ib" id="btn-save" title="저장 (Ctrl+S)" hidden><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.8h7.6L13 5.2v8H3z"/><path d="M5.6 2.8v3h4.2"/></svg></button><button class="bare ib" data-how="folder" title="담긴 폴더를 파일 관리자로 (Ctrl+Shift+O)"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5h4l1.5 1.5H14v7.5H2z"/></svg></button><button class="bare ib" id="btn-openwith" title="VS Code·기본 브라우저로 열기 (Ctrl+Shift+E / Ctrl+Shift+B)"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 8 8M12 9.5v4H2.5V4h4"/></svg><svg class="chev" viewBox="0 0 10 6" width="8" height="5"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button class="bare ib" id="btn-share" hidden title="공유 (Ctrl+Shift+S)"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><circle cx="12" cy="3.5" r="1.8"/><circle cx="4" cy="8" r="1.8"/><circle cx="12" cy="12.5" r="1.8"/><path d="M5.6 7.1 10.4 4.4M5.6 8.9l4.8 2.7"/></svg><svg class="chev" viewBox="0 0 10 6" width="8" height="5"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div></div>
-    <div id="findbar" hidden><input id="fq" placeholder="문서에서 찾기 (Enter 다음 · Shift+Enter 이전 · Esc 닫기)" autocomplete="off" spellcheck="false"><span id="fcount"></span><button class="bare ib" id="fprev" title="이전 (Shift+F3)"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 10 4-4 4 4"/></svg></button><button class="bare ib" id="fnext" title="다음 (F3)"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button><button class="bare ib" id="fclose" title="닫기 (Esc)"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>
+      <div id="acts" hidden><button class="bare ib" id="btn-edit"><svg class="i i-edit" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13l.8-3.2L10.6 3 13 5.4l-6.8 6.8z"/></svg><svg class="i i-view" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8c1.8-3 4-4.5 6.5-4.5s4.7 1.5 6.5 4.5c-1.8 3-4 4.5-6.5 4.5S3.3 11 1.5 8z"/><circle cx="8" cy="8" r="1.8"/></svg></button><button class="bare ib" id="btn-save" data-tip="저장" data-cmd="save" hidden><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.8h7.6L13 5.2v8H3z"/><path d="M5.6 2.8v3h4.2"/></svg></button><button class="bare ib" data-how="folder" data-tip="담긴 폴더를 파일 관리자로" data-cmd="open_folder"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5h4l1.5 1.5H14v7.5H2z"/></svg></button><button class="bare ib" id="btn-openwith" data-tip="VS Code·기본 브라우저로 열기" data-cmd="open_code open_browser"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 8 8M12 9.5v4H2.5V4h4"/></svg><svg class="chev" viewBox="0 0 10 6" width="8" height="5"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button class="bare ib" id="btn-share" hidden data-tip="공유" data-cmd="share"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><circle cx="12" cy="3.5" r="1.8"/><circle cx="4" cy="8" r="1.8"/><circle cx="12" cy="12.5" r="1.8"/><path d="M5.6 7.1 10.4 4.4M5.6 8.9l4.8 2.7"/></svg><svg class="chev" viewBox="0 0 10 6" width="8" height="5"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div></div>
+    <div id="findbar" hidden><input id="fq" placeholder="문서에서 찾기 (Enter 다음 · Shift+Enter 이전 · Esc 닫기)" autocomplete="off" spellcheck="false"><span id="fcount"></span><button class="bare ib" id="fprev" data-tip="이전" data-cmd="find_prev"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 10 4-4 4 4"/></svg></button><button class="bare ib" id="fnext" data-tip="다음" data-cmd="find_next"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button><button class="bare ib" id="fclose" title="닫기 (Esc)"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>
     <div id="frames"><div id="empty">왼쪽 목록에서 문서를 고르면 탭으로 열립니다 · 새 문서는 Ctrl+N</div></div>
   </div>
 </div>
@@ -427,6 +427,7 @@ html[data-input=kbd] .seg button:focus-visible{box-shadow:0 0 0 3px var(--ring)}
 <!-- 명령 팔레트(Ctrl+Shift+P) -->
 <div id="palette" hidden><input id="pq" type="text" autocomplete="off" spellcheck="false"><div id="palitems"></div></div>
 <script src="i18n.js"></script>
+<script src="util.js"></script>
 <script src="path.js"></script>
 <script src="webview.js"></script>
 <script src="controls.js"></script>
@@ -434,7 +435,7 @@ html[data-input=kbd] .seg button:focus-visible{box-shadow:0 0 0 3px var(--ring)}
 <script src="keys.js"></script>
 <script src="plugins.js"></script>
 <script src="menu.js"></script>
-<script src="app.js"></script>
 <script src="share.js"></script>
 <script src="pluginform.js"></script>
+<script src="app.js"></script>
 </body></html>

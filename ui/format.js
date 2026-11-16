@@ -28,6 +28,10 @@
     ["hr", I('<path d="M2 8h12"/>'), "구분선"],
   ];
 
+  // 앱이 넣는 고리 — pickImage(ta): 그림 고르기 창을 띄워 넣는다(파일 복사·경로 계산은 앱 일)
+  const hooks = {};
+  const init = (o) => Object.assign(hooks, o);
+
   // ── 선택 영역 다루기 ──
   function replace(ta, start, end, text, selStart, selEnd) {
     ta.focus();
@@ -100,7 +104,7 @@
       block(ta, t, [2, 2 + h[0].length]);
     },
     hr: (ta) => block(ta, "---"),
-    image: (ta) => window.lvPickImage?.(ta),
+    image: (ta) => hooks.pickImage?.(ta),
   };
   // 제목: 같은 단계면 떼고, 다른 단계면 바꾼다
   function heading(ta, n) {
@@ -139,7 +143,7 @@
       block(ta, t, [18, 18 + h[0].length]);
     },
     hr: (ta) => block(ta, "<hr>"),
-    image: (ta) => window.lvPickImage?.(ta),
+    image: (ta) => hooks.pickImage?.(ta),
   };
   function wrapLine(ta, name) {
     const [a, b] = lineRange(ta);
@@ -251,5 +255,5 @@
   // 서식 항목(되돌리기·다시 하기 제외) — 편집기 오른쪽 클릭 메뉴의 '서식' 하위 항목. [동작, 설명(원문), 단축키] 또는 "|"
   const formatItems = () => TOOLS.filter((x) => x === "|" || (x[0] !== "undo" && x[0] !== "redo")).map((x) => (x === "|" ? x : [x[0], x[2], x[3] || ""]))
     .filter((x, i, a) => !(x === "|" && (i === 0 || a[i - 1] === "|")));
-  window.EditFormat = { toolbarHtml, apply, history, insertImages, formatItems };
+  window.EditFormat = { init, toolbarHtml, apply, history, insertImages, formatItems };
 })();

@@ -2,7 +2,6 @@
 // 화면 핸들은 플러그인에 주지 않는다: 열기·바꾸기·닫기는 알림(ui/form.open·ui/update·ui/close)으로 오고,
 // 단추를 누르면 본체(plugin_form_action)가 값을 검사해 플러그인에 ui/action 으로 알린다. 설계: docs/plugins.md "양식"
 (() => {
-  const { invoke } = window.__TAURI__.core;
   const $ = (id) => document.getElementById(id);
   const escH = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const T = (t) => LVControls.text(t);
