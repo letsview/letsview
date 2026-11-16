@@ -176,16 +176,16 @@ const LVShare = (() => {
   });
   el("dlg-share").addEventListener("cancel", (e) => { e.preventDefault(); el("sh-close").click(); }); // Esc = 닫기(보내는 중이면 취소)
 
-  // 문서 머리 '공유 ▾' — 버튼 아래에 제공자(아이콘·이름)를 펼친다(다시 누르면 닫기). openCtx·activeTab 은 app.js
+  // 문서 머리 '공유 ▾' — 버튼 아래에 제공자(아이콘·이름)를 펼친다(다시 누르면 닫기). LVMenu 는 menu.js, activeTab 은 app.js
   el("btn-share").addEventListener("mousedown", (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
-    if (ctxItems) return closeCtx();
+    if (LVMenu.isOpen()) return void LVMenu.close();
     const t = activeTab();
     if (!t || t.special || t.gone || !providers.length) return;
     const r = el("btn-share").getBoundingClientRect();
-    openCtx(r.left, r.bottom + 3, providers.map((p) => [p.name, "", () => open(t.doc, p.id), false, undefined, p.icon]));
+    LVMenu.popup(r.left, r.bottom + 3, providers.map((p) => ({ label: p.name, run: () => open(t.doc, p.id), icon: p.icon })));
   });
 
   // "LocalSend로"·"메일로"·"슬랙으로" — 한글로 끝나면 받침(ㄹ 빼고)이 있을 때 "으로". 한글이 아니면 "로"(읽는 법을 알 수 없다)
