@@ -1642,6 +1642,7 @@ function setWatch(state) {
   const [cls, txt] = state === "ok" ? ["ok", tx("실시간 감시 중")] : state === "starting" ? ["", tx("감시 시작 중")] : ["bad", tx("감시 안 됨")];
   el.innerHTML = `<span class="dot ${cls}"></span>${txt}`;
   el.title = state.startsWith("error") ? tMsg(state) : tx("문서 폴더의 HTML·MD 변화를 감시해 목록을 바로 갱신");
+  el.hidden = state === "ok" || state === "starting"; // 잘 될 때는 보이지 않는다 — 감시가 안 될 때(목록이 저절로 안 바뀜)만 알린다
 }
 
 // ── 데이터 ─────────────────────────────────────────────────────────────────

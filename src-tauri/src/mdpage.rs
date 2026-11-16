@@ -73,19 +73,22 @@ try{katex.render(el.textContent,el,{displayMode:el.classList.contains('math-disp
 });};__lvKatex(document);</script>"####;
 
 /// 코드 색칠 모양·복사 단추
-const HLJS_HEAD: &str = r####"<link rel="stylesheet" href="@@ORIGIN@@/vendor/hljs/github.min.css"><style>pre{position:relative}pre code.hljs{background:transparent;padding:0}
+const HLJS_HEAD: &str = r####"<link rel="stylesheet" href="@@ORIGIN@@/vendor/hljs/github.min.css"><style>.lv-pre{position:relative}pre code.hljs{background:transparent;padding:0}
 .lv-copy{position:absolute;top:6px;right:6px;padding:2px 8px;font:12px system-ui,sans-serif;color:#5d6773;background:#fff;border:1px solid #d9dee5;border-radius:5px;cursor:pointer;opacity:0;transition:opacity .12s}
-pre:hover .lv-copy,.lv-copy:focus{opacity:1}.lv-copy:hover{color:#1d232b;border-color:#1d6fd1}</style>"####;
+.lv-pre:hover .lv-copy,.lv-copy:focus{opacity:1}.lv-copy:hover{color:#1d232b;border-color:#1d6fd1}</style>"####;
 
-/// 코드 색칠·복사 단추(@@AUTO@@·"@@L_COPY@@")
+/// 코드 색칠·복사 단추(@@AUTO@@·"@@L_COPY@@") — 단추는 pre 밖 감싸개(.lv-pre)에 붙인다:
+/// pre 는 가로로 스크롤되므로 그 안에 두면 스크롤할 때 단추가 함께 밀려간다(11-16). 다시 불려도 감싸개가 있으면 건너뛴다
 const HLJS_RUN: &str = r####"<script src="@@ORIGIN@@/vendor/hljs/highlight.min.js"></script><script>(function(){
 var auto=@@AUTO@@,label="@@L_COPY@@";
 window.__lvHljs=function(root){root.querySelectorAll('pre > code').forEach(function(c){
 if(c.classList.contains('language-mermaid'))return;
 var m=/language-([\w+#.-]+)/.exec(c.className);
 if(window.hljs){if(m){if(hljs.getLanguage(m[1]))hljs.highlightElement(c);}else if(auto){hljs.highlightElement(c);}}
+var pre=c.parentNode;if(pre.parentNode&&pre.parentNode.classList&&pre.parentNode.classList.contains('lv-pre'))return;
+var w=document.createElement('div');w.className='lv-pre';pre.parentNode.insertBefore(w,pre);w.appendChild(pre);
 var b=document.createElement('button');b.className='lv-copy';b.type='button';b.textContent=label;
-b.onclick=function(){parent.postMessage({lvCopy:c.textContent},'*');};c.parentNode.appendChild(b);
+b.onclick=function(){parent.postMessage({lvCopy:c.textContent},'*');};w.appendChild(b);
 });};__lvHljs(document);})();</script>"####;
 
 /// 그림 누르면 앱에 크게 보기 요청
