@@ -158,6 +158,8 @@
     "링크 주소 복사": "Copy link address", "링크 주소 복사됨": "Link address copied",
     "그림을 새 탭으로 열기": "Open image in new tab", "그림 경로 복사": "Copy image path", "그림 경로 복사됨": "Image path copied",
     "원본 크기 / 화면 맞춤": "Actual size / fit", "복사": "Copy", "모두 선택": "Select all",
+    "잘라내기": "Cut", "붙여넣기": "Paste", "삭제": "Delete", "서식": "Format",
+    "클립보드를 읽을 수 없습니다 — Ctrl+V 로 붙여 넣으세요": "Cannot read the clipboard — paste with Ctrl+V", "클립보드에 글이 없습니다 — 그림은 Ctrl+V 로 붙여 넣으세요": "No text on the clipboard — paste images with Ctrl+V",
     "'{s}' 문서에서 찾기": "Find '{s}' in document", "'{s}' 목록에서 검색": "Search list for '{s}'", "'{s}' 웹에서 검색": "Search the web for '{s}'", "문서에서 찾기": "Find in document",
     "확대": "Zoom in", "축소": "Zoom out", "원래 크기": "Actual size",
     // 메뉴바

@@ -2042,6 +2042,53 @@ function tabMenuItems(t) {
     [tx("오른쪽으로 옮기기"), "", () => moveTab(t, 1), i === TABS.length - 1],
   ];
 }
+// ── 편집기(원문) 오른쪽 클릭 메뉴 — 엔진 기본 메뉴(Undo·Cut·Paste·Input Methods…)는 앱 모양·언어와 따로 놀아 앱 메뉴로 바꾼다 ──
+// 고친 내용은 모두 insertText·delete 편집 명령으로 넣어 입력 이벤트(되돌리기 기록·미리보기·저장 안 됨 표시)를 그대로 탄다
+document.addEventListener("contextmenu", (e) => {
+  const c = edCtx(e.target);
+  if (!c || e.target !== c.ta) return;
+  e.preventDefault();
+  openCtx(e.clientX, e.clientY, editorMenuItems(c.t, c.ta));
+});
+async function readClipboard() {
+  try {
+    const s = await invoke("clipboard_text");
+    if (s != null) return s;
+  } catch {}
+  return navigator.clipboard.readText(); // 리눅스 밖(웹뷰가 허락하는 엔진)
+}
+function editorMenuItems(t, ta) {
+  const H = t.ed.hist;
+  const a = ta.selectionStart, b = ta.selectionEnd;
+  const sel = ta.value.slice(a, b);
+  const one = sel.trim().replace(/\s+/g, " ");
+  const short = one.length > 18 ? one.slice(0, 18) + "…" : one;
+  // 메뉴를 여는 동안 선택이 바뀌지 않았어도, 실행 전에 초점·선택을 되돌려 놓는다
+  const at = (fn) => () => { ta.focus(); ta.setSelectionRange(a, b); fn(); };
+  const fmt = EditFormat.formatItems().map((x) => (x === "|" ? "-" : [tx(x[1]), x[2], at(() => EditFormat.apply(ta, t.doc.kind, x[0]))]));
+  return [
+    [tx("되돌리기"), "Ctrl+Z", () => { ta.focus(); H?.undo(); }, !H || H.i <= 0],
+    [tx("다시 하기"), "Ctrl+Shift+Z", () => { ta.focus(); H?.redo(); }, !H || H.i >= H.stack.length - 1],
+    "-",
+    [tx("잘라내기"), "Ctrl+X", async () => { await copyText(sel); at(() => document.execCommand("delete"))(); }, !sel],
+    [tx("복사"), "Ctrl+C", async () => { await copyText(sel); at(() => {})(); }, !sel],
+    [tx("붙여넣기"), "Ctrl+V", async () => {
+      let text;
+      try { text = await readClipboard(); } catch { return toast(tx("클립보드를 읽을 수 없습니다 — Ctrl+V 로 붙여 넣으세요")); }
+      if (!text) return toast(tx("클립보드에 글이 없습니다 — 그림은 Ctrl+V 로 붙여 넣으세요"));
+      at(() => document.execCommand("insertText", false, text))();
+    }],
+    [tx("삭제"), "Delete", at(() => document.execCommand("delete")), !sel],
+    "-",
+    [tx("모두 선택"), "Ctrl+A", () => { ta.focus(); ta.select(); }, !ta.value],
+    "-",
+    [tx("서식"), "", null, false, fmt],
+    ...(one && one.length <= 200 ? ["-",
+      [tx("'{s}' 목록에서 검색", { s: short }), "", () => { if ($("side").hidden) toggleSide(); $("q").value = one; onQuery(); }],
+      [tx("'{s}' 웹에서 검색", { s: short }), "", () => webSearch(one)],
+    ] : []),
+  ];
+}
 // ── 본문(문서) 오른쪽 클릭 메뉴 — 문서에 넣은 스크립트가 누른 자리·선택 글자·링크·그림을 알려 준다 ──
 // (PDF 는 내장 뷰어라 스크립트를 넣을 수 없어 뷰어 자체 메뉴가 뜬다)
 const rdocPath = (u) => (LVPath.isDocUrl(u) ? LVPath.fromUrl(u) : null);
@@ -2445,7 +2492,7 @@ async function copyText(text, msg) {
     document.execCommand("copy");
     ta.remove();
   }
-  toast(msg);
+  if (msg) toast(msg);
 }
 // ── 목록 폭 조절: 경계 손잡이를 끌어 바꾸고 이 PC 에 기억한다(더블클릭 = 기본 380px) ──
 const SIDE_W0 = 380;

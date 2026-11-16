@@ -9,11 +9,13 @@
 //! | [`tools`] | 보조 프로그램(pdftotext) 찾기·실행 | PATH | PATH | PATH + PATHEXT |
 //! | [`fonts`] | 설치된 글꼴 가족 이름 | fontdb(fontconfig 설정의 폴더) | fontdb | fontdb |
 //! | [`memory`] | 앱(본체 + 웹뷰 자식) 메모리 | /proc PSS | 미지원(빈 목록) | 미지원(빈 목록) |
+//! | [`clipboard`] | 클립보드 글 읽기(편집기 메뉴 붙여넣기) | GTK 클립보드 | 미지원(화면이 읽음) | 미지원(화면이 읽음) |
 //! | [`window`] | 창 앞으로, 입력기 조합 표시 | GTK·X11·WebKitGTK | 일반 API | 일반 API |
 //! | [`webview_engine`] | 웹뷰 엔진 이름(화면의 엔진 특성 표 ui/webview.js 가 쓴다) | webkitgtk | wkwebview | webview2 |
 //!
 //! 경로 규칙: **절대 경로는 OS 고유 형식 그대로**(화면에 넘길 때도), **문서 폴더 기준 상대 경로는 항상 `/`**.
 
+pub mod clipboard;
 pub mod fonts;
 pub mod launch;
 pub mod memory;

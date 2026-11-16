@@ -1103,6 +1103,12 @@ fn copy_asset(doc: String, src: String) -> Result<String, String> {
     put_asset(&doc, &name, &data)
 }
 
+/// 클립보드의 글(편집기 메뉴 '붙여넣기'). 이 OS 에서 못 읽으면 None — 화면이 navigator.clipboard 로 읽는다
+#[tauri::command]
+async fn clipboard_text(app: tauri::AppHandle) -> Option<String> {
+    platform::clipboard::read_text(&app)
+}
+
 /// 편집기용 원문
 #[tauri::command]
 fn read_text(path: String) -> Result<String, String> {
@@ -2287,7 +2293,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             list_docs, search, render_md, save_asset, copy_asset, export_file, find_js, render_md_text, open_with, initial_path, platform_info, watch_status,
-            read_text, write_text, create_doc, discard_blank, move_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, doc_assets, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts, external_doc, app_info, suggest_name, docs_at, sync_ui_state, md_page,
+            read_text, write_text, create_doc, discard_blank, move_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, doc_assets, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts, clipboard_text, external_doc, app_info, suggest_name, docs_at, sync_ui_state, md_page,
             plugins_list, plugins_rescan, plugin_set_enabled, plugin_settings_get, plugin_settings_set, plugin_command, plugin_form_action, plugins_emit, classify_paths, plugins_open_dir, plugin_providers, plugin_call, share_bundle, share_send, share_receive_start, share_receive_stop, share_incoming_answer
         ])
         .build(tauri::generate_context!())

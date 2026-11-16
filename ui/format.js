@@ -248,5 +248,8 @@
     if (ta._hist) ta._hist.nextKind = "fmt";
     block(ta, items.map(one).join("\n\n"));
   }
-  window.EditFormat = { toolbarHtml, apply, history, insertImages };
+  // 서식 항목(되돌리기·다시 하기 제외) — 편집기 오른쪽 클릭 메뉴의 '서식' 하위 항목. [동작, 설명(원문), 단축키] 또는 "|"
+  const formatItems = () => TOOLS.filter((x) => x === "|" || (x[0] !== "undo" && x[0] !== "redo")).map((x) => (x === "|" ? x : [x[0], x[2], x[3] || ""]))
+    .filter((x, i, a) => !(x === "|" && (i === 0 || a[i - 1] === "|")));
+  window.EditFormat = { toolbarHtml, apply, history, insertImages, formatItems };
 })();
