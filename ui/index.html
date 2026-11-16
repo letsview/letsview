@@ -159,6 +159,9 @@ dialog[open]::backdrop{animation:lvfade .16s ease-out}
 dialog h3{margin:0 0 10px} dialog table{border-collapse:collapse;font-size:13px} dialog td{padding:3px 12px 3px 0}
 dialog kbd{font-family:ui-monospace,monospace;font-size:12px;border:1px solid var(--line);border-radius:4px;padding:0 5px;background:var(--card)}
 dialog form button{margin-top:12px}
+#dlg-keys{width:min(880px,94vw)} #keys-tbl{columns:2 300px;column-gap:28px}
+#keys-tbl table{break-inside:avoid;width:100%} #keys-tbl table+table{margin-top:12px} #keys-tbl th{text-align:left;font-size:12px;color:var(--mut);font-weight:600;padding:4px 0 3px;border-bottom:1px solid var(--line)}
+#keys-tbl td{line-height:1.6;padding-top:2px;padding-bottom:2px} #keys-tbl td:last-child{text-align:right;white-space:nowrap;padding-right:0;color:var(--mut)} #keys-tbl kbd{color:var(--fg)}
 .ed{position:absolute;inset:0;display:flex;background:var(--bg)}
 .ed .edl{flex:1;min-width:0;display:flex;flex-direction:column;border-right:1px solid var(--line)}
 /* 서식 도구 막대 */
@@ -367,7 +370,7 @@ html[data-input=kbd] .seg button:focus-visible{box-shadow:0 0 0 3px var(--ring)}
   <span id="st-sync" hidden></span>
   <span id="st-mem" title="앱 메모리"></span>
 </div>
-<dialog id="dlg-keys"><h3>단축키</h3><table id="keys-tbl"></table><form method="dialog"><button>닫기</button></form></dialog>
+<dialog id="dlg-keys"><h3>단축키</h3><div id="keys-tbl"></div><form method="dialog"><button>닫기</button></form></dialog>
 <dialog id="dlg-about"><h3>LetsView</h3><p>Let's view — 문서 폴더의 HTML·Markdown 문서를 찾고 보고 고치는 앱.</p><p id="about-ver" style="color:var(--mut);font-size:12px;margin-top:-6px"></p><p id="about-path" style="color:var(--mut);font-size:12px"></p><form method="dialog"><button>닫기</button></form></dialog>
 <dialog id="dlg-new"><h3 id="new-h">새 문서</h3>
   <label>문서 폴더</label><select id="new-root"></select>

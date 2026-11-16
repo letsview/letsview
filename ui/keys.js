@@ -36,6 +36,10 @@ const LVKeys = (() => {
   function has(scope, accel) {
     return !!maps[scope]?.has(accel);
   }
+  // 그 범위의 [단축키, 동작 이름] 목록(묶은 순서) — 단축키 표(F1)용
+  function list(scope) {
+    return [...(maps[scope] || [])];
+  }
   function provide(scope, impl) {
     impls[scope] = impl;
   }
@@ -83,5 +87,5 @@ const LVKeys = (() => {
   }, true);
   addEventListener("pointerdown", () => { document.documentElement.dataset.input = "mouse"; }, true);
 
-  return { accelOf, bind, unbind, has, provide, run, install };
+  return { accelOf, bind, unbind, has, list, provide, run, install };
 })();

@@ -172,16 +172,12 @@
     "문서 폴더 밖이거나 목록에 넣지 않는 파일이라 열 수 없습니다: {p}": "Cannot open — outside the document folders or not a listed format: {p}",
     "Let's view — 문서 폴더의 HTML·Markdown 문서를 찾고 보고 고치는 앱.": "Let's view — find, view and edit the HTML and Markdown documents in your folders.",
  "웹뷰 {e}": "Webview {e}", "엔진 우회: {t}": "engine workarounds: {t}", "'{q}' 첫 일치 {p}쪽으로 열었습니다": "Opened at the first match of '{q}' (page {p})",
-    // 단축키 표
-    "문서 목록 검색(제목·경로·본문) · Esc 지우기": "Search the list (title, path, content) · Esc to clear",
-    "열린 문서 안에서 찾기 · F3 / Shift+F3 다음·이전": "Find in the open document · F3 / Shift+F3 next/previous",
-    "(검색창에서) 첫 결과 열기": "(In the search box) open the first result",
-    "탭 닫기 · Ctrl+Shift+W 모든 탭 닫기 · Ctrl+Shift+T 닫은 탭 다시 열기 · 탭 오른쪽 클릭 = 탭 메뉴": "Close tab · Ctrl+Shift+W close all · Ctrl+Shift+T reopen closed · right-click a tab for the tab menu",
-    "다음 · 이전 탭 · 탭 막대 위 마우스 휠로 넘기기": "Next / previous tab · mouse wheel over the tab bar scrolls",
-    "열린 탭 목록(찾기·닫기)": "Open tabs list (find, close)", "문서 다시 불러오기 · 목록 다시 읽기": "Reload document · rescan list",
-    "폴더 · VS Code · 브라우저로 열기": "Open in folder · VS Code · browser", "확대 · 축소 · 원래 크기": "Zoom in · out · actual size",
-    "편집 / 보기 전환 · 저장": "Toggle edit / view · save", "설정 탭": "Settings tab", "메뉴바 열기(방향키로 이동)": "Open the menu bar (arrow keys to move)",
-    "가운데 클릭": "Middle click",
+    // 단축키 표(F1)
+    "들여쓰기 (공백)": "Indent (spaces)", "고른 글자를 코드로 감싸기 (Markdown)": "Wrap the selection as code (Markdown)",
+    "목록 검색 (입력칸 밖에서)": "Search the list (outside input boxes)", "(검색창에서) 첫 결과 열기": "(In the search box) open the first result",
+    "검색어 지우기 · 찾기 막대·팔레트·메뉴 닫기": "Clear the search · close the find bar, palette or menu", "메뉴바 열기(방향키로 이동)": "Open the menu bar (arrow keys to move)",
+    "가운데 클릭": "Middle click", "탭 넘기기": "Switch tabs", "탭 막대 위 마우스 휠": "Mouse wheel over the tab bar",
+    "탭·목록·문서 메뉴": "Tab, list and document menus", "오른쪽 클릭": "Right click", "편집기": "Editor", "그 밖": "Other",
   };
   // 백엔드 메시지 틀 — {x} 는 아무 글자
   const MSG_EN = {

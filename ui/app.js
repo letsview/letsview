@@ -1255,28 +1255,37 @@ function openSettings() {
 
 // 설정을 화면에 반영(테마·편집기)
 // 단축키 표 — 언어마다 다시 그린다(설명 안의 키 이름은 <kbd> 로)
-const KEYS = [
-  ["Ctrl+K /", "문서 목록 검색(제목·경로·본문) · Esc 지우기"],
-  ["Ctrl+F", "열린 문서 안에서 찾기 · F3 / Shift+F3 다음·이전"],
+// ── 단축키 표(F1) — 명령 등록부(메뉴바 순서)·편집기 키 표에서 만든다. 단축키를 바꾸면 여기도 따라 바뀐다 ──
+// 명령이 아닌 키(검색창 Enter·가운데 클릭 등)만 아래 KEYS_OTHER 에 적는다
+const KEYS_EDITOR = { undo: "되돌리기", redo: "다시 하기", bold: "굵게", italic: "기울임", indent: "들여쓰기 (공백)", wrapCode: "고른 글자를 코드로 감싸기 (Markdown)" };
+const KEYS_OTHER = [ // [키(공백으로 나눔) 또는 "", 설명, 키 대신 보일 글]
+  ["/", "목록 검색 (입력칸 밖에서)"],
   ["Enter", "(검색창에서) 첫 결과 열기"],
-  ["Ctrl+W", "탭 닫기 · Ctrl+Shift+W 모든 탭 닫기 · Ctrl+Shift+T 닫은 탭 다시 열기 · 탭 오른쪽 클릭 = 탭 메뉴"],
-  ["Ctrl+PgDn Ctrl+PgUp", "다음 · 이전 탭 · 탭 막대 위 마우스 휠로 넘기기"],
-  ["Ctrl+Shift+A", "열린 탭 목록(찾기·닫기)"],
-  ["Ctrl+B", "목록 보이기/숨기기"],
-  ["Ctrl+R F5", "문서 다시 불러오기 · 목록 다시 읽기"],
-  ["Ctrl+Shift+O/E/B", "폴더 · VS Code · 브라우저로 열기"],
-  ["Ctrl+Shift+C", "문서 경로 복사"],
-  ["Ctrl+= Ctrl+- Ctrl+0", "확대 · 축소 · 원래 크기"],
-  ["Ctrl+N", "새 문서 바로 시작(이름·위치는 나중에 F2) · Ctrl+Shift+N 이름·위치 먼저 정하기"],
-  ["Ctrl+E Ctrl+S", "편집 / 보기 전환 · 저장"],
-  ["Ctrl+,", "설정 탭"],
+  ["Esc", "검색어 지우기 · 찾기 막대·팔레트·메뉴 닫기"],
   ["Alt F10", "메뉴바 열기(방향키로 이동)"],
   ["", "탭 닫기", "가운데 클릭"],
+  ["", "탭 넘기기", "탭 막대 위 마우스 휠"],
+  ["", "탭·목록·문서 메뉴", "오른쪽 클릭"],
 ];
 function renderKeys() {
-  const kbd = (s) => esc(s).replace(/(Ctrl\+Shift\+[A-Z]|Ctrl\+[A-Z,=0-]|Shift\+F3|F3|Esc)/g, "<kbd>$1</kbd>");
-  $("keys-tbl").innerHTML = KEYS.map(([k, d, label]) =>
-    `<tr><td>${label ? esc(tx(label)) : k.split(" ").map((x) => `<kbd>${esc(x)}</kbd>`).join(" ")}</td><td>${kbd(tx(d))}</td></tr>`).join("");
+  const kb = (keys) => keys.map((k) => `<kbd>${esc(k)}</kbd>`).join(" ");
+  const sec = (title, rows) => (rows.length ? `<table><tr><th colspan="2">${esc(title)}</th></tr>${rows.join("")}</table>` : "");
+  const row = (keys, label) => `<tr><td>${esc(label)}</td><td>${keys}</td></tr>`; // 메뉴처럼 이름 왼쪽·키 오른쪽
+  const seen = new Set();
+  const cmdRow = (id) => {
+    const c = CMDS.get(id);
+    if (!c || seen.has(id)) return null;
+    seen.add(id);
+    return c.accel && !c.hidden?.() ? row(kb([c.accel, ...(c.keys || [])]), cmdLabel(c)) : null;
+  };
+  const ids = (e) => (e === "-" ? [] : typeof e === "string" ? [e] : e.children);
+  const parts = MENUS.filter((m) => Array.isArray(m[1])).map(([t, items]) => sec(tx(t), items.flatMap(ids).map(cmdRow).filter(Boolean)));
+  parts.push(sec(tx("도구"), [...CMDS.keys()].map(cmdRow).filter(Boolean))); // 메뉴바 표에 없는 명령 = 플러그인 명령
+  const ed = new Map();
+  for (const [a, act] of LVKeys.list("editor")) ed.set(act, [...(ed.get(act) || []), a]);
+  parts.push(sec(tx("편집기"), [...ed].map(([act, keys]) => row(kb(keys), tx(KEYS_EDITOR[act] || act)))));
+  parts.push(sec(tx("그 밖"), KEYS_OTHER.map(([k, d, alt]) => row(alt ? esc(tx(alt)) : kb(k.split(" ")), tx(d)))));
+  $("keys-tbl").innerHTML = parts.join("");
 }
 // 언어가 바뀌면 화면 전체를 다시 그린다
 function applyLang() {
@@ -2454,7 +2463,7 @@ cmd("open_code", { label: "VS Code", accel: "Ctrl+Shift+E", run: () => openWith(
 cmd("open_browser", { label: "기본 브라우저", accel: "Ctrl+Shift+B", run: () => openWith("browser"), needsDoc: true });
 cmd("reload_tab", { label: "문서 다시 불러오기", accel: "Ctrl+R", run: () => { const t = activeTab(); if (t && t.mode === "view") load(t, true); }, needsDoc: true });
 // 도움말
-cmd("shortcuts", { label: "단축키", accel: "F1", run: () => { renderKeys(); $("dlg-keys").showModal(); } });
+cmd("shortcuts", { label: "단축키", accel: "F1", run: () => { renderKeys(); $("dlg-keys").showModal(); requestAnimationFrame(() => { $("dlg-keys").scrollTop = 0; }); } }); // 닫기 단추로 초점이 가며 아래로 굴러간 것을 맨 위로
 cmd("about", { label: "LetsView 정보", run: () => { showVersion(); $("about-path").textContent = tx("문서 폴더: {p}", { p: enabledRoots().map((r) => `${r.name}(${tilde(r.path)})`).join(", ") }); $("dlg-about").showModal(); } });
 async function doZoom(action) {
   ZOOM = await invoke("zoom", { action });
