@@ -114,7 +114,7 @@ export const I18N = (() => {
     "목록에 넣을 형식": "Formats to list", "끈 형식은 목록·검색에서 빠진다": "Unchecked formats are left out of the list and search",
     "이미지 (png·jpg·gif·svg·webp)": "Images (png·jpg·gif·svg·webp)",
     "최대 크기 (MB)": "Max size (MB)", "이보다 큰 파일은 목록에서 뺀다(1–500). PDF 는 아래 값": "Larger files are left out (1–500). PDFs use the value below",
-    "PDF 최대 크기 (MB)": "Max PDF size (MB)", "목록 정렬": "List order", "검색어가 없을 때": "When there is no search", "최신순": "Newest first", "제목순": "By title",
+    "PDF 최대 크기 (MB)": "Max PDF size (MB)", "목록 정렬": "List order", "검색어가 없을 때": "When there is no search", "검색어가 없을 때. 폴더 구조에서는 폴더도 — 최신순이면 안의 가장 최근 문서 기준": "When there is no search. In folder view this orders folders too — newest first uses the most recent document inside", "최신순": "Newest first", "제목순": "By title",
     "글꼴 크기 (px)": "Font size (px)", "탭 크기 (칸)": "Tab size (spaces)", "Tab 키로 넣는 공백 수": "Spaces inserted by the Tab key",
     "목록 글꼴": "List font", "왼쪽 문서 목록. 비우면 앱 기본 글꼴": "The document list on the left. Leave empty for the app's default font",
     "목록 글꼴 크기 (px)": "List font size (px)", "제목 줄 기준(10–24). 경로·요약 줄은 비율대로 따라간다": "Size of the title line (10–24). Path and snippet lines scale with it",

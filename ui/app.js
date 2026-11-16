@@ -185,11 +185,12 @@ function renderListInner() {
   renderStatus();
 }
 // ── 폴더 구조 보기(설정 list_view = tree) — 문서 폴더 › 하위 폴더 › 문서. 폴더는 접고 편다(이 PC 에 기억) ──
-// 검색 중에는 맞는 문서가 든 폴더를 모두 펼쳐 보인다. 폴더가 먼저(이름순), 문서는 목록 정렬 그대로
+// 검색 중에는 맞는 문서가 든 폴더를 모두 펼쳐 보인다. 폴더가 먼저, 문서는 목록 정렬 그대로.
+// 폴더 순서: 검색어가 없고 목록 정렬이 최신순이면 그 안(하위 포함) 가장 최근 문서 시각순, 그 밖에는 이름순
 const TREE_SHUT = "lv.treeShut";
 const treeShut = () => new Set(Array.isArray(store.get(TREE_SHUT)) ? store.get(TREE_SHUT) : []);
 function treeHtml(rows, item, searching) {
-  const node = (name, key, dir) => ({ name, key, dir, dirs: new Map(), files: [], n: 0 });
+  const node = (name, key, dir) => ({ name, key, dir, dirs: new Map(), files: [], n: 0, t: 0 }); // t = 안의 가장 최근 수정 시각
   const roots = new Map();
   for (const d of rows) {
     if (!roots.has(d.root)) {
@@ -198,6 +199,7 @@ function treeHtml(rows, item, searching) {
     }
     let nd = roots.get(d.root);
     nd.n++;
+    nd.t = Math.max(nd.t, d.mtime);
     const sep = nd.dir.includes("\\") && !nd.dir.includes("/") ? "\\" : "/";
     const parts = d.rel.split("/");
     parts.pop();
@@ -205,13 +207,16 @@ function treeHtml(rows, item, searching) {
       if (!nd.dirs.has(p)) nd.dirs.set(p, node(p, nd.key + "/" + p, nd.dir + sep + p));
       nd = nd.dirs.get(p);
       nd.n++;
+      nd.t = Math.max(nd.t, d.mtime);
     }
     nd.files.push(d);
   }
   const shut = searching ? new Set() : treeShut();
+  const byName = (a, b) => a.name.localeCompare(b.name, "ko");
+  const order = !searching && CONF?.sort !== "name" ? (a, b) => b.t - a.t || byName(a, b) : byName;
   const out = [];
   const walk = (nd, depth) => {
-    for (const c of [...nd.dirs.values()].sort((a, b) => a.name.localeCompare(b.name, "ko"))) {
+    for (const c of [...nd.dirs.values()].sort(order)) {
       const closed = shut.has(c.key);
       out.push(`<div class="fd${closed ? " shut" : ""}" data-k="${esc(c.key)}" data-dir="${esc(c.dir)}" style="--d:${depth}" title="${esc(c.key)}"><svg class="tw" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 7 5l-3.5 3"/></svg>${FOLDER_IC}<span class="fn">${esc(c.name)}</span><span class="n">${c.n}</span></div>`);
       if (!closed) walk(c, depth + 1);
@@ -963,7 +968,7 @@ const FIELDS = [
     { k: "formats", t: "checks", l: "목록에 넣을 형식", h: "끈 형식은 목록·검색에서 빠진다", o: [["html", "HTML"], ["md", "Markdown"], ["pdf", "PDF"], ["image", "이미지 (png·jpg·gif·svg·webp)"]] },
     { k: "max_size_mb", t: "num", l: "최대 크기 (MB)", h: "이보다 큰 파일은 목록에서 뺀다(1–500). PDF 는 아래 값", min: 1, max: 500 },
     { k: "max_pdf_mb", t: "num", l: "PDF 최대 크기 (MB)", h: "1–2000", min: 1, max: 2000 },
-    { k: "sort", t: "sel", l: "목록 정렬", h: "검색어가 없을 때", o: [["mtime", "최신순"], ["name", "제목순"]] },
+    { k: "sort", t: "sel", l: "목록 정렬", h: "검색어가 없을 때. 폴더 구조에서는 폴더도 — 최신순이면 안의 가장 최근 문서 기준", o: [["mtime", "최신순"], ["name", "제목순"]] },
     { k: "list_view", t: "sel", l: "목록 보기", h: "폴더 구조는 폴더를 접고 편다. 검색 중에는 맞는 문서가 든 폴더를 모두 펼친다. 목록 위 단추로도 바꾼다", o: [["flat", "목록"], ["tree", "폴더 구조"]] },
   ]],
   ["편집", [
