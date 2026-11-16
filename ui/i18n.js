@@ -22,6 +22,7 @@
     "놓으면 열기": "Drop to open", "놓으면 그림 넣기": "Drop to insert images", "앞의 문서 {n}개만 열었습니다": "Opened only the first {n} documents",
     "이미 문서 폴더입니다: {p}": "Already a document folder: {p}", "'{p}' 를 문서 폴더로 추가할까요?": "Add '{p}' as a document folder?", "추가": "Add", "문서 폴더 추가": "Add document folder", "열 수 없는 형식: {n}": "Cannot open this type: {n}",
     "펴기": "Expand", "접기": "Collapse", "하위 폴더까지 모두 펴기": "Expand all inside", "하위 폴더까지 모두 접기": "Collapse all inside", "모두 펴기": "Expand all", "모두 접기": "Collapse all", "폴더 열기": "Open folder",
+    "코드 블록 줄바꿈": "Wrap code blocks", "Markdown 코드 블록의 긴 줄을 블록 폭에서 접어 보인다. 끄면 가로로 스크롤한다": "Wrap long lines in Markdown code blocks to the block width. Off = scroll sideways",
     "목록 보기": "List view", "폴더 구조": "Folders", "목록": "List", "폴더 구조로 보기": "Show as folders", "목록으로 보기": "Show as list",
     "폴더 구조는 폴더를 접고 편다. 검색 중에는 맞는 문서가 든 폴더를 모두 펼친다. 목록 위 단추로도 바꾼다": "Folders can be collapsed. While searching, folders with matches are expanded. The button above the list switches too",
     "받는 이벤트: {e}": "Events it receives: {e}",     "{name} 설정": "{name} settings", "기본값으로": "Reset to defaults",

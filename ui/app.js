@@ -608,7 +608,7 @@ let pvTimer = null;
 // 새 본문이 아직 안 불러온 라이브러리(수식·코드·도표)를 쓰기 시작하면 통째로 다시 만든다.
 function pvKey(t, html) {
   const need = (html.includes('class="language-mermaid"') ? "M" : "") + (hasMath(html) ? "K" : "") + (hasCode(html) ? "C" : "");
-  return { base: dirUrl(t.path), style: JSON.stringify([CONF?.body_font, CONF?.body_font_size, CONF?.code_autodetect, mdLabels()]), need };
+  return { base: dirUrl(t.path), style: JSON.stringify([CONF?.body_font, CONF?.body_font_size, CONF?.code_autodetect, CONF?.code_wrap, mdLabels()]), need };
 }
 function patchPreview(t, html) {
   const k = t.ed.pvKey, n = pvKey(t, html);
@@ -988,6 +988,7 @@ const FIELDS = [
     { k: "theme", t: "sel", l: "테마", o: [["system", "시스템 설정 따르기"], ["light", "밝게"], ["dark", "어둡게"]] },
     // 언어 이름은 번역하지 않는다(그 언어로 써서 누구나 알아보게)
     { k: "code_autodetect", t: "bool", l: "언어 없는 코드 블록 색칠", h: "Markdown 에서 언어를 적지 않은 코드 블록도 내용을 보고 언어를 짐작해 색칠한다(로그·출력이 엉뚱하게 칠해질 수 있음)" },
+    { k: "code_wrap", t: "bool", l: "코드 블록 줄바꿈", h: "Markdown 코드 블록의 긴 줄을 블록 폭에서 접어 보인다. 끄면 가로로 스크롤한다" },
     { k: "lang", t: "sel", l: "언어", h: "Language", o: [["system", "시스템 언어 따르기"], ["ko", "한국어"], ["en", "English"]] },
     { k: "list_font", t: "font", l: "목록 글꼴", h: "왼쪽 문서 목록. 비우면 앱 기본 글꼴" },
     { k: "list_font_size", t: "num", l: "목록 글꼴 크기 (px)", h: "제목 줄 기준(10–24). 경로·요약 줄은 비율대로 따라간다", min: 10, max: 24 },
@@ -1163,7 +1164,7 @@ async function setConf(patch, key, pane) {
     const prevRoots = JSON.stringify(CONF.roots);
     CONF = await invoke("set_config", { patch });
     applyConf();
-    if (["code_autodetect", "body_font", "body_font_size"].some((k) => k in patch)) for (const t of TABS) if (!t.special && t.doc.kind === "md") t.mode === "edit" ? preview(t) : load(t, true); // 코드 색칠 다시
+    if (["code_autodetect", "code_wrap", "body_font", "body_font_size"].some((k) => k in patch)) for (const t of TABS) if (!t.special && t.doc.kind === "md") t.mode === "edit" ? preview(t) : load(t, true); // 코드 색칠 다시
     if (JSON.stringify(CONF.roots) !== prevRoots) {
       for (const t of [...TABS]) if (!t.special && !t.doc.external && !underRoots(t.path) && !t.dirty) dropTab(t);
       await reload(false);

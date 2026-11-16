@@ -84,6 +84,8 @@ struct Config {
     lang: String,
     /// 언어를 적지 않은 Markdown 코드 블록도 내용으로 언어를 짐작해 색칠(기본 끔 — 로그·출력이 엉뚱하게 칠해질 수 있어)
     code_autodetect: bool,
+    /// Markdown 코드 블록 긴 줄을 블록 폭에서 접어 보이기(기본 끔 — 끄면 가로 스크롤)
+    code_wrap: bool,
     /// 시작할 때 지난번 탭 복원
     restore_tabs: bool,
     /// 열린 탭 수 상한(0 = 끔). 넘으면 가장 오래 안 본 탭부터 닫는다(저장 안 된 탭·설정 탭 제외)
@@ -125,6 +127,7 @@ impl Default for Config {
             theme: "system".into(),
             lang: "ko".into(),
             code_autodetect: false,
+            code_wrap: false,
             restore_tabs: true,
             max_tabs: 0,
             unload_after_min: 10,
@@ -858,6 +861,7 @@ fn md_page(body: String, base: String, origin: String, labels: mdpage::Labels) -
         body_font: &c.body_font,
         body_font_size: c.body_font_size,
         code_autodetect: c.code_autodetect,
+        code_wrap: c.code_wrap,
         find_js: FIND_JS,
     })
 }

@@ -24,6 +24,8 @@ pub struct Opts<'a> {
     pub body_font_size: u32,
     /// 언어를 적지 않은 코드 블록도 짐작해 칠하기
     pub code_autodetect: bool,
+    /// 코드 블록 긴 줄을 블록 폭에서 접어 보이기(끄면 가로 스크롤)
+    pub code_wrap: bool,
     /// 문서 안 찾기 스크립트
     pub find_js: &'a str,
 }
@@ -132,6 +134,10 @@ pub fn page(body: &str, o: &Opts) -> String {
     p.push_str(LIGHTBOX_JS);
     let family = if o.body_font.is_empty() { String::new() } else { format!("font-family:{};", css_font(o.body_font)) };
     p.push_str(&format!("<style>body{{{family}font-size:{}px}}</style>", if o.body_font_size == 0 { 15 } else { o.body_font_size }));
+    if o.code_wrap {
+        // 코드 색칠 CSS(pre code.hljs)보다 뒤·강하게 — 띄어쓰기 없는 긴 낱말도 블록 폭에서 접는다
+        p.push_str("<style>pre,pre code,pre code.hljs{white-space:pre-wrap!important;overflow-wrap:anywhere}</style>");
+    }
     if mer {
         p.push_str(MERMAID_CSS);
     }
@@ -165,7 +171,17 @@ mod tests {
     use super::*;
 
     fn opts<'a>(labels: &'a Labels, font: &'a str, auto: bool) -> Opts<'a> {
-        Opts { base: "rdoc://localhost/d/", origin: "http://o", labels, body_font: font, body_font_size: 18, code_autodetect: auto, find_js: "/*F*/" }
+        Opts { base: "rdoc://localhost/d/", origin: "http://o", labels, body_font: font, body_font_size: 18, code_autodetect: auto, code_wrap: false, find_js: "/*F*/" }
+    }
+
+    #[test]
+    fn code_wrap_option() {
+        let l = Labels { broken: "b".into(), mermaid_load: "m".into(), mermaid_error: "e".into(), copy: "c".into() };
+        let md = "<pre><code>a</code></pre>";
+        assert!(!page(md, &opts(&l, "", false)).contains("pre-wrap"), "기본 = 가로 스크롤");
+        let mut o = opts(&l, "", false);
+        o.code_wrap = true;
+        assert!(page(md, &o).contains("white-space:pre-wrap!important"));
     }
 
     #[test]
