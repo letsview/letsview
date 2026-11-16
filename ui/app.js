@@ -2079,8 +2079,8 @@ function editorMenuItems(t, ta) {
   const at = (fn) => () => { ta.focus(); ta.setSelectionRange(a, b); fn(); };
   const fmt = EditFormat.formatItems().map((x) => (x === "|" ? "-" : { label: tx(x[1]), accel: x[2], run: at(() => EditFormat.apply(ta, t.doc.kind, x[0])) }));
   return [
-    { label: tx("되돌리기"), accel: "Ctrl+Z", run: () => { ta.focus(); H?.undo(); }, disabled: !H || H.i <= 0 },
-    { label: tx("다시 하기"), accel: "Ctrl+Shift+Z", run: () => { ta.focus(); H?.redo(); }, disabled: !H || H.i >= H.stack.length - 1 },
+    { label: tx("되돌리기"), accel: "Ctrl+Z", run: () => { ta.focus(); H?.undo(); }, disabled: !H?.canUndo() },
+    { label: tx("다시 하기"), accel: "Ctrl+Shift+Z", run: () => { ta.focus(); H?.redo(); }, disabled: !H?.canRedo() },
     "-",
     { label: tx("잘라내기"), accel: "Ctrl+X", run: async () => { await copyText(sel); at(() => document.execCommand("delete"))(); }, disabled: !sel },
     { label: tx("복사"), accel: "Ctrl+C", run: async () => { await copyText(sel); at(() => {})(); }, disabled: !sel },

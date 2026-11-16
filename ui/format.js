@@ -184,36 +184,57 @@ export const EditFormat = (() => {
   // ── 되돌리기·다시 하기 기록 ──
   // 엔진의 textarea 기본 되돌리기는 엔진마다 다르고(WebKitGTK 는 Ctrl+Z 를 편집 명령에 잇지 않고 execCommand("undo") 도 false — 11-08 확인)
   // 서식 도구의 한 번 바꾸기를 한 단계로 묶을 수도 없어, 엔진과 무관하게 편집기 상태(글·선택)를 직접 쌓는다. 연속 타이핑·지우기는 1 s 안이면 한 단계로 묶고, 한글 조합 중에는 기록하지 않는다.
+  // 단계마다 글 전체를 두지 않고 바뀐 부분만 둔다 — 지금 글(text) 하나 + 단계 k-1 → k 의 바뀜 ed[k] = { at, del, ins }(앞뒤 같은 부분을 뺀 가운데)
+  // + 단계마다 선택 sel[k]. 되돌리기·다시 하기는 지금 글에 바뀜을 거꾸로·바로 적용해 그 단계 글을 만든다(전에는 큰 문서에서 글 전체 × 500 단계가 쌓였다).
+  const diff = (a, b) => {
+    const n = Math.min(a.length, b.length);
+    let p = 0;
+    while (p < n && a.charCodeAt(p) === b.charCodeAt(p)) p++;
+    let q = 0;
+    while (q < n - p && a.charCodeAt(a.length - 1 - q) === b.charCodeAt(b.length - 1 - q)) q++;
+    return { at: p, del: a.slice(p, a.length - q), ins: b.slice(p, b.length - q) };
+  };
+  const fwd = (t, d) => t.slice(0, d.at) + d.ins + t.slice(d.at + d.del.length);
+  const back = (t, d) => t.slice(0, d.at) + d.del + t.slice(d.at + d.ins.length);
+  const MAX = 500; // 단계 상한
   function history(ta) {
-    const H = { stack: [], i: -1, at: 0, kind: "", busy: false, nextKind: null };
-    const snap = () => ({ v: ta.value, s: ta.selectionStart, e: ta.selectionEnd });
-    H.reset = () => { H.stack = [snap()]; H.i = 0; H.kind = ""; H.nextKind = null; };
-    H.keepSelection = () => { const x = H.stack[H.i]; if (x && x.v === ta.value) { x.s = ta.selectionStart; x.e = ta.selectionEnd; } };
+    const H = { text: "", ed: [], sel: [], i: -1, at: 0, kind: "", busy: false, nextKind: null };
+    const selNow = () => ({ s: ta.selectionStart, e: ta.selectionEnd });
+    H.reset = () => { H.text = ta.value; H.ed = [null]; H.sel = [selNow()]; H.i = 0; H.kind = ""; H.nextKind = null; };
+    H.keepSelection = () => { if (H.i >= 0 && H.text === ta.value) H.sel[H.i] = selNow(); };
+    H.canUndo = () => H.i > 0;
+    H.canRedo = () => H.i < H.sel.length - 1;
     H.record = (kind) => {
       if (H.busy) return;
       const now = performance.now();
-      const cur = snap();
-      if (H.stack[H.i]?.v === cur.v) { H.keepSelection(); return; }
-      H.stack.length = H.i + 1; // 되돌린 뒤 새로 고치면 다시 하기 기록은 버린다
+      const v = ta.value;
+      if (v === H.text) { H.keepSelection(); return; }
+      H.ed.length = H.sel.length = H.i + 1; // 되돌린 뒤 새로 고치면 다시 하기 기록은 버린다
       const near = now - H.at < 1000 || (kind === "type" && H.join); // 한글 음절은 치기 시작한 때로 판정
-      if (kind === H.kind && (kind === "type" || kind === "del") && near && H.i > 0) H.stack[H.i] = cur;
-      else {
-        H.stack.push(cur);
+      if (kind === H.kind && (kind === "type" || kind === "del") && near && H.i > 0) {
+        H.ed[H.i] = diff(back(H.text, H.ed[H.i]), v); // 같은 묶음 — 앞 단계에서 지금까지를 한 바뀜으로
+        H.sel[H.i] = selNow();
+      } else {
+        H.ed.push(diff(H.text, v));
+        H.sel.push(selNow());
         H.i++;
-        if (H.stack.length > 500) { H.stack.shift(); H.i--; }
+        if (H.sel.length > MAX) { H.ed.shift(); H.sel.shift(); H.ed[0] = null; H.i--; }
       }
+      H.text = v;
       H.kind = kind;
       // 확정이 늦게 온 한글 음절은 친 때를 묶음 시각으로 — 지금으로 하면 쉬었다 친 다음 글자까지 한 묶음이 된다
       H.at = kind === "type" && H.join ? H.compAt : now;
       H.join = false;
     };
     const go = (j) => {
-      if (j < 0 || j >= H.stack.length) return false;
-      H.i = j;
-      const x = H.stack[j];
+      if (j < 0 || j >= H.sel.length) return false;
+      let t = H.text;
+      while (H.i > j) t = back(t, H.ed[H.i--]);
+      while (H.i < j) t = fwd(t, H.ed[++H.i]);
+      H.text = t;
       H.busy = true;
-      ta.value = x.v;
-      ta.setSelectionRange(x.s, x.e);
+      ta.value = t;
+      ta.setSelectionRange(H.sel[j].s, H.sel[j].e);
       ta.dispatchEvent(new Event("input", { bubbles: true })); // 미리보기·저장 안 됨 표시 갱신(기록은 안 함)
       H.busy = false;
       H.kind = "";
