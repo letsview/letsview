@@ -384,7 +384,7 @@ Tauri 명령(화면용): `plugins_list` · `plugin_set_enabled` · `share_provid
 ## P5b 구현 메모(메뉴·명령)
 
 - 본체: `plugin/commands.rs`(선언 검사·문맥 검사·결과 검사), `Manifest.commands`, `PluginInfo.commands`, `Host::run_command`, 명령 `plugin_command`.
-- 화면: app.js "플러그인 명령" 절(`loadPluginCommands` — 시작·`plugin://changed` 때 다시 읽어 `MENU` 에 `pc:<플러그인>:<명령>` 으로 넣고 단축키를 잡는다), 메뉴 표의 "도구"(함수 — 항목이 없으면 메뉴바에서 빠진다), 문서·목록 문맥 메뉴 끝, 명령 팔레트. keys.js 에 `unbind`·`has`.
+- 화면: app.js "플러그인 명령" 절(`loadPluginCommands` — 시작·`plugin://changed` 때 다시 읽어 명령 등록부(`cmd`)에 `pc:<플러그인>:<명령>` 으로 넣는다 — 단축키·팔레트도 거기서), 메뉴바 표(`MENUS`)의 "도구"(함수 — 항목이 없으면 메뉴바에서 빠진다), 문서·목록 문맥 메뉴 끝, 명령 팔레트. keys.js 에 `unbind`·`has`.
 - `plugins/stats`(명령의 예제, 함께 배포 — 11-14 결정): 문서 통계(글자·공백 제외·단어·줄·읽기 시간 — 한중일 글자 분당 500, 그 밖 분당 200단어), 고른 글자 통계. HTML 은 스크립트·스타일·태그를 빼고 센다.
 - echo(시험용)에 명령 3개: hello(문서 제목·경로 복사), shout(고른 글자), bad(틀린 결과).
 

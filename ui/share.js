@@ -2,7 +2,7 @@
 //
 //   LVShare.open(doc, id?, mode?) 공유 창 — mode "send"(문서 하나 + 딸린 그림 보내기) | "recv"(받기, 문서 없어도 됨)
 //   LVShare.openFor(id?)  파일 메뉴 "공유 ▸"·Ctrl+Shift+S — 문서 탭이면 보내기, 아니면 받기 모드로 연다
-//   LVShare.menuEntries() 파일 메뉴 "공유 ▸" 의 하위 항목(플러그인 아이콘·이름)
+//   LVShare.menuEntries() 파일 메뉴 "공유 ▸" 의 하위 항목(플러그인 아이콘·이름, ui/menu.js 항목 형식)
 //   LVShare.available()   공유 제공자가 있는지(메뉴 감추기용, 플러그인 목록이 바뀌면 다시 센다)
 //   문서 머리의 공유 버튼(#btn-share): 제공자가 있을 때만 보이고, 누르면 제공자를 아이콘과 함께 펼친다
 //
@@ -349,7 +349,7 @@ const LVShare = (() => {
   const openFor = (id) => open(docNow(), id, "send");
   function menuEntries() {
     const doc = docNow();
-    return providers.map((p) => ["share:" + p.id, p.name, "", () => openFor(p.id), !doc && !canRecv(p), p.icon]);
+    return providers.map((p) => ({ label: p.name, run: () => openFor(p.id), disabled: !doc && !canRecv(p), icon: p.icon }));
   }
 
   return { open, openFor, menuEntries, available: () => providers.length > 0 };

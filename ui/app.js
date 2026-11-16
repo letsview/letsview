@@ -1756,16 +1756,16 @@ function listMenuItems(d) {
     { label: tx("열기"), run: () => openFromList(d, true) },
     { label: tx("새 탭으로 열기"), run: () => openFromList(d, false) },
     { label: tx("편집"), run: () => enterEdit(openDoc(d)), disabled: viewOnly(d) },
-    ...(labsBm() ? [{ label: isBm(d.path) ? tx("책갈피 떼기") : tx("책갈피 달기"), accel: "Ctrl+D", run: () => toggleBm(d.path) }] : []),
+    cmdItem("bm_toggle", { label: isBm(d.path) ? tx("책갈피 떼기") : tx("책갈피 달기"), run: () => toggleBm(d.path) }),
     "-",
     { label: tx("경로 복사"), run: () => copyText(d.path, tx("경로 복사됨")) },
     { label: tx("파일 이름 복사"), run: () => copyText(name, tx("파일 이름 복사됨")) },
     "-",
     { label: tx("담긴 폴더 열기"), run: () => openWith("folder", fake) },
     { label: tx("다른 앱으로 열기"), children: openWithItems(fake, false) },
-    ...(LVShare.available() ? [{ label: tx("공유…"), accel: "Ctrl+Shift+S", run: () => LVShare.open(d) }] : []),
+    cmdItem("share", { label: tx("공유…"), run: () => LVShare.open(d), children: undefined }),
     "-",
-    { label: tx("이름 바꾸기…"), accel: "F2", run: () => renameDoc(d), disabled: !!t?.dirty },
+    cmdItem("rename_cur", { run: () => renameDoc(d), disabled: !!t?.dirty }),
     { label: tx("이름·위치 정하기…"), run: () => openPlaceDlg(d), disabled: !!d.external },
     { label: tx("휴지통으로 옮기기…"), accel: "Delete", run: () => trashDoc(d) },
     "-",
@@ -2019,16 +2019,16 @@ function tabMenuItems(t) {
   const withTab = (fn) => () => { activate(t.path); fn(); };
   return [
     ...(t.preview ? [{ label: tx("계속 열어 두기"), run: () => pinTab(t) }, "-"] : []),
-    { label: tx("닫기"), accel: "Ctrl+W", run: () => closeTab(t.path) },
+    cmdItem("close_tab", { label: tx("닫기"), run: () => closeTab(t.path) }),
     { label: tx("다른 탭 모두 닫기"), run: () => closeTabs(t.path), disabled: TABS.length < 2 },
     { label: tx("왼쪽 탭 모두 닫기"), run: () => closeSet(TABS.slice(0, i)), disabled: i === 0 },
     { label: tx("오른쪽 탭 모두 닫기"), run: () => closeSet(TABS.slice(i + 1)), disabled: i === TABS.length - 1 },
     { label: tx("저장된 탭 모두 닫기"), run: () => closeSet(TABS.filter((x) => !x.dirty)), disabled: !TABS.some((x) => !x.dirty) },
-    { label: tx("모든 탭 닫기"), accel: "Ctrl+Shift+W", run: () => closeTabs(null) },
-    { label: tx("닫은 탭 다시 열기"), accel: "Ctrl+Shift+T", run: reopenClosed, disabled: !CLOSED.length },
+    cmdItem("close_all"),
+    cmdItem("reopen_tab", { disabled: !CLOSED.length }),
     "-",
-    { label: t.mode === "edit" ? tx("보기로 전환") : tx("편집"), accel: "Ctrl+E", run: withTab(toggleEdit), disabled: !live || viewOnly(t.doc) },
-    { label: tx("다시 불러오기"), accel: "Ctrl+R", run: () => load(t, true), disabled: !live || t.mode !== "view" },
+    cmdItem("toggle_edit", { label: t.mode === "edit" ? tx("보기로 전환") : tx("편집"), run: withTab(toggleEdit), disabled: !live || viewOnly(t.doc) }),
+    cmdItem("reload_tab", { label: tx("다시 불러오기"), run: () => load(t, true), disabled: !live || t.mode !== "view" }),
     "-",
     { label: tx("경로 복사"), run: () => copyText(t.path, tx("경로 복사됨")), disabled: !doc },
     { label: tx("파일 이름 복사"), run: () => copyText(name, tx("파일 이름 복사됨")), disabled: !doc },
@@ -2036,7 +2036,7 @@ function tabMenuItems(t) {
     "-",
     { label: tx("담긴 폴더 열기"), run: () => openWith("folder", t), disabled: !live },
     { label: tx("다른 앱으로 열기"), disabled: !live, children: openWithItems(t, false) },
-    ...(LVShare.available() ? [{ label: tx("공유…"), accel: "Ctrl+Shift+S", run: () => LVShare.open(t.doc), disabled: !live }] : []),
+    cmdItem("share", { label: tx("공유…"), run: () => LVShare.open(t.doc), disabled: !live, children: undefined }),
     "-",
     { label: tx("왼쪽으로 옮기기"), run: () => moveTab(t, -1), disabled: i === 0 },
     { label: tx("오른쪽으로 옮기기"), run: () => moveTab(t, 1), disabled: i === TABS.length - 1 },
@@ -2242,21 +2242,21 @@ function docMenuItems(t, fr, d) {
     if (sel && sel.length <= 200) {
       items.push({ label: tx("'{s}' 문서에서 찾기", { s: short }), run: () => openFind(sel), disabled: inEdit });
       items.push({ label: tx("'{s}' 목록에서 검색", { s: short }), run: () => { if ($("side").hidden) toggleSide(); $("q").value = sel; onQuery(); } });
-    } else items.push({ label: tx("문서에서 찾기"), accel: "Ctrl+F", run: () => openFind(), disabled: inEdit });
+    } else items.push(cmdItem("find_in_doc", { disabled: inEdit }));
     if (sel) items.push({ label: tx("'{s}' 웹에서 검색", { s: short }), run: () => webSearch(sel) });
     items.push("-");
   }
   items.push(
-    { label: tx("다시 불러오기"), accel: "Ctrl+R", run: () => load(t, true), disabled: !live || inEdit },
-    { label: inEdit ? tx("보기로 전환") : tx("편집"), accel: "Ctrl+E", run: toggleEdit, disabled: !live || viewOnly(t.doc) },
+    cmdItem("reload_tab", { label: tx("다시 불러오기"), run: () => load(t, true), disabled: !live || inEdit }),
+    cmdItem("toggle_edit", { label: inEdit ? tx("보기로 전환") : tx("편집"), disabled: !live || viewOnly(t.doc) }),
     "-",
-    { label: tx("경로 복사"), accel: "Ctrl+Shift+C", run: () => copyText(t.path, tx("경로 복사됨")) },
-    { label: tx("담긴 폴더 열기"), accel: "Ctrl+Shift+O", run: () => openWith("folder", t), disabled: !live },
+    cmdItem("copy_path", { label: tx("경로 복사"), run: () => copyText(t.path, tx("경로 복사됨")) }),
+    cmdItem("open_folder", { run: () => openWith("folder", t), disabled: !live }),
     { label: tx("다른 앱으로 열기"), disabled: !live, children: openWithItems(t, true) },
     "-",
-    { label: tx("확대"), accel: "Ctrl+=", run: () => doZoom("in") },
-    { label: tx("축소"), accel: "Ctrl+-", run: () => doZoom("out") },
-    { label: tx("원래 크기"), accel: "Ctrl+0", run: () => doZoom("reset") },
+    cmdItem("zoom_in"),
+    cmdItem("zoom_out"),
+    cmdItem("zoom_reset"),
   );
   const pc = pcMenuItems("doc", t.doc, d.sel);
   if (pc.length) items.push("-", ...pc);
@@ -2279,8 +2279,8 @@ function revealInList(t) {
 // '다른 앱으로 열기' 하위 항목 — 단축키는 지금 탭에만 듣으므로 본문 메뉴(지금 탭)에서만 보인다
 function openWithItems(t, accel) {
   return [
-    { label: tx("VS Code"), accel: accel ? "Ctrl+Shift+E" : "", run: () => openWith("code", t) },
-    { label: tx("기본 브라우저"), accel: accel ? "Ctrl+Shift+B" : "", run: () => openWith("browser", t) },
+    cmdItem("open_code", { run: () => openWith("code", t), ...(accel ? {} : { accel: "" }) }),
+    cmdItem("open_browser", { run: () => openWith("browser", t), ...(accel ? {} : { accel: "" }) }),
   ];
 }
 
@@ -2384,45 +2384,78 @@ function focusSearch() {
   $("q").select();
 }
 
-const MENU = {
-  bm_toggle: () => labsBm() && docTab() && toggleBm(docTab().path),
-  bm_open: () => labsBm() && palOpen("bm"),
-  new_doc: () => newDoc(),
-  new_doc_at: () => openPlaceDlg(null),
-  rename_cur: async () => { const t = docTab(); if (!t) return; if (t.dirty) await save(t, true); if (!t.dirty) renameDoc(t.doc); },
-  move_cur: () => docTab() && !docTab().doc.external && openPlaceDlg(docTab().doc),
-  open_file: openFiles,
-  save,
-  settings: openSettings,
-  toggle_edit: toggleEdit,
-  reload: () => reload(false).then(() => toast(tx("목록을 다시 읽었습니다"))),
-  close_tab: () => ACTIVE && closeTab(ACTIVE),
-  close_others: () => closeTabs(ACTIVE),
-  close_all: () => closeTabs(null),
-  reopen_tab: reopenClosed,
-  sync_now: () => syncAll(true),
-  find: focusSearch,
-  find_in_doc: () => openFind(),
-  find_next: () => findStep(1),
-  find_prev: () => findStep(-1),
-  copy_path: () => copyPath(),
-  toggle_side: toggleSide,
-  zoom_in: () => doZoom("in"),
-  zoom_out: () => doZoom("out"),
-  zoom_reset: () => doZoom("reset"),
-  quit: () => win.close(), // 저장 안 된 문서가 있으면 onCloseRequested 가 묻는다
-  tab_list: () => ($("tablist").hidden ? openTabList() : closeTabList()),
-  next_tab: () => cycle(1),
-  prev_tab: () => cycle(-1),
-  open_folder: () => openWith("folder"),
-  open_code: () => openWith("code"),
-  open_browser: () => openWith("browser"),
-  share: () => LVShare.available() && LVShare.openFor(), // 지난번 플러그인 — 문서 탭이면 보내기, 아니면 받기(ui/share.js)
-  reload_tab: () => { const t = activeTab(); if (t && t.mode === "view") load(t, true); },
-  shortcuts: () => { renderKeys(); $("dlg-keys").showModal(); },
-  palette: () => ($("palette").hidden ? palOpen("cmd") : palClose()),
-  about: () => { showVersion(); $("about-path").textContent = tx("문서 폴더: {p}", { p: enabledRoots().map((r) => `${r.name}(${tilde(r.path)})`).join(", ") }); $("dlg-about").showModal(); },
-};
+// ── 명령 등록부 ─────────────────────────────────────────────────────────────
+// 명령 하나가 이름·단축키·실행·보이는 조건을 모두 가진다. 메뉴바(MENUS)·문맥 메뉴(cmdItem)·단축키(keys.js app 범위)·
+// 명령 팔레트가 모두 여기서 읽는다 — 이름이나 단축키를 바꾸려면 여기 한 곳만 고친다.
+//   label   이름(원문 — 화면 언어로 바꿔 보인다) 또는 그것을 돌려주는 함수(플러그인 제목처럼 이미 번역된 글)
+//   accel   단축키(메뉴에 보이고 키로 묶인다) · keys 같은 동작의 다른 단축키(보이지 않음)
+//   run     실행 · hidden() 참이면 메뉴·팔레트에서 뺀다(실험실·공유 플러그인 없음 등 — 단축키는 run 이 스스로 막는다)
+//   needsDoc 문서 탭에서만 팔레트에 · when() 팔레트에 보일 조건 · pal 팔레트에서 쓸 이름 · palette:false 팔레트에서 뺌
+//   children() 메뉴바에서 펼칠 하위 항목(ui/menu.js 형식) · icon 그림 주소
+const CMDS = new Map();
+function cmd(id, o) {
+  CMDS.set(id, { id, ...o });
+  for (const a of [o.accel, ...(o.keys || [])]) if (a) LVKeys.bind("app", a, id);
+}
+function uncmd(id) {
+  const c = CMDS.get(id);
+  if (!c) return;
+  for (const a of [c.accel, ...(c.keys || [])]) if (a) LVKeys.unbind("app", a);
+  CMDS.delete(id);
+}
+const cmdLabel = (c) => (typeof c.label === "function" ? c.label() : tx(c.label));
+// 명령 → 메뉴 항목. over 로 이름·실행·흐림 등을 바꾼다(예: 탭 메뉴는 누른 탭에 대해 실행) — 단축키 표시는 명령 것을 그대로
+function cmdItem(id, over = {}) {
+  const c = CMDS.get(id);
+  return { label: cmdLabel(c), accel: c.accel, run: c.run, hidden: !!c.hidden?.(), children: c.children, icon: c.icon, ...over };
+}
+const noBm = () => !labsBm();
+const noShare = () => !LVShare.available();
+// 파일
+cmd("new_doc", { label: "새 문서", accel: "Ctrl+N", run: () => newDoc() });
+cmd("new_doc_at", { label: "새 문서 (이름·위치 지정)…", accel: "Ctrl+Shift+N", run: () => openPlaceDlg(null) });
+cmd("open_file", { label: "파일 열기…", accel: "Ctrl+O", run: () => openFiles() });
+cmd("open_doc", { label: "문서 열기…", run: () => palOpen("doc") }); // 팔레트 전용(문서 찾기로 바뀐다)
+cmd("save", { label: "저장", accel: "Ctrl+S", run: () => save(), needsDoc: true });
+// 지난번 플러그인 — 문서 탭이면 보내기, 아니면 받기(ui/share.js). 메뉴바에서는 제공자를 펼친다
+cmd("share", { label: "공유", pal: "공유…", accel: "Ctrl+Shift+S", run: () => LVShare.available() && LVShare.openFor(), hidden: noShare, children: () => LVShare.menuEntries() });
+cmd("trash_cur", { label: "현재 문서 휴지통으로 옮기기…", run: () => docTab() && trashDoc(docTab().doc), needsDoc: true });
+cmd("settings", { label: "설정…", accel: "Ctrl+,", run: () => openSettings() });
+cmd("reload", { label: "목록 다시 읽기", accel: "F5", run: () => reload(false).then(() => toast(tx("목록을 다시 읽었습니다"))) });
+cmd("sync_now", { label: "지금 동기화", run: () => syncAll(true) });
+cmd("close_tab", { label: "탭 닫기", accel: "Ctrl+W", run: () => ACTIVE && closeTab(ACTIVE) });
+cmd("close_others", { label: "다른 탭 모두 닫기", run: () => closeTabs(ACTIVE) });
+cmd("close_all", { label: "모든 탭 닫기", accel: "Ctrl+Shift+W", run: () => closeTabs(null) });
+cmd("reopen_tab", { label: "닫은 탭 다시 열기", accel: "Ctrl+Shift+T", run: () => reopenClosed() });
+cmd("quit", { label: "끝내기", accel: "Ctrl+Q", run: () => win.close() }); // 저장 안 된 문서가 있으면 onCloseRequested 가 묻는다
+// 편집
+cmd("find", { label: "목록 검색", accel: "Ctrl+K", run: () => focusSearch() });
+cmd("find_in_doc", { label: "문서에서 찾기", accel: "Ctrl+F", run: () => openFind() });
+cmd("find_next", { label: "다음 찾기", accel: "F3", run: () => findStep(1), needsDoc: true });
+cmd("find_prev", { label: "이전 찾기", accel: "Shift+F3", run: () => findStep(-1), needsDoc: true });
+cmd("copy_path", { label: "문서 경로 복사", accel: "Ctrl+Shift+C", run: () => copyPath(), needsDoc: true });
+// 보기
+cmd("palette", { label: "명령 팔레트…", accel: "Ctrl+Shift+P", run: () => ($("palette").hidden ? palOpen("cmd") : palClose()), palette: false });
+cmd("toggle_side", { label: "목록 보이기/숨기기", accel: "Ctrl+B", run: () => toggleSide() });
+cmd("tab_list", { label: "열린 탭 목록…", accel: "Ctrl+Shift+A", run: () => ($("tablist").hidden ? openTabList() : closeTabList()) });
+cmd("next_tab", { label: "다음 탭", accel: "Ctrl+PageDown", keys: ["Ctrl+Tab"], run: () => cycle(1) });
+cmd("prev_tab", { label: "이전 탭", accel: "Ctrl+PageUp", keys: ["Ctrl+Shift+Tab"], run: () => cycle(-1) });
+cmd("zoom_in", { label: "확대", accel: "Ctrl+=", keys: ["Ctrl+Shift+="], run: () => doZoom("in") }); // Ctrl++ 로 누른 경우
+cmd("zoom_out", { label: "축소", accel: "Ctrl+-", run: () => doZoom("out") });
+cmd("zoom_reset", { label: "원래 크기", accel: "Ctrl+0", run: () => doZoom("reset") });
+// 문서
+cmd("toggle_edit", { label: "편집 / 보기 전환", accel: "Ctrl+E", run: () => toggleEdit(), needsDoc: true });
+cmd("rename_cur", { label: "이름 바꾸기…", accel: "F2", needsDoc: true, run: async () => { const t = docTab(); if (!t) return; if (t.dirty) await save(t, true); if (!t.dirty) renameDoc(t.doc); } });
+cmd("move_cur", { label: "이름·위치 정하기…", run: () => docTab() && !docTab().doc.external && openPlaceDlg(docTab().doc), needsDoc: true });
+cmd("bm_toggle", { label: "책갈피 달기 / 떼기", accel: "Ctrl+D", run: () => labsBm() && docTab() && toggleBm(docTab().path), hidden: noBm, needsDoc: true });
+cmd("bm_open", { label: "책갈피 모아 보기…", accel: "Ctrl+Shift+D", run: () => labsBm() && palOpen("bm"), hidden: noBm });
+cmd("open_folder", { label: "담긴 폴더 열기", accel: "Ctrl+Shift+O", run: () => openWith("folder"), needsDoc: true });
+cmd("open_code", { label: "VS Code", accel: "Ctrl+Shift+E", run: () => openWith("code"), needsDoc: true });
+cmd("open_browser", { label: "기본 브라우저", accel: "Ctrl+Shift+B", run: () => openWith("browser"), needsDoc: true });
+cmd("reload_tab", { label: "문서 다시 불러오기", accel: "Ctrl+R", run: () => { const t = activeTab(); if (t && t.mode === "view") load(t, true); }, needsDoc: true });
+// 도움말
+cmd("shortcuts", { label: "단축키", accel: "F1", run: () => { renderKeys(); $("dlg-keys").showModal(); } });
+cmd("about", { label: "LetsView 정보", run: () => { showVersion(); $("about-path").textContent = tx("문서 폴더: {p}", { p: enabledRoots().map((r) => `${r.name}(${tilde(r.path)})`).join(", ") }); $("dlg-about").showModal(); } });
 async function doZoom(action) {
   ZOOM = await invoke("zoom", { action });
   renderStatus();
@@ -2485,7 +2518,6 @@ win.onCloseRequested(async (e) => {
 // ── 플러그인 명령(docs/plugins.md "명령") — 선언(commands)을 메뉴·문맥 메뉴·팔레트·단축키에 붙인다 ──
 // 실행은 본체가 선언·조건을 검사한 뒤 command/run. 결과는 {message?, copy?} 뿐(알림·클립보드)
 let PCMDS = []; // {key: "pc:<플러그인>:<명령>", pid, def, icon, accel?}
-const PC_KEYS = []; // 플러그인이 잡은 단축키 — 다시 읽을 때 푼다
 const pcTitle = (c) => LVControls.text(c.def.title);
 const pcDocCtx = (doc) => (doc ? { doc: { path: doc.path, kind: doc.kind, title: doc.title || "" } } : {});
 // 이 문서·고른 글자로 쓸 수 있는 명령인지(본체가 실행 때 한 번 더 검사한다)
@@ -2498,19 +2530,20 @@ function pcFits(c, doc, sel) {
 }
 async function loadPluginCommands() {
   const list = await LVPlugins.list().catch(() => []);
-  for (const a of PC_KEYS.splice(0)) LVKeys.unbind("app", a);
-  for (const c of PCMDS) delete MENU[c.key];
+  for (const c of PCMDS) uncmd(c.key);
   PCMDS = [];
   PSUBS = new Set(list.filter((p) => p.enabled && p.state === "running").flatMap((p) => p.events || []));
   for (const p of list) {
     if (!p.enabled || p.state === "broken" || p.state === "benched") continue;
     for (const def of p.commands || []) {
       const c = { key: `pc:${p.id}:${def.id}`, pid: p.id, def, icon: p.icon };
-      MENU[c.key] = () => runPluginCommand(c, pcDocCtx(docTab()?.doc));
       if (def.key) {
         if (LVKeys.has("app", def.key)) uiLog(`플러그인 단축키가 겹쳐 붙이지 않음: ${def.key} (${p.id}/${def.id})`);
-        else { LVKeys.bind("app", def.key, c.key); PC_KEYS.push(def.key); c.accel = def.key; }
+        else c.accel = def.key;
       }
+      // 고른 글자가 필요한 명령은 문서 문맥 메뉴에서만(팔레트·도구 메뉴에서 뺀다)
+      cmd(c.key, { label: () => pcTitle(c), accel: c.accel, icon: c.icon, run: () => runPluginCommand(c, pcDocCtx(docTab()?.doc)),
+        when: () => pcFits(c, docTab()?.doc, ""), palette: def.needs !== "selection" });
       PCMDS.push(c);
     }
   }
@@ -2540,67 +2573,41 @@ async function runPluginCommand(c, ctx) {
 // 메뉴 자리(doc·list)에 붙일 문맥 메뉴 항목(ui/menu.js 형식)
 const pcMenuItems = (where, doc, sel = "") =>
   PCMDS.filter((c) => c.def.menus?.includes(where) && pcFits(c, doc, sel))
-    .map((c) => ({ label: pcTitle(c), accel: c.accel, run: () => runPluginCommand(c, { ...pcDocCtx(doc), ...(sel ? { selection: sel } : {}) }), icon: c.icon }));
-// 도구 메뉴(메뉴바) 항목 [id, 이름, 단축키] — 고른 글자가 필요한 명령은 문서 문맥 메뉴에서만
-const pcToolItems = () => PCMDS.filter((c) => c.def.menus?.includes("tools") && c.def.needs !== "selection" && pcFits(c, docTab()?.doc, "")).map((c) => [c.key, pcTitle(c), c.accel || ""]);
+    .map((c) => cmdItem(c.key, { run: () => runPluginCommand(c, { ...pcDocCtx(doc), ...(sel ? { selection: sel } : {}) }) }));
+// 도구 메뉴(메뉴바) 명령 — 고른 글자가 필요한 명령은 문서 문맥 메뉴에서만
+const pcToolIds = () => PCMDS.filter((c) => c.def.menus?.includes("tools") && c.def.needs !== "selection" && pcFits(c, docTab()?.doc, "")).map((c) => c.key);
 LVPlugins.onChanged(() => { clearTimeout(loadPluginCommands.h); loadPluginCommands.h = setTimeout(loadPluginCommands, 200); });
 
+// 메뉴바 — 명령 id, "-"(구분선), 또는 { label, children: [명령 id…] }(하위 메뉴). 이름·단축키는 명령 등록부에서
 const MENUS = [
-  ["파일", [["new_doc", "새 문서", "Ctrl+N"], ["new_doc_at", "새 문서 (이름·위치 지정)…", "Ctrl+Shift+N"], ["open_file", "파일 열기…", "Ctrl+O"], ["save", "저장", "Ctrl+S"], ["share", "공유", "Ctrl+Shift+S", () => LVShare.menuEntries()], "-", ["settings", "설정…", "Ctrl+,"], ["reload", "목록 다시 읽기", "F5"], ["sync_now", "지금 동기화"], "-",
-    ["close_tab", "탭 닫기", "Ctrl+W"], ["close_others", "다른 탭 모두 닫기"], ["close_all", "모든 탭 닫기", "Ctrl+Shift+W"], ["reopen_tab", "닫은 탭 다시 열기", "Ctrl+Shift+T"], "-", ["quit", "끝내기", "Ctrl+Q"]]],
-  ["편집", [["find", "목록 검색", "Ctrl+K"], ["find_in_doc", "문서에서 찾기", "Ctrl+F"], ["find_next", "다음 찾기", "F3"], ["find_prev", "이전 찾기", "Shift+F3"], "-",
-    ["copy_path", "문서 경로 복사", "Ctrl+Shift+C"]]],
-  ["보기", [["palette", "명령 팔레트…", "Ctrl+Shift+P"], "-", ["toggle_side", "목록 보이기/숨기기", "Ctrl+B"], "-", ["tab_list", "열린 탭 목록…", "Ctrl+Shift+A"], ["next_tab", "다음 탭", "Ctrl+PageDown"], ["prev_tab", "이전 탭", "Ctrl+PageUp"], "-",
-    ["zoom_in", "확대", "Ctrl+="], ["zoom_out", "축소", "Ctrl+-"], ["zoom_reset", "원래 크기", "Ctrl+0"]]],
-  ["문서", [["toggle_edit", "편집 / 보기 전환", "Ctrl+E"], ["rename_cur", "이름 바꾸기…", "F2"], ["move_cur", "이름·위치 정하기…"], "-", ["bm_toggle", "책갈피 달기 / 떼기", "Ctrl+D"], ["bm_open", "책갈피 모아 보기…", "Ctrl+Shift+D"], "-", ["open_folder", "담긴 폴더 열기", "Ctrl+Shift+O"],
-    ["open_with", "다른 앱으로 열기", "", [["open_code", "VS Code", "Ctrl+Shift+E"], ["open_browser", "기본 브라우저", "Ctrl+Shift+B"]]], "-", ["reload_tab", "문서 다시 불러오기", "Ctrl+R"]]],
-  ["도구", () => pcToolItems()], // 플러그인 명령 — 없으면 메뉴바에서 빠진다
-  ["도움말", [["shortcuts", "단축키", "F1"], ["about", "LetsView 정보"]]],
+  ["파일", ["new_doc", "new_doc_at", "open_file", "save", "share", "-", "settings", "reload", "sync_now", "-", "close_tab", "close_others", "close_all", "reopen_tab", "-", "quit"]],
+  ["편집", ["find", "find_in_doc", "find_next", "find_prev", "-", "copy_path"]],
+  ["보기", ["palette", "-", "toggle_side", "-", "tab_list", "next_tab", "prev_tab", "-", "zoom_in", "zoom_out", "zoom_reset"]],
+  ["문서", ["toggle_edit", "rename_cur", "move_cur", "-", "bm_toggle", "bm_open", "-", "open_folder", { label: "다른 앱으로 열기", children: ["open_code", "open_browser"] }, "-", "reload_tab"]],
+  ["도구", () => pcToolIds()], // 플러그인 명령 — 없으면 메뉴바에서 빠진다
+  ["도움말", ["shortcuts", "about"]],
 ];
 // 메뉴 항목 목록(함수면 열 때마다 만든다) · 메뉴바에 보이는 메뉴(항목이 없는 동적 메뉴는 뺀다)
 const itemsOf = (m) => (typeof m[1] === "function" ? m[1]() : m[1]);
 const menuList = () => MENUS.filter((m) => typeof m[1] !== "function" || m[1]().length);
-// 실험실 기능이 꺼져 있으면 메뉴에서 감출 항목(단축키·팔레트도 MENU 처리기·ok 로 막힌다)
-// 공유는 share 플러그인이 켜져 있을 때만(LVShare — ui/share.js)
-const MENU_HIDE = { bm_toggle: () => !labsBm(), bm_open: () => !labsBm(), share: () => !LVShare.available() };
-// 하위 항목: 배열 [[id, 이름, 단축키, 실행?, 흐림?, 아이콘?]…] 또는 그것을 돌려주는 함수(메뉴를 열 때마다 — 예: 공유 플러그인 목록)
-const subOf = (it) => (typeof it[3] === "function" ? it[3]() : it[3]) || [];
-// 메뉴 표 항목 → 메뉴 부품 항목(ui/menu.js). 실험실·공유 등 감출 항목은 hidden, 구분선 정리는 부품이 한다
-const menuEntry = (it) => (it === "-" ? it : {
-  label: tx(it[1]), accel: it[2], run: () => MENU[it[0]]?.(), hidden: !!MENU_HIDE[it[0]]?.(),
-  children: it[3] ? () => subOf(it).map(([id, label, accel, run, disabled, icon]) => ({ label: tx(label), accel, run: run || (() => MENU[id]?.()), disabled: !!disabled, icon })) : undefined,
-});
-// 메뉴 표(MENUS)의 단축키 → 키 표(keys.js app 범위). 구현은 아래 LVKeys.provide("app")
-for (const [, items] of MENUS) if (Array.isArray(items)) for (const it of items) for (const x of it === "-" ? [] : [it, ...(Array.isArray(it[3]) ? it[3] : [])]) if (x[2]) LVKeys.bind("app", x[2], x[0]);
+const menuEntry = (e) => (e === "-" ? e : typeof e === "string" ? cmdItem(e) : { label: tx(e.label), children: () => e.children.map((id) => cmdItem(id)) });
 LVMenu.init({
   bar: $("menubar"), barPop: $("menupop"), ctxPop: $("ctxpop"), subPop: $("subpop"),
   menus: () => menuList().map((m) => ({ label: tx(m[0]), items: () => itemsOf(m).map(menuEntry) })),
   beforeOpen: () => { LVControls.closeDrop(); takeFocus(); },
 });
-LVKeys.bind("app", "Ctrl+Tab", "next_tab");
 
 // ── 명령 팔레트(Ctrl+Shift+P) ────────────────────────────────────────────────
-// 명령 = 자주 쓰는 것(PAL_TOP 순서)을 위에, 나머지는 메뉴 표(MENUS)에서 그대로. 문서가 있어야 하는 명령은 문서 탭일 때만 보인다.
+// 명령 = 자주 쓰는 것(PAL_TOP 순서)을 위에, 나머지는 명령 등록부 순서대로. 문서가 있어야 하는 명령은 문서 탭일 때만 보인다.
 // "문서 열기…" 는 팔레트를 문서 찾기로 바꾼다(빈 칸에서 Backspace 면 명령으로 돌아옴).
 const docTab = () => { const t = activeTab(); return t && !t.special ? t : null; };
-const PAL_EXTRA = {
-  open_doc: ["문서 열기…", "", () => palOpen("doc")],
-  trash_cur: ["현재 문서 휴지통으로 옮기기…", "", () => trashDoc(docTab().doc), () => !!docTab()],
-  share: ["공유…", "Ctrl+Shift+S", () => MENU.share(), () => LVShare.available()],
-};
 const PAL_TOP = ["new_doc", "open_doc", "open_file", "save", "trash_cur", "rename_cur", "toggle_edit", "close_tab", "reopen_tab", "find", "find_in_doc", "settings"];
-const PAL_NEEDS_DOC = new Set(["rename_cur", "move_cur", "bm_toggle", "save", "toggle_edit", "copy_path", "open_folder", "open_code", "open_browser", "reload_tab", "find_next", "find_prev"]);
 function palCommands() {
-  const byId = new Map(Object.entries(PAL_EXTRA).map(([id, [l, ac, run, ok]]) => [id, { id, l, ac, run, ok }]));
-  for (const [, items] of MENUS.filter((m) => Array.isArray(m[1])))
-    for (const it of items)
-      for (const [id, l, ac] of it === "-" ? [] : it[3] ? (Array.isArray(it[3]) ? it[3] : []) : [it])
-        if (MENU[id] && id !== "palette") {
-          const needDoc = PAL_NEEDS_DOC.has(id), hide = MENU_HIDE[id];
-          byId.set(id, { id, l, ac, run: MENU[id], ok: needDoc || hide ? () => !hide?.() && (!needDoc || !!docTab()) : null });
-        }
-  // 플러그인 명령 — 지금 문서로 쓸 수 있는 것만
-  for (const c of PCMDS) if (c.def.needs !== "selection") byId.set(c.key, { id: c.key, l: pcTitle(c), ac: c.accel || "", run: MENU[c.key], ok: () => pcFits(c, docTab()?.doc, "") });
+  const byId = new Map();
+  // 명령 등록부(플러그인 명령 포함) — 감춘 것·문서가 있어야 하는데 없는 것·조건(when)이 안 맞는 것은 뺀다
+  for (const c of CMDS.values())
+    if (c.palette !== false)
+      byId.set(c.id, { id: c.id, l: c.pal || (typeof c.label === "function" ? c.label() : c.label), ac: c.accel || "", run: c.run, ok: () => !c.hidden?.() && (!c.needsDoc || !!docTab()) && (c.when?.() ?? true) });
   // 설정 항목 — 켜기/끄기는 바로 바꾸고, 나머지는 설정 탭의 그 항목으로 간다
   for (const [title, fs] of FIELDS)
     for (const f of fs)
@@ -2728,13 +2735,12 @@ $("pq").addEventListener("keydown", (e) => {
 });
 $("palitems").addEventListener("click", (e) => { const it = e.target.closest(".tli[data-i]"); if (it) palRun(Number(it.dataset.i)); });
 document.addEventListener("mousedown", (e) => { if (!$("palette").hidden && !e.target.closest("#palette")) palClose(); });
-LVKeys.bind("app", "Ctrl+Shift+Tab", "prev_tab");
-LVKeys.bind("app", "Ctrl+Shift+=", "zoom_in"); // Ctrl++ 로 누른 경우
-// 앱 범위 구현 — 동작 이름 = 메뉴 명령 id
+// 앱 범위 구현 — 동작 이름 = 명령 id
 LVKeys.provide("app", (id) => {
-  if (!MENU[id]) return false;
+  const c = CMDS.get(id);
+  if (!c) return false;
   LVMenu.close();
-  MENU[id]();
+  c.run();
 });
 
 // 떠 있는 메뉴(메뉴바·탭 메뉴·열린 탭 목록)는 그 밖을 누르면 닫는다.
