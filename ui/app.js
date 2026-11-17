@@ -194,7 +194,8 @@ function renderListInner() {
 // 줄 = { k: 종류, p?: 문서 경로, html(): 그 줄 HTML }. 높이는 종류마다 일정하다(CSS: 한 줄 말줄임·본문 일치 2줄 고정) —
 // 그린 줄에서 재어 기억하고(VL.h), 달라지면(목록 글꼴 설정 등) 위치를 다시 계산한다. 줄 사이 위치는 앞뒤 빈 칸(.vlpad)으로 맞춘다
 const VL = { rows: [], tops: [], total: 0, h: { fd: 30, it: 52, its: 92 }, from: -1, to: -1 };
-const VL_MORE = 8; // 보이는 줄 위아래로 더 그려 둘 줄 수
+const VL_MORE = 20; // 보이는 줄 위아래로 더 그려 둘 줄 수
+const VL_KEEP = 3; // 보이는 줄이 그려 둔 끝에서 이만큼 안쪽에 있는 동안은 다시 그리지 않는다(굴릴 때 줄을 매번 새로 만들지 않게)
 function vlLayout() {
   let y = 0;
   VL.tops = VL.rows.map((r) => { const t = y; y += VL.h[r.k]; return t; });
@@ -209,8 +210,9 @@ function vlAt(y) {
 function vlDraw(force, measure = true) {
   const el = $("list"), n = VL.rows.length;
   const vh = el.clientHeight, st = Math.min(el.scrollTop, Math.max(0, VL.total - vh));
-  const from = n ? Math.max(0, vlAt(st) - VL_MORE) : 0, to = n ? Math.min(n - 1, vlAt(st + vh) + VL_MORE) : -1;
-  if (!force && from === VL.from && to === VL.to) return;
+  const first = n ? vlAt(st) : 0, last = n ? vlAt(st + vh) : -1;
+  if (!force && VL.to >= 0 && first >= Math.min(VL.from + VL_KEEP, VL.from === 0 ? 0 : Infinity) && last <= Math.max(VL.to - VL_KEEP, VL.to === n - 1 ? n - 1 : -Infinity)) return;
+  const from = n ? Math.max(0, first - VL_MORE) : 0, to = n ? Math.min(n - 1, last + VL_MORE) : -1;
   VL.from = from;
   VL.to = to;
   const end = to >= 0 ? VL.tops[to] + VL.h[VL.rows[to].k] : 0;
