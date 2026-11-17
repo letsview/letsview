@@ -184,15 +184,67 @@ function renderListInner() {
     return `<div class="it${cls}" data-p="${esc(d.path)}"${depth != null ? ` style="--d:${depth}"` : ""}><div class="t">${isBm(d.path) ? `<span class="bm" title="${esc(tx("책갈피"))}">★</span>` : ""}${mark(d.title, ws)}</div>
       <div class="m"><span class="tag ${d.kind}">${KIND_LABEL[d.kind] || d.kind}</span>${esc(day(d.mtime))} · ${where}</div>${snip}</div>`;
   };
-  $("list").innerHTML = tree ? treeHtml(ROWS, item, ws.length > 0) : ROWS.map((d) => item(d)).join("");
+  const kindOf = (d) => (HITS && HITS[d.path] ? "its" : "it");
+  VL.rows = tree ? treeRows(ROWS, item, ws.length > 0, kindOf) : ROWS.map((d) => ({ k: kindOf(d), p: d.path, html: () => item(d) }));
+  vlLayout();
+  vlDraw(true);
   renderStatus();
 }
+// ── 목록 가상 스크롤 — 보이는 줄(+위아래 여유)만 DOM 에 둔다(문서 5,000개에서 목록 다시 그리기 450~570 ms → 보이는 줄만) ──
+// 줄 = { k: 종류, p?: 문서 경로, html(): 그 줄 HTML }. 높이는 종류마다 일정하다(CSS: 한 줄 말줄임·본문 일치 2줄 고정) —
+// 그린 줄에서 재어 기억하고(VL.h), 달라지면(목록 글꼴 설정 등) 위치를 다시 계산한다. 줄 사이 위치는 앞뒤 빈 칸(.vlpad)으로 맞춘다
+const VL = { rows: [], tops: [], total: 0, h: { fd: 30, it: 52, its: 92 }, from: -1, to: -1 };
+const VL_MORE = 8; // 보이는 줄 위아래로 더 그려 둘 줄 수
+function vlLayout() {
+  let y = 0;
+  VL.tops = VL.rows.map((r) => { const t = y; y += VL.h[r.k]; return t; });
+  VL.total = y;
+}
+// 위치 y 가 들어 있는 줄 번호(이분 탐색)
+function vlAt(y) {
+  let lo = 0, hi = VL.rows.length - 1;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (VL.tops[m] <= y) lo = m; else hi = m - 1; }
+  return lo;
+}
+function vlDraw(force, measure = true) {
+  const el = $("list"), n = VL.rows.length;
+  const vh = el.clientHeight, st = Math.min(el.scrollTop, Math.max(0, VL.total - vh));
+  const from = n ? Math.max(0, vlAt(st) - VL_MORE) : 0, to = n ? Math.min(n - 1, vlAt(st + vh) + VL_MORE) : -1;
+  if (!force && from === VL.from && to === VL.to) return;
+  VL.from = from;
+  VL.to = to;
+  const end = to >= 0 ? VL.tops[to] + VL.h[VL.rows[to].k] : 0;
+  el.innerHTML = `<div class="vlpad" style="height:${n ? VL.tops[from] : 0}px"></div>` + VL.rows.slice(from, to + 1).map((r) => r.html()).join("") + `<div class="vlpad" style="height:${VL.total - end}px"></div>`;
+  // 그린 줄로 종류별 높이를 잰다(종류마다 가장 큰 값) — 달라졌으면 위치를 다시 계산해 한 번만 더 그린다
+  if (!measure) return;
+  const seen = {};
+  for (const row of el.children) {
+    const k = row.classList.contains("fd") ? "fd" : row.classList.contains("it") ? (row.querySelector(".s") ? "its" : "it") : null;
+    if (k) seen[k] = Math.max(seen[k] || 0, row.getBoundingClientRect().height);
+  }
+  let changed = false;
+  for (const k in seen) if (seen[k] && Math.abs(seen[k] - VL.h[k]) > 0.01) { VL.h[k] = seen[k]; changed = true; }
+  if (changed) { vlLayout(); vlDraw(true, false); }
+}
+// 그 문서 줄이 보이게 굴린다 — block "nearest"(이미 보이면 그대로) | "center"
+function listReveal(path, block = "nearest") {
+  const i = VL.rows.findIndex((r) => r.p === path);
+  if (i < 0) return;
+  const el = $("list"), top = VL.tops[i], h = VL.h[VL.rows[i].k], vh = el.clientHeight;
+  if (block === "center") el.scrollTop = top - (vh - h) / 2;
+  else if (top < el.scrollTop) el.scrollTop = top;
+  else if (top + h > el.scrollTop + vh) el.scrollTop = top + h - vh;
+  vlDraw(false);
+}
+let vlFrame = 0;
+$("list").addEventListener("scroll", () => { if (!vlFrame) vlFrame = requestAnimationFrame(() => { vlFrame = 0; vlDraw(false); }); }, { passive: true });
+new ResizeObserver(() => vlDraw(false)).observe($("list")); // 창·목록 크기가 바뀌면(목록 숨김 → 보임 포함)
 // ── 폴더 구조 보기(설정 list_view = tree) — 문서 폴더 › 하위 폴더 › 문서. 폴더는 접고 편다(이 PC 에 기억) ──
 // 검색 중에는 맞는 문서가 든 폴더를 모두 펼쳐 보인다. 폴더가 먼저, 문서는 목록 정렬 그대로.
 // 폴더 순서: 검색어가 없고 목록 정렬이 최신순이면 그 안(하위 포함) 가장 최근 문서 시각순, 그 밖에는 이름순
 const TREE_SHUT = "lv.treeShut";
 const treeShut = () => new Set(Array.isArray(store.get(TREE_SHUT)) ? store.get(TREE_SHUT) : []);
-function treeHtml(rows, item, searching) {
+function treeRows(rows, item, searching, kindOf) {
   const node = (name, key, dir) => ({ name, key, dir, dirs: new Map(), files: [], n: 0, t: 0 }); // t = 안의 가장 최근 수정 시각
   const roots = new Map();
   for (const d of rows) {
@@ -221,18 +273,18 @@ function treeHtml(rows, item, searching) {
   const walk = (nd, depth) => {
     for (const c of [...nd.dirs.values()].sort(order)) {
       const closed = shut.has(c.key);
-      out.push(`<div class="fd${closed ? " shut" : ""}" data-k="${esc(c.key)}" data-dir="${esc(c.dir)}" style="--d:${depth}" title="${esc(c.key)}"><svg class="tw" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 7 5l-3.5 3"/></svg>${FOLDER_IC}<span class="fn">${esc(c.name)}</span><span class="n">${c.n}</span></div>`);
+      out.push({ k: "fd", html: () => `<div class="fd${closed ? " shut" : ""}" data-k="${esc(c.key)}" data-dir="${esc(c.dir)}" style="--d:${depth}" title="${esc(c.key)}"><svg class="tw" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 7 5l-3.5 3"/></svg>${FOLDER_IC}<span class="fn">${esc(c.name)}</span><span class="n">${c.n}</span></div>` });
       if (!closed) walk(c, depth + 1);
     }
-    for (const d of nd.files) out.push(item(d, depth));
+    for (const d of nd.files) out.push({ k: kindOf(d), p: d.path, html: () => item(d, depth) });
   };
   if (roots.size === 1 && !multiRoot()) walk([...roots.values()][0], 0);
   else for (const r of roots.values()) {
     const closed = shut.has(r.key);
-    out.push(`<div class="fd rt${closed ? " shut" : ""}" data-k="${esc(r.key)}" data-dir="${esc(r.dir)}" style="--d:0"><svg class="tw" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 7 5l-3.5 3"/></svg>${FOLDER_IC}<span class="fn">${esc(r.name)}</span><span class="n">${r.n}</span></div>`);
+    out.push({ k: "fd", html: () => `<div class="fd rt${closed ? " shut" : ""}" data-k="${esc(r.key)}" data-dir="${esc(r.dir)}" style="--d:0"><svg class="tw" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 7 5l-3.5 3"/></svg>${FOLDER_IC}<span class="fn">${esc(r.name)}</span><span class="n">${r.n}</span></div>` });
     if (!closed) walk(r, 1);
   }
-  return out.join("");
+  return out;
 }
 const FOLDER_IC = '<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5h4l1.5 1.5H14v7.5H2z"/></svg>';
 function toggleFolder(key, open) {
@@ -433,7 +485,7 @@ function activate(p) {
   renderList();
   showFindFor(t);
   pluginActiveChanged(t);
-  document.querySelector("#list .it.on")?.scrollIntoView({ block: "nearest" });
+  listReveal(ACTIVE);
   document.querySelector("#tabs .tab.on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   persist();
 }
@@ -2284,8 +2336,7 @@ function revealInList(t) {
   onQuery();
   renderList();
   activate(t.path);
-  const el = [...document.querySelectorAll("#list .it")].find((x) => x.dataset.p === t.path);
-  el?.scrollIntoView({ block: "center" });
+  listReveal(t.path, "center");
 }
 
 // '다른 앱으로 열기' 하위 항목 — 단축키는 지금 탭에만 듣으므로 본문 메뉴(지금 탭)에서만 보인다
