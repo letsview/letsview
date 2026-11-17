@@ -137,7 +137,8 @@ svg.i.ix{width:12px;height:12px;stroke-width:1.4;stroke-linecap:butt}
 #fq.none{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 8%,var(--bg))}
 #fcount{font-size:12px;color:var(--mut);min-width:64px}
 #frames{flex:1;position:relative;min-height:0}
-#frames iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff}
+/* 문서 틀은 자기 레이어로 — 위에 뜬 메뉴가 바뀔 때 아래 문서를 다시 그리지 않고 합성만 한다(그림 많은 문서에 글 선택이 있으면 메뉴 칸마다 100~360 ms 멈췄다) */
+#frames iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff;will-change:transform}
 #empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--mut)}
 #status{display:flex;gap:16px;align-items:center;padding:2px 12px;border-top:1px solid var(--line);background:var(--bar);font-size:12px;color:var(--mut);min-height:24px;white-space:nowrap}
 #status .sp{flex:1;overflow:hidden;text-overflow:ellipsis}
