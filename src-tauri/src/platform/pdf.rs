@@ -20,6 +20,9 @@ pub struct Job {
     pub out: PathBuf,
 }
 
+/// A4 본문 폭(px, 96 dpi) — 용지 210 mm 에서 좌우 여백 14 mm 씩을 뺀 182 mm. '화면 그대로' 축소 비율 = 이 값 ÷ 화면 폭
+pub const A4_CONTENT_PX: f64 = 182.0 / 25.4 * 96.0;
+
 /// 파일 경로 → `file://` 주소(퍼센트 인코딩). 폴더면 끝에 `/` 를 붙여 상대 주소의 기준이 되게 한다.
 pub fn file_uri(p: &Path, dir: bool) -> Result<String, String> {
     #[cfg(target_os = "linux")]

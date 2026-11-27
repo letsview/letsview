@@ -1097,9 +1097,10 @@ fn export_file(request: tauri::ipc::Request<'_>) -> Result<(), String> {
 
 /// 문서를 PDF 로 내보내기 — 경로는 사용자가 저장 대화상자에서 고른 곳(.pdf 만). 문서를 화면 밖 웹뷰에 다시 그려 찍는다
 /// (pdfexport·platform::pdf). 그리는 일은 화면 스레드에서 하므로 기다림은 다른 스레드에서
+/// `screen_width` 가 있으면 '화면 그대로'(그 폭으로 배치해 A4 폭에 맞게 줄임), 없으면 '종이에 맞춤'
 #[tauri::command]
-async fn export_pdf(app: tauri::AppHandle, path: String, out: String, title: String, labels: mdpage::Labels) -> Result<(), String> {
-    let job = pdfexport::job(&app, &path, &out, &title, &labels)?;
+async fn export_pdf(app: tauri::AppHandle, path: String, out: String, title: String, labels: mdpage::Labels, screen_width: Option<u32>) -> Result<(), String> {
+    let job = pdfexport::job(&app, &path, &out, &title, &labels, screen_width)?;
     tauri::async_runtime::spawn_blocking(move || platform::pdf::export(&app, job)).await.map_err(|e| e.to_string())?
 }
 

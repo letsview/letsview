@@ -2250,6 +2250,33 @@ async function svgToPng(o, scale = 2) {
     URL.revokeObjectURL(url);
   }
 }
+// PDF 배치 고르기 → "paper" | "screen" | null(취소). 마지막 선택을 기억한다.
+// 종이에 맞춤 = A4 폭에 맞춰 다시 배치(글자 크기 그대로) · 화면 그대로 = 지금 틀 폭으로 배치해 A4 폭으로 줄임
+const PDF_LAYOUT = "lv.pdfLayout";
+const A4_CONTENT_PX = (182 / 25.4) * 96; // 백엔드 platform::pdf::A4_CONTENT_PX 와 같은 값
+let pdfSeg = null;
+function askPdfLayout(width) {
+  return new Promise((res) => {
+    const d = $("dlg-pdf");
+    const pct = Math.round(Math.min(1, A4_CONTENT_PX / width) * 100);
+    const note = (v) => {
+      $("pdf-note").textContent = v === "screen"
+        ? tx("지금 화면 폭({w} px) 그대로 배치해 A4 폭에 맞게 줄입니다 — 약 {p}%. 줄바꿈·배치가 화면과 같고 글자가 작아집니다", { w: width, p: pct })
+        : tx("A4 폭에 맞춰 다시 배치합니다 — 글자 크기 그대로, 긴 코드 줄은 접습니다");
+    };
+    let cur = store.get(PDF_LAYOUT) === "screen" ? "screen" : "paper";
+    if (!pdfSeg) pdfSeg = LVControls.segmented($("pdf-layout"), (v) => pdfSeg.pick(v));
+    pdfSeg.pick = (v) => { cur = v; pdfSeg.set(v); note(v); };
+    pdfSeg.set(cur, { animate: false });
+    note(cur);
+    const done = (v) => { d.close(); $("pdf-ok").onclick = $("pdf-no").onclick = null; if (v) store.set(PDF_LAYOUT, v); res(v); };
+    $("pdf-ok").onclick = () => done(cur);
+    $("pdf-no").onclick = () => done(null);
+    d.oncancel = () => done(null);
+    d.showModal();
+    $("pdf-ok").focus();
+  });
+}
 // PDF 로 내보내기 — 저장 위치를 묻고, 백엔드가 문서를 화면 밖에서 다시 그려 찍는다(src-tauri pdfexport·platform/pdf).
 // 편집 중 저장 안 된 변경이 있으면 먼저 저장한다(디스크의 문서를 찍으므로). PDF 문서는 대상이 아니다.
 const canPdf = (t) => !!t && !t.gone && t.doc.kind !== "pdf";
@@ -2259,6 +2286,14 @@ async function exportPdf(t = docTab()) {
   if (pdfBusy) return toast(tx("PDF로 내보내는 중입니다"));
   if (t.dirty) await save(t, true);
   if (t.dirty) return;
+  // 배치 고르기(그림은 늘 한 쪽에 맞추므로 묻지 않는다) — '화면 그대로'는 지금 보이는 문서 틀 폭으로 배치해 줄인다
+  let screenWidth = null;
+  if (t.doc.kind !== "image") {
+    const w = Math.round(t.frame.clientWidth || t.ed?.pv?.clientWidth || 0) || 1000;
+    const layout = await askPdfLayout(w);
+    if (!layout) return;
+    if (layout === "screen") screenWidth = w;
+  }
   const base = LVPath.stem(t.path).replace(/[\/\\:*?"<>|\x00-\x1f]/g, "_");
   const picked = await window.__TAURI__.dialog.save({ defaultPath: LVPath.join(LVPath.dir(t.path), `${base}.pdf`), filters: [{ name: "PDF", extensions: ["pdf"] }] });
   if (!picked) return;
@@ -2266,7 +2301,7 @@ async function exportPdf(t = docTab()) {
   pdfBusy = true;
   toast(tx("PDF로 내보내는 중…"));
   try {
-    await invoke("export_pdf", { path: t.path, out: file, title: (t.doc.kind !== "image" && t.doc.title) || LVPath.stem(t.path), labels: mdLabels() });
+    await invoke("export_pdf", { path: t.path, out: file, title: (t.doc.kind !== "image" && t.doc.title) || LVPath.stem(t.path), labels: mdLabels(), screenWidth });
     toast(tx("PDF로 저장했습니다: {p}", { p: tilde(file) }));
   } catch (e) {
     toast(tx("PDF로 내보내지 못했습니다: {e}", { e: tMsg(String(e)) }));

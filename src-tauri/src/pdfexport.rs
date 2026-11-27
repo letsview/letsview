@@ -26,6 +26,18 @@ img{cursor:auto}
 *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 </style>"#;
 
+/// '화면 그대로' 의 Markdown — 화면 모양(폭 제한·여백·코드 줄 설정)을 두고 종이에 필요한 것만
+const SCREEN_MD_CSS: &str = r#"<style>
+pre,table,blockquote,img,svg,.lv-mermaid,.math-display{break-inside:avoid}
+h1,h2,h3,h4{break-after:avoid}
+.lv-copy{display:none!important}
+img{cursor:auto}
+*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+</style>"#;
+
+/// '화면 그대로' 의 HTML — 원본 그대로, 배경색만 남긴다
+const SCREEN_HTML_CSS: &str = r#"<style>@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style>"#;
+
 /// HTML 인쇄 보정 — 원본 모양을 바꾸지 않는 선에서 종이 밖으로 잘리는 것만 막는다
 const PRINT_HTML_CSS: &str = r#"<style>@media print{
 pre,pre code{white-space:pre-wrap!important;overflow-wrap:anywhere}
@@ -62,8 +74,21 @@ fn vendor_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     Ok(ROOT.get_or_init(|| root).clone())
 }
 
+/// 배치 방식 — `screen_width` 가 있으면 '화면 그대로': 그 폭(화면 문서 틀의 CSS px)으로 배치한 채 A4 본문 폭에 맞게 줄인다.
+/// 화면 틀이 본문 폭보다 좁으면 늘리지 않는다(비율 1). 없으면 '종이에 맞춤'.
+/// 줄이기는 인쇄 때만 `html{zoom}` — 배치 폭이 '본문 폭 ÷ 비율' = 화면 폭이 된다. GTK 인쇄 배율(set_scale)은 배치 폭을
+/// 넓히지 않고 결과만 줄여 쪽의 일부만 채웠다(11-27 시험).
+pub fn scale_for(screen_width: Option<u32>) -> f64 {
+    match screen_width {
+        Some(w) if w > 0 => (platform::pdf::A4_CONTENT_PX / f64::from(w.clamp(320, 6000))).min(1.0),
+        _ => 1.0,
+    }
+}
+
 /// 문서 → 인쇄 페이지. `title` 은 PDF 제목(문서 정보)이 된다.
-pub fn job(app: &tauri::AppHandle, path: &str, out: &str, title: &str, labels: &mdpage::Labels) -> Result<platform::pdf::Job, String> {
+pub fn job(app: &tauri::AppHandle, path: &str, out: &str, title: &str, labels: &mdpage::Labels, screen_width: Option<u32>) -> Result<platform::pdf::Job, String> {
+    let screen = screen_width.is_some();
+    let zoom = if screen { format!("<style>@media print{{html{{zoom:{:.4}}}}}</style>", scale_for(screen_width)) } else { String::new() };
     let p = crate::in_reports(path)?;
     let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     let kind = crate::doc_kind(&name).ok_or_else(|| format!("열 수 없는 형식(HTML·Markdown·PDF·이미지만): {name}"))?;
@@ -89,17 +114,18 @@ pub fn job(app: &tauri::AppHandle, path: &str, out: &str, title: &str, labels: &
                 body_font: &c.body_font,
                 body_font_size: c.body_font_size,
                 code_autodetect: c.code_autodetect,
-                code_wrap: true,
+                // 종이에 맞춤은 늘 접는다(종이에 가로 스크롤 없음), 화면 그대로는 화면 설정대로
+                code_wrap: !screen || c.code_wrap,
                 find_js: "",
             });
-            insert_head(&page, &format!("{head}{PRINT_MD_CSS}"))
+            insert_head(&page, &format!("{head}{}{zoom}", if screen { SCREEN_MD_CSS } else { PRINT_MD_CSS }))
         }
         "html" => {
             let bytes = fs::read(&p).map_err(|e| e.to_string())?;
             let text = String::from_utf8_lossy(&bytes);
             // 원본에 제목이 있으면 그것을 쓴다(목록 제목도 <title> 먼저)
             let has_title = text.to_ascii_lowercase().contains("<title");
-            insert_head(&text, &format!("{}{PRINT_HTML_CSS}", if has_title { "" } else { head.as_str() }))
+            insert_head(&text, &format!("{}{}{zoom}", if has_title { "" } else { head.as_str() }, if screen { SCREEN_HTML_CSS } else { PRINT_HTML_CSS }))
         }
         "image" => format!(
             "<!doctype html><meta charset=\"utf-8\">{head}<style>body{{margin:0}}img{{display:block;margin:0 auto;max-width:100%;max-height:260mm;object-fit:contain}}</style><img src=\"{}\">",
@@ -135,6 +161,15 @@ mod tests {
         assert_eq!(insert_head("<html><HEAD><title>t</title>", "@"), "<html><HEAD>@<title>t</title>");
         assert_eq!(insert_head("<!DOCTYPE html><p>x", "@"), "<!DOCTYPE html>@<p>x");
         assert_eq!(insert_head("<p>x", "@"), "@<p>x");
+    }
+
+    #[test]
+    fn screen_scale_shrinks_only() {
+        assert_eq!(scale_for(None), 1.0);
+        assert_eq!(scale_for(Some(500)), 1.0, "본문 폭보다 좁은 화면은 늘리지 않는다");
+        let s = scale_for(Some(1376));
+        assert!((s - 0.5).abs() < 0.01, "{s}");
+        assert!(scale_for(Some(1)) > 0.0 && scale_for(Some(100_000)) > 0.1);
     }
 
     #[test]
