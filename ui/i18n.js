@@ -168,7 +168,7 @@ export const I18N = (() => {
     "목록 보이기/숨기기": "Show/hide list", "열린 탭 목록…": "Open tabs…", "다음 탭": "Next tab", "이전 탭": "Previous tab",
     "편집 / 보기 전환": "Toggle edit / view", "문서 다시 불러오기": "Reload document", "단축키": "Keyboard shortcuts", "LetsView 정보": "About LetsView",
     "PDF로 내보내기…": "Export as PDF…", "PDF로 내보내기": "Export as PDF", "종이에 맞춤": "Fit to paper", "화면 그대로": "As on screen", "저장 위치 고르기…": "Choose where to save…",
-    "지금 화면 폭({w} px) 그대로 배치해 A4 폭에 맞게 줄입니다 — 약 {p}%. 줄바꿈·배치가 화면과 같고 글자가 작아집니다": "Lays out at the current screen width ({w} px) and shrinks it to A4 width — about {p}%. Line breaks and layout match the screen; text gets smaller",
+    "지금 화면 폭({w} px) 그대로 긴 한 장으로 — 쪽 나눔 없이 화면을 위에서 아래로 옮깁니다. 글자 크기도 화면과 같습니다(인쇄용은 '종이에 맞춤')": "One long page at the current screen width ({w} px) — the screen top to bottom with no page breaks, same text size (use 'Fit to paper' for printing)",
     "A4 폭에 맞춰 다시 배치합니다 — 글자 크기 그대로, 긴 코드 줄은 접습니다": "Re-lays out to A4 width — same text size; long code lines wrap", "PDF로 내보낼 수 있는 문서가 아닙니다": "This document cannot be exported as PDF", "PDF로 내보내는 중입니다": "Already exporting a PDF",
     "PDF로 내보내는 중…": "Exporting PDF…", "PDF로 저장했습니다: {p}": "Saved as PDF: {p}", "PDF로 내보내지 못했습니다: {e}": "Could not export PDF: {e}",
     "목록을 다시 읽었습니다": "List rescanned", "문서 폴더: {p}": "Document folders: {p}",

@@ -2251,17 +2251,15 @@ async function svgToPng(o, scale = 2) {
   }
 }
 // PDF 배치 고르기 → "paper" | "screen" | null(취소). 마지막 선택을 기억한다.
-// 종이에 맞춤 = A4 폭에 맞춰 다시 배치(글자 크기 그대로) · 화면 그대로 = 지금 틀 폭으로 배치해 A4 폭으로 줄임
+// 종이에 맞춤 = A4 폭에 맞춰 다시 배치(글자 크기 그대로) · 화면 그대로 = 지금 틀 폭으로 배치한 긴 한 장(1:1)
 const PDF_LAYOUT = "lv.pdfLayout";
-const A4_CONTENT_PX = (182 / 25.4) * 96; // 백엔드 platform::pdf::A4_CONTENT_PX 와 같은 값
 let pdfSeg = null;
 function askPdfLayout(width) {
   return new Promise((res) => {
     const d = $("dlg-pdf");
-    const pct = Math.round(Math.min(1, A4_CONTENT_PX / width) * 100);
     const note = (v) => {
       $("pdf-note").textContent = v === "screen"
-        ? tx("지금 화면 폭({w} px) 그대로 배치해 A4 폭에 맞게 줄입니다 — 약 {p}%. 줄바꿈·배치가 화면과 같고 글자가 작아집니다", { w: width, p: pct })
+        ? tx("지금 화면 폭({w} px) 그대로 긴 한 장으로 — 쪽 나눔 없이 화면을 위에서 아래로 옮깁니다. 글자 크기도 화면과 같습니다(인쇄용은 '종이에 맞춤')", { w: width })
         : tx("A4 폭에 맞춰 다시 배치합니다 — 글자 크기 그대로, 긴 코드 줄은 접습니다");
     };
     let cur = store.get(PDF_LAYOUT) === "screen" ? "screen" : "paper";

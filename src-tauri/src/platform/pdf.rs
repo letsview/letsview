@@ -18,10 +18,28 @@ pub struct Job {
     pub base_uri: String,
     /// 저장할 PDF 경로(절대)
     pub out: PathBuf,
+    /// 쪽 모양
+    pub page: Page,
 }
 
-/// A4 본문 폭(px, 96 dpi) — 용지 210 mm 에서 좌우 여백 14 mm 씩을 뺀 182 mm. '화면 그대로' 축소 비율 = 이 값 ÷ 화면 폭
-pub const A4_CONTENT_PX: f64 = 182.0 / 25.4 * 96.0;
+/// 쪽 모양
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Page {
+    /// A4 세로, 여백 15·14 mm — 종이 폭에 맞춰 다시 배치(인쇄용)
+    A4,
+    /// 긴 한 장 — 폭 = 이 화면 폭(CSS px), 높이 = 문서 전체 높이, 1:1·여백 없음(화면을 위에서 아래로 그대로).
+    /// PDF 한 쪽 한도(200 인치)보다 길면 그 길이마다 나뉜다
+    Screen(u32),
+}
+
+/// PDF 한 쪽의 최대 길이(pt) — PDF 1.7 구현 한도 14,400 pt(200 인치)
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const MAX_PAGE_PT: f64 = 14_400.0;
+/// CSS px → pt. 96 dpi 라면 0.75 지만 WebKit 인쇄는 쪽 폭(pt)의 1.25 배 px 로 배치한 뒤 0.8 배로 줄여 찍는다
+/// (PrintContext 최소 축소 비율) — 1 px = 0.8 pt. 0.75 로 쪽을 잡으면 배치 폭이 화면보다 좁고 높이가 6.7 % 모자라
+/// 끝이 둘째 쪽으로 넘어갔다(11-27 시험: 500 px 상자 → 400 pt)
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const PX_PT: f64 = 0.8;
 
 /// 파일 경로 → `file://` 주소(퍼센트 인코딩). 폴더면 끝에 `/` 를 붙여 상대 주소의 기준이 되게 한다.
 pub fn file_uri(p: &Path, dir: bool) -> Result<String, String> {
@@ -54,6 +72,10 @@ if(window.mermaid&&document.querySelector('pre > code.language-mermaid'))return 
 for(var b of document.querySelectorAll('.lv-mermaid')){if(!b.firstChild)return false;}
 return true;}catch(e){return true;}})()"#;
 
+/// 문서 전체 높이(CSS px) — 긴 한 장의 쪽 높이
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const HEIGHT_JS: &str = "Math.ceil(Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0))";
+
 /// 기다림 한도 — 이 안에 다 그려지지 않아도 그때까지 그려진 대로 찍는다(150 ms × 100 = 15 s)
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 const READY_POLLS: u32 = 100;
@@ -75,7 +97,7 @@ pub fn export(app: &tauri::AppHandle, job: Job) -> Result<(), String> {
 
 #[cfg(target_os = "linux")]
 mod linux {
-    use super::{Job, READY_JS, READY_POLLS};
+    use super::{Job, Page, HEIGHT_JS, MAX_PAGE_PT, PX_PT, READY_JS, READY_POLLS};
     use gtk::prelude::*;
     use std::cell::RefCell;
     use std::rc::Rc;
@@ -87,6 +109,7 @@ mod linux {
         win: gtk::OffscreenWindow,
         tx: RefCell<Option<Sender<Result<(), String>>>>,
         out: std::path::PathBuf,
+        page: Page,
         printing: std::cell::Cell<bool>,
     }
 
@@ -106,9 +129,11 @@ mod linux {
         let wv = WebView::new();
         win.add(&wv);
         // 화면 폭은 찍는 쪽 크기와 무관하지만(인쇄는 용지 폭으로 다시 배치) 그리기 전 배치가 있어야 스크립트 그림이 크기를 잡는다
-        win.set_default_size(1000, 1400);
+        // 긴 한 장은 화면 폭 그대로 배치해야 높이가 화면과 같다
+        let width = match job.page { Page::Screen(w) => w as i32, Page::A4 => 1000 };
+        win.set_default_size(width, 1400);
         win.show_all();
-        let st = Rc::new(State { win, tx: RefCell::new(Some(tx)), out: job.out, printing: Default::default() });
+        let st = Rc::new(State { win, tx: RefCell::new(Some(tx)), out: job.out, page: job.page, printing: Default::default() });
 
         let s = st.clone();
         wv.connect_load_failed(move |_, _, uri, e| {
@@ -133,14 +158,28 @@ mod linux {
             use javascriptcore::ValueExt;
             let ready = r.map(|v| v.to_boolean()).unwrap_or(true);
             if ready || n >= READY_POLLS {
-                print(&wv2, &st);
+                measure_and_print(&wv2, &st);
             } else {
                 gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(150), move || wait_ready(wv2, st, n + 1));
             }
         });
     }
 
-    fn print(wv: &WebView, st: &Rc<State>) {
+    /// 긴 한 장이면 문서 전체 높이(CSS px)를 재고 찍는다. A4 면 바로 찍는다.
+    fn measure_and_print(wv: &WebView, st: &Rc<State>) {
+        if st.page == Page::A4 {
+            return print(wv, st, 0.0);
+        }
+        let wv2 = wv.clone();
+        let st = st.clone();
+        wv.evaluate_javascript(HEIGHT_JS, None, None, None::<&gtk::gio::Cancellable>, move |r| {
+            use javascriptcore::ValueExt;
+            let h = r.map(|v| v.to_double()).ok().filter(|h| h.is_finite() && *h > 0.0).unwrap_or(1123.0);
+            print(&wv2, &st, h);
+        });
+    }
+
+    fn print(wv: &WebView, st: &Rc<State>, height_px: f64) {
         if st.printing.replace(true) {
             return;
         }
@@ -153,16 +192,24 @@ mod linux {
         settings.set(gtk::PRINT_SETTINGS_OUTPUT_FILE_FORMAT, Some("pdf"));
         settings.set(gtk::PRINT_SETTINGS_OUTPUT_URI, Some(&uri));
         let page = gtk::PageSetup::new();
-        page.set_paper_size(&gtk::PaperSize::new(Some(gtk::PAPER_NAME_A4)));
         page.set_orientation(gtk::PageOrientation::Portrait);
-        for (set, mm) in [
-            (gtk::PageSetup::set_top_margin as fn(&gtk::PageSetup, f64, gtk::Unit), 15.0),
-            (gtk::PageSetup::set_bottom_margin, 15.0),
-            (gtk::PageSetup::set_left_margin, 14.0),
-            (gtk::PageSetup::set_right_margin, 14.0),
-        ] {
-            set(&page, mm, gtk::Unit::Mm);
-        }
+        let margins = match st.page {
+            Page::A4 => {
+                page.set_paper_size(&gtk::PaperSize::new(Some(gtk::PAPER_NAME_A4)));
+                [15.0, 15.0, 14.0, 14.0]
+            }
+            Page::Screen(w) => {
+                // 높이를 조금 넉넉히 — 인쇄 배치가 화면 배치보다 몇 px 길어 둘째 쪽에 한 줄이 넘어가는 것을 막는다
+                let (wpt, hpt) = (f64::from(w) * PX_PT, ((height_px + 24.0) * PX_PT).min(MAX_PAGE_PT));
+                page.set_paper_size(&gtk::PaperSize::new_custom("letsview-screen", "LetsView screen", wpt, hpt, gtk::Unit::Points));
+                [0.0; 4]
+            }
+        };
+        let [top, bottom, left, right] = margins;
+        page.set_top_margin(top, gtk::Unit::Mm);
+        page.set_bottom_margin(bottom, gtk::Unit::Mm);
+        page.set_left_margin(left, gtk::Unit::Mm);
+        page.set_right_margin(right, gtk::Unit::Mm);
         let op = PrintOperation::new(wv);
         op.set_print_settings(&settings);
         op.set_page_setup(&page);

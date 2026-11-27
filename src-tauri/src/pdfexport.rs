@@ -74,24 +74,17 @@ fn vendor_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     Ok(ROOT.get_or_init(|| root).clone())
 }
 
-/// 배치 방식 — `screen_width` 가 있으면 '화면 그대로': 그 폭(화면 문서 틀의 CSS px)으로 배치한 채 A4 본문 폭에 맞게 줄인다.
-/// 화면 틀이 본문 폭보다 좁으면 늘리지 않는다(비율 1). 없으면 '종이에 맞춤'.
-/// 줄이기는 인쇄 때만 `html{zoom}` — 배치 폭이 '본문 폭 ÷ 비율' = 화면 폭이 된다. GTK 인쇄 배율(set_scale)은 배치 폭을
-/// 넓히지 않고 결과만 줄여 쪽의 일부만 채웠다(11-27 시험).
-pub fn scale_for(screen_width: Option<u32>) -> f64 {
-    match screen_width {
-        Some(w) if w > 0 => (platform::pdf::A4_CONTENT_PX / f64::from(w.clamp(320, 6000))).min(1.0),
-        _ => 1.0,
-    }
-}
-
 /// 문서 → 인쇄 페이지. `title` 은 PDF 제목(문서 정보)이 된다.
 pub fn job(app: &tauri::AppHandle, path: &str, out: &str, title: &str, labels: &mdpage::Labels, screen_width: Option<u32>) -> Result<platform::pdf::Job, String> {
-    let screen = screen_width.is_some();
-    let zoom = if screen { format!("<style>@media print{{html{{zoom:{:.4}}}}}</style>", scale_for(screen_width)) } else { String::new() };
     let p = crate::in_reports(path)?;
     let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     let kind = crate::doc_kind(&name).ok_or_else(|| format!("열 수 없는 형식(HTML·Markdown·PDF·이미지만): {name}"))?;
+    // 화면 그대로 = 긴 한 장(폭 = 화면 틀 폭, 1:1). 그림은 늘 A4 한 쪽에 맞춘다
+    let page = match screen_width {
+        Some(w) if kind != "image" => platform::pdf::Page::Screen(w.clamp(320, 6000)),
+        _ => platform::pdf::Page::A4,
+    };
+    let screen = matches!(page, platform::pdf::Page::Screen(_));
     let out = PathBuf::from(out);
     if !out.is_absolute() || out.extension().map(|e| e.to_string_lossy().to_lowercase()) != Some("pdf".into()) {
         return Err(format!("PDF 파일로만 저장할 수 있음: {}", out.display()));
@@ -107,7 +100,7 @@ pub fn job(app: &tauri::AppHandle, path: &str, out: &str, title: &str, labels: &
             let text = fs::read_to_string(&p).map_err(|e| e.to_string())?;
             let vendor = platform::pdf::file_uri(&vendor_root(app)?, false)?;
             let c = crate::cfg();
-            let page = mdpage::page(&crate::md_to_html(&text), &mdpage::Opts {
+            let md = mdpage::page(&crate::md_to_html(&text), &mdpage::Opts {
                 base: &base_uri,
                 origin: vendor.trim_end_matches('/'),
                 labels,
@@ -118,14 +111,14 @@ pub fn job(app: &tauri::AppHandle, path: &str, out: &str, title: &str, labels: &
                 code_wrap: !screen || c.code_wrap,
                 find_js: "",
             });
-            insert_head(&page, &format!("{head}{}{zoom}", if screen { SCREEN_MD_CSS } else { PRINT_MD_CSS }))
+            insert_head(&md, &format!("{head}{}", if screen { SCREEN_MD_CSS } else { PRINT_MD_CSS }))
         }
         "html" => {
             let bytes = fs::read(&p).map_err(|e| e.to_string())?;
             let text = String::from_utf8_lossy(&bytes);
             // 원본에 제목이 있으면 그것을 쓴다(목록 제목도 <title> 먼저)
             let has_title = text.to_ascii_lowercase().contains("<title");
-            insert_head(&text, &format!("{}{}{zoom}", if has_title { "" } else { head.as_str() }, if screen { SCREEN_HTML_CSS } else { PRINT_HTML_CSS }))
+            insert_head(&text, &format!("{}{}", if has_title { "" } else { head.as_str() }, if screen { SCREEN_HTML_CSS } else { PRINT_HTML_CSS }))
         }
         "image" => format!(
             "<!doctype html><meta charset=\"utf-8\">{head}<style>body{{margin:0}}img{{display:block;margin:0 auto;max-width:100%;max-height:260mm;object-fit:contain}}</style><img src=\"{}\">",
@@ -137,7 +130,7 @@ pub fn job(app: &tauri::AppHandle, path: &str, out: &str, title: &str, labels: &
     if out.exists() {
         fs::remove_file(&out).map_err(|e| format!("{}: {e}", out.display()))?;
     }
-    Ok(platform::pdf::Job { html, base_uri, out })
+    Ok(platform::pdf::Job { html, base_uri, out, page })
 }
 
 /// `<head>` 자리(첫 `<meta charset>` 뒤 · 없으면 `<head>` 뒤 · 그것도 없으면 맨 앞)에 끼워 넣는다
@@ -161,15 +154,6 @@ mod tests {
         assert_eq!(insert_head("<html><HEAD><title>t</title>", "@"), "<html><HEAD>@<title>t</title>");
         assert_eq!(insert_head("<!DOCTYPE html><p>x", "@"), "<!DOCTYPE html>@<p>x");
         assert_eq!(insert_head("<p>x", "@"), "@<p>x");
-    }
-
-    #[test]
-    fn screen_scale_shrinks_only() {
-        assert_eq!(scale_for(None), 1.0);
-        assert_eq!(scale_for(Some(500)), 1.0, "본문 폭보다 좁은 화면은 늘리지 않는다");
-        let s = scale_for(Some(1376));
-        assert!((s - 0.5).abs() < 0.01, "{s}");
-        assert!(scale_for(Some(1)) > 0.0 && scale_for(Some(100_000)) > 0.1);
     }
 
     #[test]
