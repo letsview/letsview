@@ -13,6 +13,7 @@ LetsView 가 OS·외부 프로그램에 닿는 곳을 한 계층으로 모은 �
                                           ├─ tools   보조 프로그램 찾기·실행(pdftotext)
                                           ├─ fonts   설치된 글꼴 가족 이름
                                           ├─ memory  앱 + 웹뷰 자식 프로세스 메모리
+                                          ├─ pdf     문서를 PDF 로(화면 밖 웹뷰에 그려 인쇄)
                                           └─ window  창 앞으로, 입력기 조합 표시
 ```
 
@@ -89,6 +90,7 @@ Tauri 는 OS 마다 다른 웹뷰를 쓴다(리눅스 WebKitGTK · macOS WKWebVi
 | 문서 안 링크·`#` 이동·가운데 클릭 | 백엔드 `FIND_JS` | 사용자 프로토콜 틀의 링크 동작이 엔진마다 다르다 |
 | 문서 응답에 UTF-8 문자셋 | 백엔드 `serve_rdoc` | 문자셋 없는 HTML 을 엔진이 Latin-1 로 읽는 경우 |
 | 입력기 조합 표시 켜기 | `platform::window` | 리눅스(WebKitGTK)만 할 일이 있고, 다른 OS 는 할 일 없음 |
+| PDF 로 내보내기 | `platform::pdf` | 엔진마다 PDF 저장 API 가 다르다(WebKitGTK 인쇄 'Print to File' · WKWebView createPDF · WebView2 PrintToPdf). 지금은 리눅스만 — 화면 안 문서 틀만 대화상자 없이 찍는 공개 API 가 없어 화면 밖 웹뷰에 `file://` 로 다시 그린다 |
 
 CSS 의 `-webkit-` 접두 속성(스크롤바·줄 수 제한·spin 버튼)은 WebKit 과 Chromium(WebView2) 모두 지원해 그대로 둔다.
 

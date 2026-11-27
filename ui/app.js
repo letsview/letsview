@@ -2250,6 +2250,30 @@ async function svgToPng(o, scale = 2) {
     URL.revokeObjectURL(url);
   }
 }
+// PDF 로 내보내기 — 저장 위치를 묻고, 백엔드가 문서를 화면 밖에서 다시 그려 찍는다(src-tauri pdfexport·platform/pdf).
+// 편집 중 저장 안 된 변경이 있으면 먼저 저장한다(디스크의 문서를 찍으므로). PDF 문서는 대상이 아니다.
+const canPdf = (t) => !!t && !t.gone && t.doc.kind !== "pdf";
+let pdfBusy = false;
+async function exportPdf(t = docTab()) {
+  if (!canPdf(t)) return toast(tx("PDF로 내보낼 수 있는 문서가 아닙니다"));
+  if (pdfBusy) return toast(tx("PDF로 내보내는 중입니다"));
+  if (t.dirty) await save(t, true);
+  if (t.dirty) return;
+  const base = LVPath.stem(t.path).replace(/[\/\\:*?"<>|\x00-\x1f]/g, "_");
+  const picked = await window.__TAURI__.dialog.save({ defaultPath: LVPath.join(LVPath.dir(t.path), `${base}.pdf`), filters: [{ name: "PDF", extensions: ["pdf"] }] });
+  if (!picked) return;
+  const file = picked.toLowerCase().endsWith(".pdf") ? picked : `${picked}.pdf`;
+  pdfBusy = true;
+  toast(tx("PDF로 내보내는 중…"));
+  try {
+    await invoke("export_pdf", { path: t.path, out: file, title: (t.doc.kind !== "image" && t.doc.title) || LVPath.stem(t.path), labels: mdLabels() });
+    toast(tx("PDF로 저장했습니다: {p}", { p: tilde(file) }));
+  } catch (e) {
+    toast(tx("PDF로 내보내지 못했습니다: {e}", { e: tMsg(String(e)) }));
+  } finally {
+    pdfBusy = false;
+  }
+}
 async function exportSvg(t, fr, fmt) {
   const o = await svgFromDoc(fr);
   if (!o) return toast(tx("SVG를 읽지 못했습니다"));
@@ -2316,6 +2340,7 @@ function docMenuItems(t, fr, d) {
     cmdItem("reload_tab", { label: tx("다시 불러오기"), run: () => load(t, true), disabled: !live || inEdit }),
     cmdItem("toggle_edit", { label: inEdit ? tx("보기로 전환") : tx("편집"), disabled: !live || viewOnly(t.doc) }),
     "-",
+    cmdItem("export_pdf", { run: () => exportPdf(t), disabled: !canPdf(t) }),
     cmdItem("copy_path", { label: tx("경로 복사"), run: () => copyText(t.path, tx("경로 복사됨")) }),
     cmdItem("open_folder", { run: () => openWith("folder", t), disabled: !live }),
     { label: tx("다른 앱으로 열기"), disabled: !live, children: openWithItems(t, true) },
@@ -2483,6 +2508,7 @@ cmd("open_file", { label: "파일 열기…", accel: "Ctrl+O", run: () => openFi
 cmd("open_doc", { label: "문서 열기…", run: () => palOpen("doc") }); // 팔레트 전용(문서 찾기로 바뀐다)
 cmd("save", { label: "저장", accel: "Ctrl+S", run: () => save(), needsDoc: true });
 // 지난번 플러그인 — 문서 탭이면 보내기, 아니면 받기(ui/share.js). 메뉴바에서는 제공자를 펼친다
+cmd("export_pdf", { label: "PDF로 내보내기…", accel: "Ctrl+P", run: () => exportPdf(), needsDoc: true, when: () => canPdf(docTab()) });
 cmd("share", { label: "공유", pal: "공유…", accel: "Ctrl+Shift+S", run: () => LVShare.available() && LVShare.openFor(), hidden: noShare, children: () => LVShare.menuEntries() });
 cmd("trash_cur", { label: "현재 문서 휴지통으로 옮기기…", run: () => docTab() && trashDoc(docTab().doc), needsDoc: true });
 cmd("settings", { label: "설정…", accel: "Ctrl+,", run: () => openSettings() });
@@ -2645,7 +2671,7 @@ LVPlugins.onChanged(() => { clearTimeout(loadPluginCommands.h); loadPluginComman
 
 // 메뉴바 — 명령 id, "-"(구분선), 또는 { label, children: [명령 id…] }(하위 메뉴). 이름·단축키는 명령 등록부에서
 const MENUS = [
-  ["파일", ["new_doc", "new_doc_at", "open_file", "save", "share", "-", "settings", "reload", "sync_now", "-", "close_tab", "close_others", "close_all", "reopen_tab", "-", "quit"]],
+  ["파일", ["new_doc", "new_doc_at", "open_file", "save", "export_pdf", "share", "-", "settings", "reload", "sync_now", "-", "close_tab", "close_others", "close_all", "reopen_tab", "-", "quit"]],
   ["편집", ["find", "find_in_doc", "find_next", "find_prev", "-", "copy_path"]],
   ["보기", ["palette", "-", "toggle_side", "-", "tab_list", "next_tab", "prev_tab", "-", "zoom_in", "zoom_out", "zoom_reset"]],
   ["문서", ["toggle_edit", "rename_cur", "move_cur", "-", "bm_toggle", "bm_open", "-", "open_folder", { label: "다른 앱으로 열기", children: ["open_code", "open_browser"] }, "-", "reload_tab"]],

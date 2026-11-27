@@ -2261,6 +2261,7 @@ dependencies = [
  "fontdb",
  "gdkx11",
  "gtk",
+ "javascriptcore-rs",
  "keyring",
  "lopdf",
  "notify",

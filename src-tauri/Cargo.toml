@@ -39,3 +39,5 @@ gtk = "0.18"
 gdkx11 = "0.18"
 # 한글 조합 표시(preedit) 다시 켜기 — tauri(wry) 가 쓰는 것과 같은 판
 webkit2gtk = "2.0.2"
+# PDF 내보내기: 그리기가 끝났는지 묻는 스크립트 결과(true/false) 읽기 — webkit2gtk 가 쓰는 것과 같은 판
+javascriptcore-rs = "1.1.2"

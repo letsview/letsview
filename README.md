@@ -20,6 +20,7 @@ If you keep reports, notes and generated HTML pages in a few folders, LetsView g
 - **Live updates** — folders are watched; open documents reload when they change.
 - **Several document folders**, exclude patterns, size limits and list order — all in a Settings tab that applies changes immediately.
 - **Open with** VS Code, the default browser or the file manager.
+- **Export as PDF** — Markdown, HTML and images to A4 PDF (Ctrl+P, File menu or right-click in a document), with the same look as the viewer including Mermaid, math and code highlighting; long code lines wrap. Linux only for now.
 - **File actions** — right-click a document in the list to open, edit, copy its path, rename (F2), move it to the Trash (Delete) or create a new document next to it.
 - **Links in documents** — web and mail links open in the default browser or mail app; links to other documents (Markdown, HTML, PDF, images) open as LetsView tabs (`doc.md#section` jumps to that section). Ctrl+click or middle-click opens a tab in the background; hovering a link shows its target at the bottom left.
 - **Platform layer** — everything that touches the OS or external programs (paths, opening files, helper tools, fonts, memory, window) lives in `src-tauri/src/platform/`. See [docs/platform.md](docs/platform.md) (Korean).

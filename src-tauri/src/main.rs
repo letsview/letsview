@@ -3,6 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod mdpage;
+mod pdfexport;
 mod platform;
 mod plugin;
 mod sync;
@@ -1092,6 +1093,14 @@ fn export_file(request: tauri::ipc::Request<'_>) -> Result<(), String> {
         return Err(format!("SVG·PNG 파일로만 저장할 수 있음: {path}"));
     }
     fs::write(&p, data).map_err(|e| format!("{path}: {e}"))
+}
+
+/// 문서를 PDF 로 내보내기 — 경로는 사용자가 저장 대화상자에서 고른 곳(.pdf 만). 문서를 화면 밖 웹뷰에 다시 그려 찍는다
+/// (pdfexport·platform::pdf). 그리는 일은 화면 스레드에서 하므로 기다림은 다른 스레드에서
+#[tauri::command]
+async fn export_pdf(app: tauri::AppHandle, path: String, out: String, title: String, labels: mdpage::Labels) -> Result<(), String> {
+    let job = pdfexport::job(&app, &path, &out, &title, &labels)?;
+    tauri::async_runtime::spawn_blocking(move || platform::pdf::export(&app, job)).await.map_err(|e| e.to_string())?
 }
 
 /// 고르거나 끌어 놓은 그림 파일을 문서 딸림 폴더로 복사
@@ -2292,7 +2301,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            list_docs, search, render_md, save_asset, copy_asset, export_file, find_js, render_md_text, open_with, initial_path, platform_info, watch_status,
+            list_docs, search, render_md, save_asset, copy_asset, export_file, export_pdf, find_js, render_md_text, open_with, initial_path, platform_info, watch_status,
             read_text, write_text, create_doc, discard_blank, move_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, doc_assets, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts, clipboard_text, external_doc, app_info, suggest_name, docs_at, sync_ui_state, md_page,
             plugins_list, plugins_rescan, plugin_set_enabled, plugin_settings_get, plugin_settings_set, plugin_command, plugin_form_action, plugins_emit, classify_paths, plugins_open_dir, plugin_providers, plugin_call, share_bundle, share_send, share_receive_start, share_receive_stop, share_incoming_answer
         ])
