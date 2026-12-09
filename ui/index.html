@@ -172,6 +172,11 @@ dialog form button{margin-top:12px}
 .edb b,.edb i,.edb s{font-family:Georgia,serif;font-size:14px} .edb[data-fmt^=h]{font-size:11.5px;font-weight:600;letter-spacing:-.3px}
 .edsep{width:1px;height:16px;background:var(--line);margin:0 3px}
 .ed textarea{flex:1;min-width:0;border:0;resize:none;padding:14px 16px;background:var(--bg);color:var(--fg);font:13px/1.6 'Noto Sans Mono CJK KR',ui-monospace,monospace;outline:none;tab-size:2}
+.edw{flex:1;min-height:0;position:relative;display:flex}
+/* 편집창 찾기 표시 — textarea 위에 같은 글꼴·여백·줄바꿈의 투명 겹판(글자는 안 그리고 칠만) */
+.edhl{position:absolute;left:0;top:0;z-index:1;pointer-events:none;overflow:hidden;white-space:pre-wrap;overflow-wrap:break-word;word-break:normal;color:transparent;border:0;margin:0}
+.edhl mark{color:transparent;background:rgba(250,204,21,.38);border-radius:2px}
+.edhl mark.cur{background:rgba(245,158,11,.55);box-shadow:0 0 0 1px #f59e0b}
 .ed iframe{position:static!important;flex:1;min-width:0;height:100%;border:0;background:#fff}
 .pen{display:inline-flex;align-items:center;flex:none;color:var(--mut)} .pen svg.i{width:13px;height:13px;stroke-width:1.5} .pen.dirty{color:var(--acc)} .pen.dirty svg.i{stroke-width:1.9}
 dialog label{display:block;font-size:13px;color:var(--mut);margin:10px 0 3px}

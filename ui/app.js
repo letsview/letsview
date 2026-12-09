@@ -797,9 +797,12 @@ async function enterEdit(t) {
     const box = document.createElement("div");
     box.className = "ed";
     box.hidden = true;
-    box.innerHTML = `<div class="edl"><div class="edbar" role="toolbar">${EditFormat.toolbarHtml()}</div><textarea spellcheck="false"></textarea></div><iframe></iframe>`;
+    box.innerHTML = `<div class="edl"><div class="edbar" role="toolbar">${EditFormat.toolbarHtml()}</div><div class="edw"><div class="edhl" aria-hidden="true" hidden></div><textarea spellcheck="false"></textarea></div></div><iframe></iframe>`;
     $("frames").appendChild(box);
-    t.ed = { box, ta: box.querySelector("textarea"), pv: box.querySelector("iframe"), bar: box.querySelector(".edbar") };
+    t.ed = { box, ta: box.querySelector("textarea"), pv: box.querySelector("iframe"), bar: box.querySelector(".edbar"), hl: box.querySelector(".edhl") };
+    // 편집창 찾기 표시 — 겹판을 편집창 스크롤·크기에 맞춘다
+    t.ed.ta.addEventListener("scroll", () => { if (!t.ed.hl.hidden) t.ed.hl.scrollTop = t.ed.ta.scrollTop; }, { passive: true });
+    new ResizeObserver(() => { if (!t.ed.hl.hidden) { edHlFit(t); t.ed.hl.scrollTop = t.ed.ta.scrollTop; } }).observe(t.ed.ta);
     t.ed.hist = EditFormat.history(t.ed.ta); // 되돌리기 기록(입력 처리기보다 먼저 붙인다)
     // 서식 도구 — 누르는 동안 편집기 초점·선택을 잃지 않게(mousedown 기본 동작 막음)
     t.ed.bar.addEventListener("mousedown", (e) => { if (e.target.closest(".edb")) e.preventDefault(); });
@@ -812,6 +815,7 @@ async function enterEdit(t) {
     t.ed.ta.addEventListener("input", () => {
       if (!t.dirty) { t.dirty = true; renderTabs(); renderStatus(); }
       preview(t);
+      if (t.find?.open && t.find.q) { clearTimeout(t.ed.fT); t.ed.fT = setTimeout(() => t.mode === "edit" && edFind(t, 0), 120); } // 고친 글로 찾기 표시 다시
       if (CONF?.autosave) {
         clearTimeout(t.autosave);
         t.autosave = setTimeout(() => t.dirty && save(t, true), 1500);
@@ -1376,7 +1380,7 @@ function applyConf() {
 
 // ── 문서 안 찾기(Ctrl+F) ─────────────────────────────────────────────────────
 // 미리보기 iframe 안의 찾기 스크립트(서버가 HTML 에 넣고, MD 는 mdPage 가 넣는다)에 postMessage 로 부탁한다.
-// 편집 중이면 오른쪽 미리보기에서 찾는다.
+// 편집 중이면 왼쪽 편집창(원문)에서 찾아 옮겨 다니고(edFind), 오른쪽 미리보기는 같은 검색어로 칠만 한다.
 // 탭마다 따로: t.find = { open, q, count, none } — 탭을 바꾸면 그 탭의 찾기 막대·검색어·결과가 돌아온다.
 // 표시(노란 칠)는 각 탭 문서 안에 남아 있으므로 바꿀 때 다시 찾지 않고 개수만 다시 물어본다(dir 0).
 const findTarget = (t) => (!t || t.special ? null : t.mode === "edit" ? t.ed?.pv : t.frame);
@@ -1384,11 +1388,59 @@ const findState = (t) => (t.find ||= { open: false, q: "", count: "", none: fals
 const canFind = (t) => t && !t.special && !viewOnly(t.doc);
 let fTimer = null;
 function findSend(dir, t = activeTab()) {
+  const editing = t?.mode === "edit" && t.ed;
+  if (editing) edFind(t, dir);
   const f = findTarget(t);
   if (!f?.contentWindow) return;
   const q = findState(t).q;
   if (!q) { f.contentWindow.postMessage({ lvFind: "clear" }, "*"); setFindResult(t, "", false); return; }
-  f.contentWindow.postMessage({ lvFind: "find", q, dir }, "*");
+  f.contentWindow.postMessage({ lvFind: "find", q, dir: editing ? 0 : dir }, "*");
+}
+// ── 편집창(원문) 안 찾기 ──
+// textarea 는 글자 일부에 색을 못 칠한다 — 같은 글꼴·여백·줄바꿈의 투명 겹판(.edhl)에 <mark> 를 그려 위에 얹는다.
+// 다음·이전은 편집창 일치 기준. 옮길 때 선택도 그 자리로 옮겨 Esc 로 닫으면 바로 고칠 수 있다.
+// 글을 고치는 중(dir 0)에는 선택·스크롤을 건드리지 않고 표시만 다시 그린다.
+const ED_HL_COPY = ["fontFamily", "fontSize", "fontWeight", "fontStyle", "lineHeight", "letterSpacing", "wordSpacing", "tabSize", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "textIndent"];
+function edHlFit(t) {
+  const { ta, hl } = t.ed, cs = getComputedStyle(ta);
+  for (const k of ED_HL_COPY) hl.style[k] = cs[k];
+  hl.style.width = ta.clientWidth + "px"; // 세로 스크롤 막대 폭을 뺀 글 영역(줄바꿈 위치가 같아야 한다)
+  hl.style.height = ta.clientHeight + "px";
+}
+function edFindClear(t) {
+  if (!t.ed) return;
+  t.ed.hl.hidden = true;
+  t.ed.hl.textContent = "";
+  if (t.ed.fm) t.ed.fm.q = null;
+}
+function edFind(t, dir) {
+  const { ta, hl } = t.ed, q = findState(t).q;
+  if (!q) return edFindClear(t);
+  const fm = (t.ed.fm ||= { q: null, text: null, at: [], cur: -1 });
+  const text = ta.value, fresh = fm.q !== q;
+  if (fresh || fm.text !== text) {
+    const l = text.toLowerCase(), ql = q.toLowerCase(), at = [];
+    for (let i = l.indexOf(ql); i >= 0; i = l.indexOf(ql, i + ql.length)) at.push(i);
+    if (fresh) { const c = ta.selectionStart; fm.cur = at.findIndex((i) => i >= c); if (fm.cur < 0) fm.cur = at.length ? 0 : -1; } // 커서 뒤 첫 일치부터
+    else fm.cur = Math.min(Math.max(fm.cur, 0), at.length - 1);
+    Object.assign(fm, { q, text, at });
+  }
+  const n = fm.at.length;
+  if (!n) { hl.hidden = true; hl.textContent = ""; setFindResult(t, tx("없음"), true); return; }
+  if (dir) fm.cur = (fm.cur + dir + n) % n;
+  const L = q.length;
+  let h = "", p = 0;
+  fm.at.forEach((s, k) => { h += esc(text.slice(p, s)) + (k === fm.cur ? '<mark class="cur">' : "<mark>") + esc(text.slice(s, s + L)) + "</mark>"; p = s + L; });
+  hl.innerHTML = h + esc(text.slice(p)) + "\n"; // 끝 줄바꿈도 textarea 처럼 한 줄을 차지하게
+  edHlFit(t);
+  hl.hidden = false;
+  if (dir || fresh) {
+    const s = fm.at[fm.cur], m = hl.querySelector("mark.cur");
+    ta.setSelectionRange(s, s + L);
+    if (m && (m.offsetTop < ta.scrollTop || m.offsetTop + m.offsetHeight > ta.scrollTop + ta.clientHeight)) ta.scrollTop = Math.max(0, m.offsetTop - ta.clientHeight / 3);
+  }
+  hl.scrollTop = ta.scrollTop;
+  setFindResult(t, `${fm.cur + 1} / ${n}`, false);
 }
 function setFindResult(t, count, none) {
   const st = findState(t);
@@ -1430,8 +1482,10 @@ function closeFind() {
     st.count = "";
     st.none = false;
     findTarget(t)?.contentWindow?.postMessage({ lvFind: "clear" }, "*");
+    edFindClear(t);
   }
   showFindFor(t);
+  if (t?.mode === "edit" && t.ed) t.ed.ta.focus(); // 선택이 마지막 일치에 있다 — 바로 고칠 수 있게
 }
 function findStep(dir) {
   if ($("findbar").hidden) return openFind();
@@ -1472,6 +1526,7 @@ window.addEventListener("message", (e) => {
   const t = TABS.find((x) => findTarget(x)?.contentWindow === e.source);
   if (!t || d.q !== findState(t).q) return; // 그 사이 검색어가 바뀌었다
   if (t === activeTab()) clearInterval(findRetry); // 답이 왔다 — 다시 보내기 멈춤
+  if (t.mode === "edit") return; // 편집 중에는 개수·위치를 편집창(원문) 기준으로 보인다(edFind)
   setFindResult(t, d.n ? `${d.i} / ${d.n}` : tx("없음"), !d.n);
 });
 // 검색어가 바뀌면 첫 일치로(dir 0 = 같은 검색어면 움직이지 않음 — 입력 이벤트가 겹쳐 와도 건너뛰지 않게)
