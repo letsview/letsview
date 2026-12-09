@@ -18,6 +18,7 @@ export const LVMenu = (() => {
   let sub = null; // 열린 하위 메뉴 { items, sel, row }
   let subTimer = null;
   let barMenus = () => []; // 메뉴바 [{ label, items: () => 항목 }]
+  let hot = -1; // 포인터가 올라간 메뉴바 항목(.hot) — CSS :hover 대신. 나가는 신호가 하나라도 오면 푼다
 
   // ── 항목 ──
   const childrenOf = (it) => (typeof it.children === "function" ? it.children() : it.children) || null;
@@ -147,7 +148,7 @@ export const LVMenu = (() => {
   function renderBar() {
     if (!els) return;
     const open = root ? root.bar : -1;
-    els.bar.innerHTML = barMenus().map((m, i) => `<div class="mi${i === open ? " open" : ""}" data-i="${i}">${esc(m.label)}</div>`).join("");
+    els.bar.innerHTML = barMenus().map((m, i) => `<div class="mi${i === open ? " open" : ""}${i === hot ? " hot" : ""}" data-i="${i}">${esc(m.label)}</div>`).join("");
   }
 
   // ── 키 — 열린 메뉴가 받았으면 true(호출한 쪽이 기본 동작을 막는다). e 는 키 이벤트 또는 { key } ──
@@ -220,13 +221,25 @@ export const LVMenu = (() => {
     });
     els.bar.addEventListener("mouseover", (e) => {
       const mi = e.target.closest(".mi");
+      setHot(mi ? Number(mi.dataset.i) : -1);
       if (mi && root && root.bar >= 0 && Number(mi.dataset.i) !== root.bar) openBar(Number(mi.dataset.i));
     });
     document.addEventListener("mousedown", (e) => {
       if (root && !root.el.contains(e.target) && !els.subPop.contains(e.target) && !(root.bar >= 0 && els.bar.contains(e.target))) close();
     });
     window.addEventListener("resize", () => close());
+    // 올림 표시 풀기 — 메뉴바 밖으로(문서 iframe 포함), 창 밖으로, 창이 초점을 잃음, 문서 iframe 안에서 움직임(그 스크립트의 알림)
+    els.bar.addEventListener("mouseout", (e) => { if (!els.bar.contains(e.relatedTarget)) setHot(-1); });
+    document.documentElement.addEventListener("mouseleave", () => setHot(-1));
+    document.addEventListener("mousemove", (e) => { if (hot >= 0 && !els.bar.contains(e.target)) setHot(-1); }, { passive: true });
+    window.addEventListener("blur", () => setHot(-1));
+    window.addEventListener("message", (e) => { const d = e.data; if (hot >= 0 && d && (d.lvHover != null || d.lvPress != null || d.lvScrolling || d.lvClick)) setHot(-1); });
     renderBar();
+  }
+  function setHot(i) {
+    if (i === hot) return;
+    hot = i;
+    els.bar.querySelectorAll(".mi").forEach((x) => x.classList.toggle("hot", Number(x.dataset.i) === i));
   }
 
   return {
