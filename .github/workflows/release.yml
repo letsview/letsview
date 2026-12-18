@@ -1,10 +1,11 @@
-# 릴리스 자동화 — 'v*' 태그를 push 하면 리눅스 deb 를 빌드해 GitHub 릴리스를 만들고 첨부한다.
+# 릴리스 자동화 — 'v*' 태그를 push 하면 리눅스 deb 와 Windows 설치 파일(NSIS .exe)을 빌드해 GitHub 릴리스를 만들고 첨부한다.
+#   리눅스 빌드가 성공해야 릴리스를 만든다. Windows 빌드가 실패하면 리눅스 deb 만 올린다(Windows 는 아직 시험 단계).
 #
 #   1) 버전 올림 커밋(package.json · src-tauri/Cargo.toml · src-tauri/tauri.conf.json · Cargo.lock)
 #   2) 주석 태그: git tag -a v0.4 -m "LetsView v0.4" -m "- 바뀐 점 …"   (첫 줄 = 릴리스 제목, 나머지 = 본문)
 #   3) git push origin master v0.4
 #
-# 수동 실행(Actions → release → Run workflow)은 빌드·시험만 하고 deb 를 작업 산출물로 남긴다(릴리스는 만들지 않음).
+# 수동 실행(Actions → release → Run workflow)은 빌드·시험만 하고 deb·exe 를 작업 산출물로 남긴다(릴리스는 만들지 않음).
 name: release
 
 on:
@@ -21,6 +22,8 @@ concurrency:
 
 jobs:
   linux-deb:
+    outputs:
+      deb: ${{ steps.out.outputs.deb }}
     # 22.04 에서 빌드하면 22.04·24.04 양쪽에 설치된다(glibc 하위 호환)
     runs-on: ubuntu-22.04
     timeout-minutes: 45
@@ -109,11 +112,98 @@ jobs:
           path: dist/*
           retention-days: 14
 
+
+  windows-nsis:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    outputs:
+      exe: ${{ steps.out.outputs.exe }}
+    defaults:
+      run:
+        shell: bash # Git Bash — plugins/build.sh 를 그대로 쓴다(.exe 접미사는 스크립트가 붙인다)
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # 정보 창의 커밋 표시(build.rs)
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            src-tauri
+            plugins/localsend -> ../target
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: npm 의존성
+        run: npm ci
+
+      - name: 함께 배포할 플러그인 빌드
+        run: |
+          ./plugins/build.sh folder
+          ./plugins/build.sh localsend
+          ./plugins/build.sh stats
+          ls -R plugins/dist
+
+      # WebView2 런타임은 Windows 10/11 에 기본으로 있다 — 없으면 설치 파일이 내려받는다(tauri 기본 downloadBootstrapper)
+      - name: NSIS 설치 파일 빌드
+        run: npx tauri build --bundles nsis --config '{"bundle":{"resources":{"../plugins/dist/folder/":"plugins/folder/","../plugins/dist/localsend/":"plugins/localsend/","../plugins/dist/stats/":"plugins/stats/"}}}'
+
+      - name: 결과 모으기
+        id: out
+        run: |
+          exe=$(ls src-tauri/target/release/bundle/nsis/*-setup.exe)
+          mkdir -p dist
+          cp "$exe" dist/
+          cd dist
+          name=$(basename "$exe")
+          sha256sum "$name" > "$name.sha256"
+          cat "$name.sha256"
+          echo "exe=$name" >> "$GITHUB_OUTPUT"
+
+      - name: 작업 산출물(수동 실행·확인용)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.out.outputs.exe }}
+          path: dist/*
+          retention-days: 14
+
+      # Windows 에서 단위 시험을 돌린 적이 없다 — 리눅스 전용 가정(pdftotext·fontconfig 등)이 걸릴 수 있어 실패해도 설치 파일은 남긴다.
+      # 실패 목록을 보고 고친 뒤 continue-on-error 를 뗀다.
+      - name: 단위 시험(시험 단계 — 실패해도 계속)
+        continue-on-error: true
+        run: |
+          cargo test --manifest-path src-tauri/Cargo.toml
+          CARGO_TARGET_DIR=plugins/target cargo test --manifest-path plugins/localsend/Cargo.toml
+          CARGO_TARGET_DIR=plugins/target cargo test --manifest-path plugins/stats/Cargo.toml
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/') && !cancelled() && needs.linux-deb.result == 'success'
+    needs: [linux-deb, windows-nsis]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 태그 주석 받기
+        run: git fetch --force origin "+${GITHUB_REF}:${GITHUB_REF}"
+
+      - name: 산출물 받기
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
       - name: 릴리스 만들기
-        if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
-          DEB: ${{ steps.out.outputs.deb }}
+          DEB: ${{ needs.linux-deb.outputs.deb }}
+          EXE: ${{ needs.windows-nsis.result == 'success' && needs.windows-nsis.outputs.exe || '' }}
         run: |
           title=$(git tag -l --format='%(contents:subject)' "$GITHUB_REF_NAME")
           [ -n "$title" ] || title="LetsView $GITHUB_REF_NAME"
@@ -128,12 +218,20 @@ jobs:
             echo
             echo "webkit2gtk-4.1·gtk3 를 함께 설치하고, \`poppler-utils\`(PDF 본문 검색)는 권장 패키지입니다. 지울 때는 \`sudo apt remove lets-view\`."
             echo "받은 파일 확인: \`sha256sum -c $DEB.sha256\`"
+            if [ -n "$EXE" ]; then
+              echo
+              echo "## 설치 (Windows 10/11, x64) — 시험 단계"
+              echo
+              echo "\`$EXE\` 를 실행합니다. 서명하지 않은 파일이라 SmartScreen 경고가 뜨면 '추가 정보 → 실행'을 누릅니다. WebView2 런타임이 없으면 설치 중에 내려받습니다."
+              echo "받은 파일 확인(PowerShell): \`Get-FileHash $EXE\` 값을 \`$EXE.sha256\` 과 비교"
+            fi
             echo
             echo "---"
             echo
-            echo "Install: \`sudo apt install ./$DEB\` (remove: \`sudo apt remove lets-view\`). Built by GitHub Actions from \`${GITHUB_SHA::7}\`."
+            echo "Install: \`sudo apt install ./$DEB\` (remove: \`sudo apt remove lets-view\`)${EXE:+; Windows (preview): run \`$EXE\`}. Built by GitHub Actions from \`${GITHUB_SHA::7}\`."
           } > notes.md
           cat notes.md
+          ls -l dist
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             # 같은 태그로 다시 돌린 경우 — 파일만 바꿔 올린다(본문은 손대지 않음)
             gh release upload "$GITHUB_REF_NAME" dist/* --clobber
