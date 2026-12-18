@@ -121,7 +121,14 @@ jobs:
     defaults:
       run:
         shell: bash # Git Bash — plugins/build.sh 를 그대로 쓴다(.exe 접미사는 스크립트가 붙인다)
+    env:
+      # localsend 코어는 git 의존성이고 cargo 는 서브모듈(support/submodules/flutter)까지 받는다.
+      # 그 안의 긴 경로(260자 초과)에서 cargo 내장 git(libgit2)이 실패한다 → git 명령 + core.longpaths 로 받는다.
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
     steps:
+      - name: git 긴 경로 허용
+        run: git config --global core.longpaths true
+
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0 # 정보 창의 커밋 표시(build.rs)
