@@ -321,7 +321,9 @@ mod tests {
         }
         let mut v = Vec::new();
         doc_files(&d, true, &mut v);
-        let names: Vec<String> = v.iter().map(|(p, h)| format!("{}:{h}", p.strip_prefix(&d).unwrap().display())).collect();
+        // 상대 경로를 '/' 로 이어 비교한다 — Windows 는 '\\' 로 표시한다
+        let rel = |p: &Path| p.strip_prefix(&d).unwrap().components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");
+        let names: Vec<String> = v.iter().map(|(p, h)| format!("{}:{h}", rel(p))).collect();
         assert_eq!(names, ["a.md:false", "sub/b.html:true", "sub/e.MD:false"]);
         let mut shallow = Vec::new();
         doc_files(&d, false, &mut shallow);
