@@ -207,8 +207,8 @@ mod tests {
     #[test]
     fn accept_checks_and_drops_defaults() {
         let d = defs();
-        let ok = accept(&d, json!({"alias": "abc", "port": 53317.0, "multicast": false, "mode": "b", "dir": "/tmp"}).as_object().unwrap()).unwrap();
-        assert_eq!(Value::Object(ok), json!({"alias": "abc", "multicast": false, "mode": "b", "dir": "/tmp"}), "기본값과 같은 port 는 저장하지 않음");
+        let ok = accept(&d, json!({"alias": "abc", "port": 53317.0, "multicast": false, "mode": "b", "dir": crate::plugin::abs("/tmp")}).as_object().unwrap()).unwrap();
+        assert_eq!(Value::Object(ok), json!({"alias": "abc", "multicast": false, "mode": "b", "dir": crate::plugin::abs("/tmp")}), "기본값과 같은 port 는 저장하지 않음");
         for (bad, why) in [
             (json!({"alias": "abcdef"}), "너무 김"),
             (json!({"alias": "a\nb"}), "제어 문자"),

@@ -54,12 +54,12 @@ mod tests {
         validate(&["doc.opened".into(), "folder.changed".into()]).unwrap();
         assert!(validate(&["doc.closed".into()]).unwrap_err().contains("모르는"));
         assert!(validate(&["doc.saved".into(), "doc.saved".into()]).unwrap_err().contains("겹침"));
-        assert_eq!(check("doc.opened", &json!({"path": "/d/a.md", "kind": "md", "title": "A", "x": 1})).unwrap(), json!({"path": "/d/a.md", "kind": "md", "title": "A"}));
-        assert_eq!(check("doc.saved", &json!({"path": "/d/a.md", "kind": "md", "title": "A"})).unwrap(), json!({"path": "/d/a.md", "kind": "md"}));
+        assert_eq!(check("doc.opened", &json!({"path": crate::plugin::abs("/d/a.md"), "kind": "md", "title": "A", "x": 1})).unwrap(), json!({"path": crate::plugin::abs("/d/a.md"), "kind": "md", "title": "A"}));
+        assert_eq!(check("doc.saved", &json!({"path": crate::plugin::abs("/d/a.md"), "kind": "md", "title": "A"})).unwrap(), json!({"path": crate::plugin::abs("/d/a.md"), "kind": "md"}));
         assert_eq!(check("doc.activeChanged", &json!({"path": null})).unwrap(), json!({"path": null}));
         assert!(check("doc.opened", &json!({"path": "a.md", "kind": "md"})).is_err());
-        assert!(check("doc.opened", &json!({"path": "/a.docx", "kind": "docx"})).is_err());
-        assert_eq!(check("folder.changed", &json!({"paths": ["/d/a.md"]})).unwrap(), json!({"paths": ["/d/a.md"]}));
+        assert!(check("doc.opened", &json!({"path": crate::plugin::abs("/a.docx"), "kind": "docx"})).is_err());
+        assert_eq!(check("folder.changed", &json!({"paths": [crate::plugin::abs("/d/a.md")]})).unwrap(), json!({"paths": [crate::plugin::abs("/d/a.md")]}));
         assert_eq!(check("folder.changed", &json!({"paths": null})).unwrap(), json!({"paths": null}));
         assert!(check("folder.changed", &json!({"paths": ["rel"]})).is_err());
         assert!(check("doc.closed", &json!({})).is_err());

@@ -531,6 +531,13 @@ fn info(st: &State, f: &Found) -> PluginInfo {
     }
 }
 
+/// 시험용 절대 경로 — 시험 자료는 "/d/a.md" 처럼 리눅스 모양으로 적고, Windows 에서는 드라이브를 붙인다("C:/d/a.md").
+/// 드라이브 없는 "/d" 는 Windows 에서 절대 경로가 아니다(경로 검사가 맞게 거부한다).
+#[cfg(test)]
+pub(crate) fn abs(p: &str) -> String {
+    if cfg!(windows) { format!("C:{p}") } else { p.to_string() }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     //! 실제 프로세스로 시험한다 — plugins/<이름> 을 빌드해 임시 폴더에 플러그인으로 놓는다.
@@ -736,9 +743,9 @@ pub(crate) mod tests {
     fn commands_are_checked_both_ways() {
         let (h, _) = host("commands", Source::Dev);
         assert_eq!(h.list()[0].commands.len(), 3, "목록에 선언이 실린다(메뉴·팔레트)");
-        let doc = json!({"doc": {"path": "/d/노트.md", "kind": "md", "title": "노트"}});
-        assert_eq!(h.run_command("echo", "hello", &doc, None).unwrap(), json!({"message": "hello 노트", "copy": "/d/노트.md"}), "모르는 결과 필드는 버림");
-        assert!(h.run_command("echo", "hello", &json!({"doc": {"path": "/d/a.html", "kind": "html"}}), None).unwrap_err().contains("종류"));
+        let doc = json!({"doc": {"path": abs("/d/노트.md"), "kind": "md", "title": "노트"}});
+        assert_eq!(h.run_command("echo", "hello", &doc, None).unwrap(), json!({"message": "hello 노트", "copy": abs("/d/노트.md")}), "모르는 결과 필드는 버림");
+        assert!(h.run_command("echo", "hello", &json!({"doc": {"path": abs("/d/a.html"), "kind": "html"}}), None).unwrap_err().contains("종류"));
         assert!(h.run_command("echo", "shout", &doc, None).unwrap_err().contains("고른 뒤"), "조건이 안 맞으면 플러그인을 부르지 않음");
         let mut sel = doc.clone();
         sel["selection"] = json!("abc");
@@ -752,7 +759,7 @@ pub(crate) mod tests {
     #[test]
     fn events_reach_only_running_subscribers() {
         let (h, _) = host("events", Source::Dev);
-        let doc = json!({"path": "/d/노트.md", "kind": "md", "title": "노트"});
+        let doc = json!({"path": abs("/d/노트.md"), "kind": "md", "title": "노트"});
         assert_eq!(h.emit_event("doc.opened", &doc).unwrap(), 0, "실행 전이면 보내지 않음(이벤트로 깨우지 않는다)");
         assert_eq!(h.list()[0].events.len(), 3);
         h.call("echo", "echo", Value::Null, None).unwrap();
@@ -763,7 +770,7 @@ pub(crate) mod tests {
         wait_until(|| h.call("echo", "events", Value::Null, None).unwrap().as_array().is_some_and(|a| a.len() == 2));
         assert_eq!(
             h.call("echo", "events", Value::Null, None).unwrap(),
-            json!([{"name": "doc.opened", "data": {"path": "/d/노트.md", "kind": "md", "title": "노트"}}, {"name": "doc.saved", "data": {"path": "/d/노트.md", "kind": "md"}}])
+            json!([{"name": "doc.opened", "data": {"path": abs("/d/노트.md"), "kind": "md", "title": "노트"}}, {"name": "doc.saved", "data": {"path": abs("/d/노트.md"), "kind": "md"}}])
         );
         h.stop_all();
     }

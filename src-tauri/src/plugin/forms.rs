@@ -169,7 +169,7 @@ mod tests {
                 {"key": "out", "type": "text", "title": "결과"}
             ],
             "buttons": [{"id": "run", "title": "세기", "primary": true}, {"id": "close", "title": "닫기", "close": true}],
-            "values": {"dir": "/d"}
+            "values": {"dir": crate::plugin::abs("/d")}
         }))
         .unwrap()
     }
@@ -177,7 +177,7 @@ mod tests {
     #[test]
     fn open_fills_values() {
         let s = ok_spec();
-        assert_eq!(Value::Object(s.values.clone()), json!({"dir": "/d", "deep": true, "bar": 0}));
+        assert_eq!(Value::Object(s.values.clone()), json!({"dir": crate::plugin::abs("/d"), "deep": true, "bar": 0}));
         for (v, why) in [
             (json!({"title": "t", "buttons": []}), "단추"),
             (json!({"title": "t", "buttons": [{"id": "a", "title": "A"}, {"id": "a", "title": "B"}]}), "겹침"),

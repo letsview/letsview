@@ -10,6 +10,7 @@ repository = "https://github.com/letsview/letsview"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+dunce = "1"   # Windows 에서 canonicalize 가 붙이는 \\?\ 를 뗀다(리눅스는 std 와 같음)
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

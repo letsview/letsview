@@ -277,7 +277,7 @@ fn active_roots(c: &Config) -> Vec<(String, PathBuf)> {
     c.roots
         .iter()
         .filter(|r| r.enabled)
-        .filter_map(|r| fs::canonicalize(&r.path).ok().map(|p| (r.name.clone(), p)))
+        .filter_map(|r| dunce::canonicalize(&r.path).ok().map(|p| (r.name.clone(), p)))
         .collect()
 }
 
@@ -305,7 +305,7 @@ fn apply_patch(cur: &Config, patch: &serde_json::Value) -> Result<Config, String
     let mut roots = Vec::new();
     for r in &c.roots {
         let raw = expand_home(&r.path.to_string_lossy());
-        let path = fs::canonicalize(&raw).map_err(|e| format!("문서 폴더 {}: {e}", raw.display()))?;
+        let path = dunce::canonicalize(&raw).map_err(|e| format!("문서 폴더 {}: {e}", raw.display()))?;
         if !path.is_dir() {
             return Err(format!("폴더가 아님: {}", path.display()));
         }
@@ -451,7 +451,7 @@ fn excluded(name: &str, c: &Config) -> bool {
 /// 경로가 문서 폴더 안인가 — 심볼릭 링크를 풀어 비교한다. 아직 없는 파일은 상위 폴더로 판단.
 fn within_root(p: &Path) -> bool {
     let roots = active_roots(&cfg());
-    let real = fs::canonicalize(p).or_else(|_| p.parent().map(fs::canonicalize).unwrap_or(Err(std::io::ErrorKind::NotFound.into())));
+    let real = dunce::canonicalize(p).or_else(|_| p.parent().map(dunce::canonicalize).unwrap_or(Err(std::io::ErrorKind::NotFound.into())));
     real.map(|r| roots.iter().any(|(_, root)| r.starts_with(root))).unwrap_or(false)
 }
 
@@ -731,10 +731,10 @@ fn externals() -> std::sync::MutexGuard<'static, std::collections::HashSet<PathB
     EXTERNAL.get_or_init(Default::default).lock().unwrap()
 }
 fn is_external(p: &Path) -> bool {
-    fs::canonicalize(p).map(|r| externals().contains(&r)).unwrap_or(false)
+    dunce::canonicalize(p).map(|r| externals().contains(&r)).unwrap_or(false)
 }
 fn under_external_dir(p: &Path) -> bool {
-    let Ok(r) = fs::canonicalize(p) else { return false };
+    let Ok(r) = dunce::canonicalize(p) else { return false };
     externals().iter().any(|f| f.parent().is_some_and(|d| r.starts_with(d)))
 }
 
@@ -747,7 +747,7 @@ fn app_info() -> serde_json::Value {
 
 #[tauri::command]
 fn external_doc(path: String) -> Result<Doc, String> {
-    let real = fs::canonicalize(&path).map_err(|_| format!("파일이 없음: {path}"))?;
+    let real = dunce::canonicalize(&path).map_err(|_| format!("파일이 없음: {path}"))?;
     let meta = fs::metadata(&real).map_err(|e| e.to_string())?;
     if !meta.is_file() {
         return Err(format!("파일이 아님: {}", real.display()));
@@ -1450,7 +1450,7 @@ fn move_doc_to(p: &Path, np: PathBuf) -> Result<String, String> {
         // 바뀐 이름도 계속 열 수 있게 — 허용 목록의 실제 경로를 바꾼다
         let mut ex = externals();
         ex.retain(|f| f.exists());
-        if let Ok(r) = fs::canonicalize(&np) {
+        if let Ok(r) = dunce::canonicalize(&np) {
             ex.insert(r);
         }
     }
@@ -1662,7 +1662,7 @@ fn sync_root_locked(root: &str, force: bool, skip: &[String], stamp: &str) -> Re
     let conf = cfg();
     let r = conf.roots.iter().find(|r| r.name == root).ok_or_else(|| format!("켜 둔 문서 폴더에 없음: {root}"))?;
     let sc = r.sync.clone().ok_or("이 문서 폴더는 동기화를 쓰지 않음")?;
-    let path = fs::canonicalize(&r.path).map_err(|e| e.to_string())?;
+    let path = dunce::canonicalize(&r.path).map_err(|e| e.to_string())?;
     let pw = key_entry(&sc.url, &sc.user)?.get_password().map_err(|_| "저장된 비밀번호가 없음".to_string())?;
     let dav = sync::Dav::new(&sc.url, &sc.user, &pw)?;
     let keep = |name: &str| sync_keep(&conf, &sc, name);
@@ -1701,7 +1701,7 @@ fn platform_info() -> platform::Info {
 #[tauri::command]
 fn initial_path() -> Option<String> {
     // 실행 인자로 받은 파일(예: `letsview ~/reports/x.html`)을 처음에 연다
-    std::env::args().nth(1).map(|a| fs::canonicalize(&a).map(|p| p.to_string_lossy().into_owned()).unwrap_or(a))
+    std::env::args().nth(1).map(|a| dunce::canonicalize(&a).map(|p| p.to_string_lossy().into_owned()).unwrap_or(a))
 }
 
 /// 폴더 감시 상태(상태바 표시용): None = 시작 전, Some(Ok) = 감시 중, Some(Err(사유)) = 실패
@@ -1957,7 +1957,7 @@ fn plugin_roots(app: &tauri::AppHandle) -> Vec<(PathBuf, plugin::registry::Sourc
         bundled.push(bin.join("..").join("lib").join("letsview").join("plugins"));
     }
     for b in bundled {
-        let b = fs::canonicalize(&b).unwrap_or(b);
+        let b = dunce::canonicalize(&b).unwrap_or(b);
         if !v.iter().any(|(p, _)| *p == b) {
             v.push((b, Source::Bundled));
         }
@@ -2047,7 +2047,7 @@ fn share_receive_start(id: String, inbox: Option<String>, host: State<plugin::Ho
     }
     let dir = if c.receive_inbox.is_empty() { default_inbox(&c) } else { PathBuf::from(&c.receive_inbox) };
     fs::create_dir_all(&dir).map_err(|e| format!("받을 폴더를 만들지 못함({}): {e}", dir.display()))?;
-    let dir = fs::canonicalize(&dir).unwrap_or(dir);
+    let dir = dunce::canonicalize(&dir).unwrap_or(dir);
     // 다른 플러그인이 받기 중이면 먼저 끈다(한 번에 하나)
     let prev = RECEIVING.lock().unwrap().take();
     if let Some((p, _)) = prev.filter(|(p, _)| *p != id) {
@@ -2204,7 +2204,7 @@ fn plugin_call(cap: String, id: String, method: String, params: serde_json::Valu
 // 보낼 파일 묶음은 본체가 문서 경로로 만든다 — 화면은 문서 경로와 받는 곳만 고른다.
 
 fn doc_bundle(path: &str) -> Result<Vec<plugin::share::Item>, String> {
-    let p = fs::canonicalize(path).map_err(|e| format!("파일이 없음: {path} ({e})"))?;
+    let p = dunce::canonicalize(path).map_err(|e| format!("파일이 없음: {path} ({e})"))?;
     let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     if doc_kind(&name).is_none() {
         return Err(format!("공유할 수 있는 문서가 아님: {name}"));
@@ -2246,7 +2246,7 @@ fn main() {
             }
             if let Some(a) = argv.get(1) {
                 let p = Path::new(&cwd).join(a);
-                let p = fs::canonicalize(&p).unwrap_or(p);
+                let p = dunce::canonicalize(&p).unwrap_or(p);
                 let _ = app.emit("open-path", p.to_string_lossy().into_owned());
             }
         }));
@@ -2451,7 +2451,7 @@ mod tests {
 
     fn use_root(p: &Path) -> std::sync::MutexGuard<'static, ()> {
         let g = ROOT_TEST.lock().unwrap_or_else(|e| e.into_inner());
-        config_lock().write().unwrap().roots = vec![RootEntry { name: "t".into(), path: fs::canonicalize(p).unwrap(), enabled: true, sync: None }];
+        config_lock().write().unwrap().roots = vec![RootEntry { name: "t".into(), path: dunce::canonicalize(p).unwrap(), enabled: true, sync: None }];
         g
     }
 
@@ -2461,7 +2461,7 @@ mod tests {
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(tmp.join("a/node_modules")).unwrap();
         let _g = use_root(&tmp);
-        let root = fs::canonicalize(&tmp).unwrap();
+        let root = dunce::canonicalize(&tmp).unwrap();
         fs::write(root.join("a/doc.md"), "# 제목\n").unwrap();
         fs::write(root.join("a/node_modules/x.md"), "# 숨김\n").unwrap();
         fs::write(root.join("a/old.md.bak-1"), "x").unwrap();
@@ -2508,9 +2508,11 @@ mod tests {
         assert!(glob_match("run_??", "run_01") && !glob_match("run_??", "run_1"));
         let cur = test_config();
         let c = apply_patch(&cur, &serde_json::json!({"max_size_mb": 50, "theme": "dark", "roots": [{"name": "", "path": "~", "enabled": true}]})).unwrap();
-        assert_eq!((c.max_size_mb, c.theme.as_str(), c.roots[0].path.clone()), (50, "dark", fs::canonicalize(home()).unwrap()));
+        assert_eq!((c.max_size_mb, c.theme.as_str(), c.roots[0].path.clone()), (50, "dark", dunce::canonicalize(home()).unwrap()));
         assert!(!c.roots[0].name.is_empty(), "빈 이름은 폴더 이름으로");
-        let two = |a: &str, b: &str| serde_json::json!({"roots": [{"name": a, "path": "~", "enabled": true}, {"name": b, "path": "/tmp", "enabled": true}]});
+        // 두 번째 폴더는 홈과 다른 실제 폴더 — "/tmp" 는 Windows 에 없다
+        let other = std::env::temp_dir().to_string_lossy().into_owned();
+        let two = |a: &str, b: &str| serde_json::json!({"roots": [{"name": a, "path": "~", "enabled": true}, {"name": b, "path": other, "enabled": true}]});
         assert!(apply_patch(&cur, &two("x", "y")).is_ok());
         assert!(apply_patch(&cur, &two("x", "x")).is_err(), "이름 겹침");
         assert!(apply_patch(&cur, &serde_json::json!({"roots": [{"name": "a", "path": "~"}, {"name": "b", "path": "~/"}]})).is_err(), "같은 폴더");
@@ -2544,7 +2546,7 @@ mod tests {
         let _g = use_root(&tmp);
         // 새 문서: 폴더가 없으면 만들고, 확장자를 붙이고, 제목을 넣는다
         let p = create_doc("t".into(), "a/b".into(), "note".into(), "md".into(), "메모".into(), None, None).unwrap();
-        assert!(p.ends_with("/a/b/note.md"));
+        assert!(Path::new(&p).ends_with("a/b/note.md"), "{p}");
         assert_eq!(fs::read_to_string(&p).unwrap(), "# 메모\n\n");
         assert!(create_doc("t".into(), "a/b".into(), "note".into(), "md".into(), "".into(), None, None).is_err(), "이미 있음");
         assert!(create_doc("t".into(), "../x".into(), "n".into(), "md".into(), "".into(), None, None).is_err(), "폴더 밖");
@@ -2636,7 +2638,7 @@ mod tests {
         // 이름·위치 정하기: 하위 폴더로 옮기며 이름 바꾸고 그림 폴더·문서 속 경로도 함께
         fs::write(&q, "# 그림\n\n![](NOTE_z.assets/a.png)\n").unwrap();
         let nq = move_doc(q.clone(), "t".into(), "회의/11월".into(), "그림 메모".into()).unwrap();
-        assert!(nq.ends_with("/회의/11월/그림 메모.md"));
+        assert!(Path::new(&nq).ends_with("회의/11월/그림 메모.md"), "{nq}");
         assert!(!Path::new(&q).exists());
         assert!(tmp.join("회의/11월/그림 메모.assets/a.png").exists());
         assert!(fs::read_to_string(&nq).unwrap().contains("그림%20메모.assets/a.png"));
@@ -2657,11 +2659,11 @@ mod tests {
         fs::write(tmp.join("a.md"), "# a").unwrap();
         fs::write(tmp.join("b.md"), "# b").unwrap();
         let _g = use_root(&tmp);
-        let root = fs::canonicalize(&tmp).unwrap();
+        let root = dunce::canonicalize(&tmp).unwrap();
         let a = root.join("a.md").to_string_lossy().into_owned();
         // 확장자를 안 쓰면 붙이고, 있는 이름·빈 이름·경로는 거부
         let n = rename_doc(a.clone(), "노트".into()).unwrap();
-        assert!(n.ends_with("/노트.md") && Path::new(&n).exists() && !Path::new(&a).exists());
+        assert!(Path::new(&n).ends_with("노트.md") && Path::new(&n).exists() && !Path::new(&a).exists(), "{n}");
         assert!(rename_doc(n.clone(), "b".into()).is_err(), "이미 있음");
         assert!(rename_doc(n.clone(), "x/y".into()).is_err(), "경로 거부");
         assert!(rename_doc(n.clone(), " ".into()).is_err(), "빈 이름");
@@ -2728,7 +2730,7 @@ mod tests {
         assert_eq!(titles, ["둘째 노트", "첫 보고서"], "숨김 폴더·모르는 형식은 빠진다");
         let idx = Index::default();
         let hit = |q: &str| {
-            let mut v: Vec<String> = search_inner(q, &idx).into_iter().map(|h| h.path.rsplit('/').next().unwrap().to_string()).collect();
+            let mut v: Vec<String> = search_inner(q, &idx).into_iter().map(|h| Path::new(&h.path).file_name().unwrap().to_string_lossy().into_owned()).collect();
             v.sort();
             v
         };

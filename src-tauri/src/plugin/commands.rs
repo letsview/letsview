@@ -177,9 +177,9 @@ mod tests {
         let md = &one(json!({"id": "c", "title": "C", "kinds": ["md"]}))[0];
         let sel = &one(json!({"id": "s", "title": "S", "needs": "selection"}))[0];
         let none = &one(json!({"id": "n", "title": "N", "needs": "none", "menus": ["tools"]}))[0];
-        let doc = json!({"doc": {"path": "/d/a.md", "kind": "md", "title": "A"}});
-        assert_eq!(check_context(md, &doc).unwrap(), json!({"doc": {"path": "/d/a.md", "kind": "md", "title": "A"}}));
-        assert!(check_context(md, &json!({"doc": {"path": "/d/a.html", "kind": "html"}})).unwrap_err().contains("종류"));
+        let doc = json!({"doc": {"path": crate::plugin::abs("/d/a.md"), "kind": "md", "title": "A"}});
+        assert_eq!(check_context(md, &doc).unwrap(), json!({"doc": {"path": crate::plugin::abs("/d/a.md"), "kind": "md", "title": "A"}}));
+        assert!(check_context(md, &json!({"doc": {"path": crate::plugin::abs("/d/a.html"), "kind": "html"}})).unwrap_err().contains("종류"));
         assert!(check_context(md, &json!({})).unwrap_err().contains("문서를 연 뒤"));
         assert!(check_context(md, &json!({"doc": {"path": "rel.md", "kind": "md"}})).unwrap_err().contains("경로"));
         assert!(check_context(sel, &doc).unwrap_err().contains("고른 뒤"));
