@@ -30,7 +30,8 @@
       "deb"
     ],
     "icon": [
-      "icons/icon.png"
+      "icons/icon.png",
+      "icons/icon.ico"
     ],
     "category": "Productivity",
     "publisher": "letsview",
