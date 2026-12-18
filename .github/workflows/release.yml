@@ -179,10 +179,8 @@ jobs:
           path: dist/*
           retention-days: 14
 
-      # Windows 에서 단위 시험을 돌린 적이 없다 — 리눅스 전용 가정(pdftotext·fontconfig 등)이 걸릴 수 있어 실패해도 설치 파일은 남긴다.
-      # 실패 목록을 보고 고친 뒤 continue-on-error 를 뗀다.
-      - name: 단위 시험(시험 단계 — 실패해도 계속)
-        continue-on-error: true
+      # 설치 파일을 먼저 올리고 시험한다 — 시험이 실패해도 작업 산출물로 받아 볼 수 있다(작업은 실패, 릴리스에는 안 붙음)
+      - name: 단위 시험
         run: |
           cargo test --manifest-path src-tauri/Cargo.toml
           CARGO_TARGET_DIR=plugins/target cargo test --manifest-path plugins/localsend/Cargo.toml
