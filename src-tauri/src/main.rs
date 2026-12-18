@@ -2465,7 +2465,8 @@ mod tests {
         fs::write(root.join("a/doc.md"), "# 제목\n").unwrap();
         fs::write(root.join("a/node_modules/x.md"), "# 숨김\n").unwrap();
         fs::write(root.join("a/old.md.bak-1"), "x").unwrap();
-        let at = |p: &Path| docs_at(vec![p.to_string_lossy().into_owned()]).pop().unwrap().doc;
+        // 감시기는 OS 고유 구분자로 경로를 준다 — join("a/doc.md") 는 Windows 에서 '\\' 와 '/' 가 섞이므로 구성 요소로 다시 짓는다
+        let at = |p: &Path| docs_at(vec![p.components().collect::<PathBuf>().to_string_lossy().into_owned()]).pop().unwrap().doc;
         let d = at(&root.join("a/doc.md")).expect("목록 대상");
         assert_eq!((d.rel.as_str(), d.title.as_str(), d.root.as_str()), ("a/doc.md", "제목", "t"));
         let listed = scan().into_iter().find(|x| x.path == d.path).expect("scan 에도");

@@ -202,8 +202,8 @@ mod tests {
         );
         assert!(s.check_update(&json!({"values": {"deep": "yes"}})).unwrap_err().contains("형식"));
         assert!(s.check_update(&json!({"busy": 1})).is_err());
-        let (close, v) = s.check_action(Some("run"), json!({"dir": "/x", "bar": 5}).as_object().unwrap()).unwrap();
-        assert_eq!((close, Value::Object(v)), (false, json!({"dir": "/x", "deep": true})), "입력 항목만, 빠진 것은 기본값");
+        let (close, v) = s.check_action(Some("run"), json!({"dir": crate::plugin::abs("/x"), "bar": 5}).as_object().unwrap()).unwrap();
+        assert_eq!((close, Value::Object(v)), (false, json!({"dir": crate::plugin::abs("/x"), "deep": true})), "입력 항목만, 빠진 것은 기본값");
         assert!(s.check_action(Some("close"), &Map::new()).unwrap().0);
         assert!(s.check_action(None, &Map::new()).unwrap().0, "Esc = 닫기");
         assert!(s.check_action(Some("nope"), &Map::new()).is_err());
