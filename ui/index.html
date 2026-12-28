@@ -164,10 +164,12 @@ dialog[open]::backdrop{animation:lvfade .16s ease-out}
 #palette:not([hidden]){animation:lvdropc .12s ease-out}
 @media (prefers-reduced-motion:reduce){dialog[open],dialog[open]::backdrop,#menupop,#ctxpop,#subpop,#tablist,#palette,.ddpop{animation:none}}
 dialog h3{margin:0 0 10px} dialog table{border-collapse:collapse;font-size:13px} dialog td{padding:3px 12px 3px 0}
-#dlg-history{width:min(1100px,94vw)} #hi-body{display:flex;gap:12px;height:min(560px,62vh);margin-top:10px} #hi-list{width:250px;flex:none;overflow:auto;border:1px solid var(--line);border-radius:6px;outline:none}
-#hi-list .hr{padding:6px 10px;border-bottom:1px solid var(--line);cursor:pointer;font-size:13px} #hi-list .hr:hover{background:var(--card)} #hi-list .hr.sel{background:var(--sel)} #hi-list .hr small{display:block;color:var(--mut);font-size:12px} #hi-list b.p{color:var(--ok);font-weight:500} #hi-list b.m{color:var(--bad);font-weight:500}
-#hi-right{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px} #hi-top{display:flex;align-items:center;gap:12px;flex-wrap:wrap} #hi-top .note{margin:0} #hi-diff{flex:1;overflow:auto;border:1px solid var(--line);border-radius:6px;font:12px/1.6 ui-monospace,monospace;user-select:text;-webkit-user-select:text}
-#hi-diff div{padding:0 10px 0 24px;text-indent:-14px;white-space:pre-wrap;overflow-wrap:anywhere;min-height:1.6em} #hi-diff .p{background:color-mix(in srgb,var(--ok) 16%,transparent)} #hi-diff .m{background:color-mix(in srgb,var(--bad) 14%,transparent)} #hi-diff .g{height:1.2em;min-height:0;background:var(--card);border-block:1px solid var(--line)} #hi-diff .none{color:var(--mut);padding:14px;text-indent:0;font-family:inherit}
+.history{position:absolute;inset:0;display:flex;flex-direction:column;gap:12px;padding:14px 18px;background:var(--bg)} .history[hidden]{display:none}
+.hhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap} .history .note{color:var(--mut);font-size:12px} .hhead .hnote{flex:1;min-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .hbtns{display:flex;gap:8px;flex-wrap:wrap}
+.hbody{flex:1;min-height:0;display:flex;gap:12px} .hlist{width:240px;flex:none;overflow:auto;border:1px solid var(--line);border-radius:6px;outline:none}
+.hlist .hr{padding:6px 10px;border-bottom:1px solid var(--line);cursor:pointer;font-size:13px} .hlist .hr:hover{background:var(--card)} .hlist .hr.sel{background:var(--sel)} .hlist small{display:block;color:var(--mut);font-size:12px} .hlist b{font-weight:500} .hlist b.p{color:var(--ok)} .hlist b.m{color:var(--bad)}
+.hright{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px} .htop{display:flex;align-items:center;gap:12px;flex-wrap:wrap} .hdiff{flex:1;overflow:auto;border:1px solid var(--line);border-radius:6px;font:12px/1.6 ui-monospace,monospace;user-select:text;-webkit-user-select:text}
+.hdiff div{padding:0 10px 0 24px;text-indent:-14px;white-space:pre-wrap;overflow-wrap:anywhere;min-height:1.6em} .hdiff .p{background:color-mix(in srgb,var(--ok) 16%,transparent)} .hdiff .m{background:color-mix(in srgb,var(--bad) 14%,transparent)} .hdiff .g{height:1.2em;min-height:0;background:var(--card);border-block:1px solid var(--line)} .hdiff .none{color:var(--mut);padding:14px;text-indent:0;font-family:inherit}
 #fi-rows td{vertical-align:top;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text} #fi-rows td:first-child{color:var(--mut);white-space:nowrap;padding-right:18px;overflow-wrap:normal}
 dialog kbd{font-family:ui-monospace,monospace;font-size:12px;border:1px solid var(--line);border-radius:4px;padding:0 5px;background:var(--card)}
 dialog form button{margin-top:12px}
@@ -224,7 +226,7 @@ dialog .note{color:var(--mut);font-size:12px;margin-top:6px}
 .settings .msg{font-size:12px;grid-column:2} .settings .msg:empty{display:none}
 .settings .msg.ok{color:var(--ok)} .settings .msg.err{color:var(--bad)}
 .settings .foot{display:flex;justify-content:space-between;align-items:center;color:var(--mut);font-size:12px;margin-top:16px}
-.tab .k.set{background:var(--ok)}
+.tab .k.set{background:var(--ok)} .tab .k.hist,.tli .k.hist{background:#b7791f}
 /* ── 공통 컨트롤 — 버튼·입력칸·콤보박스·체크박스·스위치·숫자 입력. 모든 화면이 이 정의 한 벌을 쓴다 ──
    규칙: 모양(테두리·높이·패딩·배경·글자색·둥글기)은 이 절과 아래 "UI 컴포넌트" 절에서만 정한다. 쓰는 곳은 배치(여백·너비·정렬)만.
    목록·쓰는 법: docs/ui-components.md
@@ -416,10 +418,6 @@ html[data-input=kbd] .seg button:focus-visible{box-shadow:0 0 0 3px var(--ring)}
   <div class="btns"><button id="tg-no">취소</button><button class="pri" id="tg-ok">저장</button></div></dialog>
 <dialog id="dlg-info"><h3>파일 정보</h3><table id="fi-rows"></table><div class="note" id="fi-note" hidden></div>
   <div class="btns"><button id="fi-copy">경로 복사</button><button id="fi-hist" style="margin-right:auto">변경 이력…</button><button class="pri" id="fi-ok">닫기</button></div></dialog>
-<dialog id="dlg-history"><h3>변경 이력</h3><div class="note" id="hi-doc"></div>
-  <div id="hi-body"><div id="hi-list" tabindex="0"></div><div id="hi-right"><div id="hi-top"><div class="seg" id="hi-mode"><button type="button" class="bare" data-value="now">지금과 비교</button><button type="button" class="bare" data-value="prev">바로 전과 비교</button></div><span class="note" id="hi-legend"></span></div><div id="hi-diff"></div></div></div>
-  <div class="err" id="hi-err"></div>
-  <div class="btns"><button id="hi-forget" style="margin-right:auto">이 문서의 이력 지우기…</button><button id="hi-restore">이 내용으로 되돌리기</button><button class="pri" id="hi-ok">닫기</button></div></dialog>
 <dialog id="dlg-prompt"><h3 id="pr-title"></h3><label id="pr-label" for="pr-in"></label><input id="pr-in" autocomplete="off" spellcheck="false">
   <div class="err" id="pr-err"></div>
   <div class="btns"><button id="pr-no">취소</button><button class="pri" id="pr-ok">확인</button></div></dialog>

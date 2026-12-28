@@ -100,7 +100,7 @@ letsview path/to/doc.md  # 문서 열기(이미 떠 있으면 그 창에 탭으�
 | Ctrl+Shift+N | 새 문서 — 이름·위치를 먼저 정하고 만들기 |
 | F2 | 이름 바꾸기 · 바로 시작한 문서는 이름·위치 정하기 |
 | Ctrl+R · F5 | 문서 다시 불러오기 · 목록 다시 읽기 |
-| Ctrl+Shift+H | 변경 이력 |
+| Ctrl+Shift+H | 변경 이력(임시 탭) |
 | Alt+Enter | 파일 정보(크기·수정한 때·글자 수 등) |
 | Ctrl+Shift+O / E / B | 폴더 · 최근 쓴 앱 · 브라우저로 열기 |
 | Ctrl+= / Ctrl+- / Ctrl+0 | 확대 / 축소 / 원래 크기 |

@@ -192,7 +192,7 @@ export const I18N = (() => {
   // 백엔드 메시지 틀 — {x} 는 아무 글자
   const MSG_EN = {
     "태그로 쓸 수 없음: {t}": "Cannot be used as a tag: {t}", "태그를 쓸 수 없음: {e}": "Tags are unavailable: {e}",
-    "변경 이력": "Version history", "변경 이력…": "Version history…", "지금과 비교": "Compare with now", "바로 전과 비교": "Compare with previous", "이 문서의 이력 지우기…": "Delete this document's history…", "이 내용으로 되돌리기": "Restore this version",
+    "변경 이력": "Version history", "문서 열기": "Open document", "이력: {n}": "History: {n}", "변경 이력 — {p}": "Version history — {p}", "문서가 지워졌거나 옮겨졌습니다": "The document was deleted or moved", "변경 이력…": "Version history…", "지금과 비교": "Compare with now", "바로 전과 비교": "Compare with previous", "이 문서의 이력 지우기…": "Delete this document's history…", "이 내용으로 되돌리기": "Restore this version",
     "처음 기록": "First seen", "다른 프로그램": "Another program", "되돌림": "Restored", "지금": "Now", "{n}자": "{n} chars", "되돌렸습니다": "Restored", "지우기": "Delete",
     "변경 이력은 Markdown·HTML 문서에만 남습니다": "Version history is kept for Markdown and HTML documents only", "저장하지 않은 내용이 있습니다 — 먼저 저장하세요": "There are unsaved changes — save first",
     "초록 = 그 뒤에 더한 줄 · 빨강 = 그 뒤에 없앤 줄": "Green = added since · Red = removed since", "초록 = 이때 더한 줄 · 빨강 = 이때 없앤 줄": "Green = added in this version · Red = removed in this version",

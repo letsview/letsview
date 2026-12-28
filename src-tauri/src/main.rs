@@ -1361,6 +1361,8 @@ struct HistoryView {
     on: bool,
     /// 너무 커서 남기지 않는 문서
     too_big: bool,
+    /// 파일이 지금 없다(지웠거나 앱 밖에서 옮겼다)
+    gone: bool,
     /// 최근 것이 앞. 켜 두었으면 맨 앞이 지금 내용
     revs: Vec<history::Rev>,
 }
@@ -1370,7 +1372,7 @@ fn history_list(path: String) -> Result<HistoryView, String> {
     let p = in_reports(&path)?;
     note_history(&p, "external");
     let too_big = fs::metadata(&p).map(|m| m.len() > history::MAX_DOC).unwrap_or(false);
-    Ok(HistoryView { on: cfg().history, too_big, revs: shared_history().list(&path)? })
+    Ok(HistoryView { on: cfg().history, too_big, gone: !p.is_file(), revs: shared_history().list(&path)? })
 }
 
 /// 기록 id 에서 to(다른 기록, 없으면 지금 파일)로 바뀐 줄

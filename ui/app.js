@@ -212,83 +212,125 @@ function showInfo(d) {
     im.src = LVPath.url(d.path);
   }
 }
-// 변경 이력 창 — 왼쪽에서 고른 기록을 지금(또는 바로 전 기록)과 견주어 보고 되돌린다
+// ── 변경 이력 탭 — 왼쪽에서 고른 기록을 지금(또는 바로 전 기록)과 견주어 보고 되돌린다 ──
+// 탭은 하나를 돌려 쓴다(다른 문서의 이력을 열면 내용이 바뀐다). 임시 탭이라 다음 실행에 되살리지 않는다.
+// 보일 때마다(activate — 문서가 바뀌었을 때도 불린다) 목록을 다시 읽고, 보던 기록은 그대로 둔다.
+const HISTORY = "lv:history";
 const HIST_SRC = { first: "처음 기록", app: "저장", auto: "자동 저장", external: "다른 프로그램", sync: "동기화", restore: "되돌림" };
 const hasHistory = (d) => d && (d.kind === "md" || d.kind === "html");
-let histMode = null; // 비교 방식 단추(LVControls.segmented)
-async function showHistory(d) {
+const histWhen = (s) => new Date(s * 1000).toLocaleString(I18N.locale(), { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+let HIST = null; // 열린 이력 탭 { d: 문서, pane, view: history_list 의 답, id: 고른 기록, mode: "now"|"prev", seg, lang, asked, reading }
+
+function showHistory(d) {
   if (!hasHistory(d)) return toast(tx("변경 이력은 Markdown·HTML 문서에만 남습니다"));
-  const dlg = $("dlg-history"), list = $("hi-list");
-  let revs = [], sel = -1, mode = "now", asked = 0, live = true;
-  const fail = (e) => { $("hi-err").textContent = tMsg(String(e)); };
-  const when = (s) => new Date(s * 1000).toLocaleString(I18N.locale(), { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
-  const drawDiff = async () => {
-    const r = revs[sel], n = ++asked, box = $("hi-diff");
-    const dirty = !!tabOf(d.path)?.dirty;
-    $("hi-restore").disabled = !r || sel === 0 || dirty;
-    $("hi-restore").title = dirty ? tx("저장하지 않은 내용이 있습니다 — 먼저 저장하세요") : "";
-    $("hi-legend").textContent = !r ? "" : mode === "now" ? tx("초록 = 그 뒤에 더한 줄 · 빨강 = 그 뒤에 없앤 줄") : tx("초록 = 이때 더한 줄 · 빨강 = 이때 없앤 줄");
-    if (!r) return void (box.innerHTML = "");
-    let v;
+  if (!tabOf(HISTORY)) {
+    const pane = document.createElement("div");
+    pane.className = "history";
+    pane.hidden = true;
+    $("frames").appendChild(pane);
+    HIST = { pane, mode: "now", asked: 0, reading: 0 };
+    bindHistory(HIST);
+    const at = TABS.findIndex((t) => t.path === d.path);
+    TABS.splice(at < 0 ? TABS.length : at + 1, 0, {
+      path: HISTORY, special: true, doc: { title: "변경 이력", kind: "hist", rel: "변경 이력", size: 0, mtime: 0 }, frame: pane, gone: false, mode: "view", ed: null, dirty: false,
+      title: () => tx("이력: {n}", { n: LVPath.base(HIST.d.path) }), status: () => tx("변경 이력 — {p}", { p: docLabel(HIST.d) }),
+    });
+  }
+  if (HIST.d?.path !== d.path) Object.assign(HIST, { d, view: null, id: null, lang: null }); // lang 을 비우면 틀부터 다시 그린다
+  HIST.id = null; // 직접 열면 가장 최근 변경부터. 탭만 오갈 때는 보던 기록 그대로
+  activate(HISTORY);
+  HIST.pane.querySelector(".hlist").focus();
+}
+function drawHistoryShell(h) {
+  h.lang = I18N.locale();
+  h.pane.innerHTML = `<div class="hhead"><span class="note hnote"></span><span class="hbtns"><button data-act="open">${esc(tx("문서 열기"))}</button><button data-act="restore" disabled>${esc(tx("이 내용으로 되돌리기"))}</button><button data-act="forget" disabled>${esc(tx("이 문서의 이력 지우기…"))}</button></span></div>
+    <div class="hbody"><div class="hlist" tabindex="0"></div><div class="hright"><div class="htop"><div class="seg"><button type="button" class="bare" data-value="now">${esc(tx("지금과 비교"))}</button><button type="button" class="bare" data-value="prev">${esc(tx("바로 전과 비교"))}</button></div><span class="note hlegend"></span></div><div class="hdiff"></div></div></div>`;
+  h.seg = LVControls.segmented(h.pane.querySelector(".seg"), (v) => { h.mode = v; h.seg.set(v); drawHistoryDiff(h, true); });
+  h.seg.set(h.mode, { animate: false });
+}
+async function refreshHistory() {
+  const h = HIST, n = ++h.reading, path = h.d.path;
+  if (h.lang !== I18N.locale()) drawHistoryShell(h);
+  let v;
+  try { v = await invoke("history_list", { path }); } catch (e) { v = { on: true, too_big: false, gone: false, revs: [], error: tMsg(String(e)) }; }
+  if (h !== HIST || n !== h.reading || h.d.path !== path) return; // 그 사이 닫았거나 다른 문서·더 새로운 읽기
+  h.view = v;
+  const now = v.on && !v.too_big && !v.gone; // 맨 앞이 지금 내용인가
+  if (!v.revs.some((r) => r.id === h.id)) h.id = (v.revs[1] || v.revs[0])?.id ?? null; // 처음이거나 보던 것이 정리됨 — 바로 전 기록을 고른다
+  h.pane.querySelector(".hnote").title = path;
+  h.pane.querySelector(".hnote").textContent = v.error || (v.gone ? tx("문서가 지워졌거나 옮겨졌습니다") : !v.on ? tx("이력 남기기가 꺼져 있습니다(설정 › 편집)") : v.too_big ? tx("5 MB 가 넘는 문서는 이력을 남기지 않습니다") : docLabel(h.d));
+  h.pane.querySelector(".hlist").innerHTML = v.revs.map((r, i) => `<div class="hr" data-id="${r.id}">${esc(histWhen(r.at))}<small>${i === 0 && now ? esc(tx("지금")) + " · " : ""}${esc(tx(HIST_SRC[r.source] || r.source))}${r.delta ? ` · <b class="${r.delta > 0 ? "p" : "m"}">${esc(tx("{n}자", { n: (r.delta > 0 ? "+" : "−") + Math.abs(r.delta).toLocaleString() }))}</b>` : ""}</small></div>`).join("");
+  h.pane.querySelector('[data-act="forget"]').disabled = !v.revs.length;
+  h.pane.querySelector('[data-act="open"]').disabled = v.gone;
+  h.seg.enable("now", !v.gone);
+  if (v.gone && h.mode === "now") { h.mode = "prev"; h.seg.set("prev"); }
+  markHistory(h);
+  drawHistoryDiff(h, false);
+}
+function markHistory(h) {
+  h.pane.querySelectorAll(".hr").forEach((e) => e.classList.toggle("sel", Number(e.dataset.id) === h.id));
+}
+function pickHistory(h, i) {
+  const r = h.view?.revs[i];
+  if (!r) return;
+  h.id = r.id;
+  markHistory(h);
+  h.pane.querySelectorAll(".hr")[i].scrollIntoView({ block: "nearest" });
+  drawHistoryDiff(h, true);
+}
+// top = 새로 고른 것이라 맨 위부터. 아니면(다시 읽음) 보던 자리 그대로
+async function drawHistoryDiff(h, top) {
+  if (!h.view) return; // 아직 읽는 중 — 읽고 나면 그린다
+  const { view: v, d, mode } = h, i = v.revs.findIndex((r) => r.id === h.id), r = v.revs[i], n = ++h.asked;
+  const box = h.pane.querySelector(".hdiff"), back = h.pane.querySelector('[data-act="restore"]'), dirty = !!tabOf(d.path)?.dirty;
+  back.disabled = !r || dirty || v.gone || (i === 0 && v.on && !v.too_big);
+  back.title = dirty ? tx("저장하지 않은 내용이 있습니다 — 먼저 저장하세요") : "";
+  h.pane.querySelector(".hlegend").textContent = !r ? "" : mode === "now" ? tx("초록 = 그 뒤에 더한 줄 · 빨강 = 그 뒤에 없앤 줄") : tx("초록 = 이때 더한 줄 · 빨강 = 이때 없앤 줄");
+  const none = (s) => `<div class="none">${esc(s)}</div>`;
+  let html;
+  if (!r) html = none(v.error || tx("남긴 이력이 없습니다"));
+  else {
     try {
-      v = mode === "now" ? await invoke("history_diff", { path: d.path, id: r.id, to: null })
-        : await invoke("history_diff", { path: d.path, id: revs[sel + 1]?.id ?? null, to: r.id });
-    } catch (e) { if (n === asked) fail(e); return; }
-    if (n !== asked || !live) return; // 그 사이 다른 기록을 골랐다
-    const cls = { "+": "p", "-": "m", "@": "g", " ": "" };
-    box.innerHTML = v.lines.map(([c, s]) => `<div class="${cls[c]}">${c === "@" ? "" : esc(c + " " + s)}</div>`).join("") + (v.cut ? `<div class="none">${esc(tx("너무 길어 여기까지만 보입니다"))}</div>` : "")
-      || `<div class="none">${esc(tx(mode === "now" && sel === 0 ? "지금 내용입니다 — 왼쪽에서 지난 기록을 고르세요" : "다른 줄이 없습니다"))}</div>`;
-    box.scrollTop = 0;
-  };
-  const pick = (i) => {
-    if (i < 0 || i >= revs.length) return;
-    sel = i;
-    list.querySelectorAll(".hr").forEach((e, j) => e.classList.toggle("sel", j === sel));
-    list.children[sel]?.scrollIntoView({ block: "nearest" });
-    drawDiff();
-  };
-  const read = async () => {
-    let v;
-    try { v = await invoke("history_list", { path: d.path }); } catch (e) { return fail(e); }
-    if (!live) return;
-    revs = v.revs;
-    $("hi-doc").textContent = [LVPath.base(d.path), !v.on ? tx("이력 남기기가 꺼져 있습니다(설정 › 편집)") : v.too_big ? tx("5 MB 가 넘는 문서는 이력을 남기지 않습니다") : ""].filter(Boolean).join(" — ");
-    list.innerHTML = revs.map((r, i) => `<div class="hr">${esc(when(r.at))}<small>${i === 0 && v.on && !v.too_big ? esc(tx("지금")) + " · " : ""}${esc(tx(HIST_SRC[r.source] || r.source))}${r.delta ? ` · <b class="${r.delta > 0 ? "p" : "m"}">${esc(tx("{n}자", { n: (r.delta > 0 ? "+" : "−") + Math.abs(r.delta).toLocaleString() }))}</b>` : ""}</small></div>`).join("");
-    $("hi-forget").disabled = !revs.length;
-    sel = -1;
-    if (revs.length) pick(Math.min(1, revs.length - 1));
-    else { drawDiff(); $("hi-diff").innerHTML = `<div class="none">${esc(tx("남긴 이력이 없습니다"))}</div>`; }
-  };
-  const done = () => { live = false; dlg.close(); for (const id of ["hi-ok", "hi-restore", "hi-forget"]) $(id).onclick = null; list.onclick = list.onkeydown = dlg.oncancel = null; };
-  list.onclick = (e) => { const r = e.target.closest(".hr"); if (r) pick([...list.children].indexOf(r)); };
-  list.onkeydown = (e) => { const s = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (s) { e.preventDefault(); pick(sel + s); } };
-  histMode ||= LVControls.segmented($("hi-mode"), (v) => histMode.pick(v));
-  histMode.pick = (v) => { mode = v; histMode.set(v); drawDiff(); };
-  histMode.set("now", { animate: false });
-  $("hi-ok").onclick = dlg.oncancel = done;
-  $("hi-restore").onclick = async () => {
-    const r = revs[sel];
-    if (!r || !(await ask(tx("'{name}' 을(를) {t} 의 내용으로 되돌릴까요? 지금 내용도 이력에 남으므로 다시 돌아올 수 있습니다.", { name: LVPath.base(d.path), t: when(r.at) }), tx("이 내용으로 되돌리기"), tx("변경 이력")))) return;
-    const t = tabOf(d.path);
-    if (t?.dirty) return fail(tx("저장하지 않은 내용이 있습니다 — 먼저 저장하세요"));
-    try { await invoke("history_restore", { path: d.path, id: r.id }); } catch (e) { return fail(e); }
-    // 열린 탭은 바로 다시 읽는다 — 수정 시각이 초 단위라 같은 초에 바뀌면 그대로인 줄 안다
-    if (t) { t.doc = { ...t.doc, mtime: -1 }; if (t.mode === "edit") t.base = -1; }
-    await reloadPaths([d.path]);
-    toast(tx("되돌렸습니다"));
-    await read();
-  };
-  $("hi-forget").onclick = async () => {
-    if (!(await ask(tx("'{name}' 의 지난 내용을 모두 지울까요? 문서는 그대로이고, 지운 이력은 되살릴 수 없습니다.", { name: LVPath.base(d.path) }), tx("지우기"), tx("변경 이력")))) return;
-    try { await invoke("history_forget", { path: d.path }); } catch (e) { return fail(e); }
-    await read();
-  };
-  $("hi-err").textContent = "";
-  list.innerHTML = $("hi-diff").innerHTML = $("hi-legend").textContent = "";
-  $("hi-doc").textContent = LVPath.base(d.path);
-  dlg.showModal();
-  list.focus();
-  await read();
+      const x = await invoke("history_diff", { path: d.path, ...(mode === "now" ? { id: r.id, to: null } : { id: v.revs[i + 1]?.id ?? null, to: r.id }) });
+      const cls = { "+": "p", "-": "m", "@": "g", " ": "" };
+      html = x.lines.map(([c, s]) => `<div class="${cls[c]}">${c === "@" ? "" : esc(c + " " + s)}</div>`).join("") + (x.cut ? none(tx("너무 길어 여기까지만 보입니다")) : "")
+        || none(tx(mode === "now" && i === 0 ? "지금 내용입니다 — 왼쪽에서 지난 기록을 고르세요" : "다른 줄이 없습니다"));
+    } catch (e) { html = none(tMsg(String(e))); }
+  }
+  if (h !== HIST || n !== h.asked) return; // 그 사이 다른 기록을 골랐다
+  if (h.html !== html || !box.firstChild) box.innerHTML = h.html = html; // 그대로면 두어 고른 글자가 풀리지 않게
+  if (top) box.scrollTop = 0;
+}
+function bindHistory(h) {
+  h.pane.addEventListener("click", (e) => {
+    const row = e.target.closest(".hr"), act = e.target.closest("[data-act]")?.dataset.act;
+    if (row) pickHistory(h, h.view.revs.findIndex((r) => r.id === Number(row.dataset.id)));
+    else if (act === "open") openDoc(DOCS.find((x) => x.path === h.d.path) || h.d);
+    else if (act === "restore") restoreHistory(h);
+    else if (act === "forget") forgetHistory(h);
+  });
+  h.pane.addEventListener("keydown", (e) => {
+    const step = e.target.closest(".hlist") && { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (step) { e.preventDefault(); pickHistory(h, h.view.revs.findIndex((r) => r.id === h.id) + step); }
+  });
+}
+async function restoreHistory(h) {
+  const { d } = h, r = h.view.revs.find((x) => x.id === h.id);
+  if (!r || !(await ask(tx("'{name}' 을(를) {t} 의 내용으로 되돌릴까요? 지금 내용도 이력에 남으므로 다시 돌아올 수 있습니다.", { name: LVPath.base(d.path), t: histWhen(r.at) }), tx("이 내용으로 되돌리기"), tx("변경 이력")))) return;
+  const t = tabOf(d.path);
+  if (t?.dirty) return toast(tx("저장하지 않은 내용이 있습니다 — 먼저 저장하세요"));
+  try { await invoke("history_restore", { path: d.path, id: r.id }); } catch (e) { return toast(tMsg(String(e))); }
+  // 열린 탭은 바로 다시 읽는다 — 수정 시각이 초 단위라 같은 초에 바뀌면 그대로인 줄 안다
+  if (t) { t.doc = { ...t.doc, mtime: -1 }; if (t.mode === "edit") t.base = -1; }
+  if (h === HIST) h.id = null; // 되돌린 뒤에는 되돌리기 직전 내용을 골라 무엇이 달라졌는지 보인다
+  await reloadPaths([d.path]);
+  toast(tx("되돌렸습니다"));
+}
+async function forgetHistory(h) {
+  const { d } = h;
+  if (!(await ask(tx("'{name}' 의 지난 내용을 모두 지울까요? 문서는 그대로이고, 지운 이력은 되살릴 수 없습니다.", { name: LVPath.base(d.path) }), tx("지우기"), tx("변경 이력")))) return;
+  try { await invoke("history_forget", { path: d.path }); } catch (e) { return toast(tMsg(String(e))); }
+  if (h === HIST) refreshHistory();
 }
 // 문서 머리 아래 태그 줄 — 열린 문서의 태그. 누르면 목록을 거르고, 끝의 단추로 고친다. 태그가 없으면 줄을 숨긴다
 function renderDocTags() {
@@ -578,6 +620,7 @@ function onQuery() {
 // ── 탭 ─────────────────────────────────────────────────────────────────────
 const tabOf = (p) => TABS.find((t) => t.path === p);
 const activeTab = () => tabOf(ACTIVE);
+const tabTitle = (t) => (t.special ? t.title() : t.doc.title); // 특수 탭(설정·변경 이력)은 화면 언어로
 
 // 이미지 보기 — 화면 맞춤 ↔ 원본 크기(클릭), 해상도는 부모에 알린다
 const imgPage = (url) => `<!doctype html><meta charset="utf-8"><style>
@@ -717,6 +760,7 @@ function activate(p) {
   renderList();
   showFindFor(t);
   pluginActiveChanged(t);
+  if (ACTIVE === HISTORY) refreshHistory();
   listReveal(ACTIVE);
   document.querySelector("#tabs .tab.on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   persist();
@@ -733,6 +777,7 @@ function dropTab(t) {
   }
   t.frame.remove();
   t.ed?.box.remove();
+  if (t.path === HISTORY) HIST = null;
   TABS.splice(TABS.indexOf(t), 1);
   discardIfBlank(t);
 }
@@ -788,8 +833,8 @@ function cycle(dir) {
 function renderTabs() {
   requestAnimationFrame(updateTabOverflow);
   if (!$("tablist").hidden) renderTabList();
-  $("tabs").innerHTML = TABS.map((t) => `<div class="tab${t.path === ACTIVE ? " on" : ""}${t.gone ? " gone" : ""}${t.preview ? " preview" : ""}" data-p="${esc(t.path)}" title="${esc(t.special ? tx("설정") : docLabel(t.doc))}${t.gone ? tx(" (삭제됨)") : ""}${t.preview ? esc(tx(" (미리보기 — 두 번 눌러 계속 열어 두기)")) : ""}">
-    <span class="k ${t.special ? "set" : t.doc.kind}"></span><span class="tt">${esc(t.special ? tx("설정") : t.doc.title)}</span>${penMark(t)}<span class="x ib xs" title="${tx("닫기 (Ctrl+W)")}">${ICON.x}</span></div>`).join("");
+  $("tabs").innerHTML = TABS.map((t) => `<div class="tab${t.path === ACTIVE ? " on" : ""}${t.gone ? " gone" : ""}${t.preview ? " preview" : ""}" data-p="${esc(t.path)}" title="${esc(t.special ? t.title() : docLabel(t.doc))}${t.gone ? tx(" (삭제됨)") : ""}${t.preview ? esc(tx(" (미리보기 — 두 번 눌러 계속 열어 두기)")) : ""}">
+    <span class="k ${t.doc.kind}"></span><span class="tt">${esc(tabTitle(t))}</span>${penMark(t)}<span class="x ib xs" title="${tx("닫기 (Ctrl+W)")}">${ICON.x}</span></div>`).join("");
 }
 
 // ── 탭 막대 넘침: 스크롤 막대는 숨기고, 양끝 흐림·화살표와 "▾ 개수" 버튼으로 보여 준다 ─────────
@@ -817,10 +862,10 @@ $("tfr").onclick = () => { $("tabs").scrollLeft += $("tabs").clientWidth * 0.8; 
 let tlSel = 0;
 function renderTabList() {
   const q = $("tlq").value.trim().toLowerCase();
-  const rows = TABS.filter((t) => !q || ((t.special ? tx("설정") : t.doc.title) + " " + (t.special ? "" : docLabel(t.doc))).toLowerCase().includes(q));
+  const rows = TABS.filter((t) => !q || (tabTitle(t) + " " + (t.special ? "" : docLabel(t.doc))).toLowerCase().includes(q));
   tlSel = Math.min(tlSel, Math.max(0, rows.length - 1));
   $("tlitems").innerHTML = rows.map((t, i) => `<div class="tli${t.path === ACTIVE ? " on" : ""}${i === tlSel ? " sel" : ""}" data-p="${esc(t.path)}">
-    <span class="k ${t.special ? "set" : t.doc.kind}"></span><span class="tt">${esc(t.special ? tx("설정") : t.doc.title)}</span>${penMark(t)}
+    <span class="k ${t.doc.kind}"></span><span class="tt">${esc(tabTitle(t))}</span>${penMark(t)}
     <span class="tp">${esc(t.special ? "" : docLabel(t.doc))}</span><span class="x ib xs" title="${tx("닫기")}">${ICON.x}</span></div>`).join("") ||
     `<div class="tli" style="color:var(--mut)">${tx("일치하는 탭 없음")}</div>`;
   return rows;
@@ -880,9 +925,9 @@ function enforceTabLimit() {
 }
 
 function persist() {
-  store.set(LS.tabs, TABS.map((t) => t.path));
+  store.set(LS.tabs, TABS.filter((t) => t.path !== HISTORY).map((t) => t.path)); // 이력 탭은 임시 — 되살리지 않는다
   store.set("lv.preview", TABS.find((t) => t.preview)?.path || null);
-  store.set(LS.active, ACTIVE);
+  store.set(LS.active, ACTIVE === HISTORY ? HIST.d.path : ACTIVE);
 }
 
 // ── 편집 ───────────────────────────────────────────────────────────────────
@@ -1536,7 +1581,8 @@ function openSettings() {
     $("frames").appendChild(pane);
     renderSettings(pane);
     bindSettings(pane);
-    t = { path: SETTINGS, special: true, doc: { title: "설정", kind: "set", rel: "설정", size: 0, mtime: 0 }, frame: pane, gone: false, mode: "view", ed: null, dirty: false };
+    t = { path: SETTINGS, special: true, doc: { title: "설정", kind: "set", rel: "설정", size: 0, mtime: 0 }, frame: pane, gone: false, mode: "view", ed: null, dirty: false,
+      title: () => tx("설정"), status: () => tx("설정 — 바꾸면 바로 저장됩니다") };
     TABS.push(t);
   }
   activate(SETTINGS);
@@ -1955,7 +2001,7 @@ function renderStatus() {
   $("st-tabs").textContent = TABS.length ? tx("탭 {n}", { n: TABS.length }) + (nDirty ? tx(" · 저장 안 됨 {n}", { n: nDirty }) : "") : "";
   const t = activeTab();
   if (t?.special) {
-    $("st-doc").textContent = tx("설정 — 바꾸면 바로 저장됩니다");
+    $("st-doc").textContent = t.status();
     $("st-zoom").textContent = ZOOM !== 1 ? tx("배율 {p}%", { p: Math.round(ZOOM * 100) }) : "";
     return;
   }
@@ -2160,7 +2206,7 @@ function renderPtitle(t = activeTab()) {
   }
   el.classList.remove("ren");
   if (!t) return void (el.textContent = tx("문서를 고르세요"));
-  if (t.special) return void (el.textContent = tx("설정"));
+  if (t.special) return void (el.textContent = t.title());
   el.textContent = LVPath.stem(t.path);
   el.classList.toggle("ren", !t.gone);
 }
@@ -2218,6 +2264,7 @@ async function afterMove(d, newPath, msg) {
   DOCS = await invoke("list_docs");
   const nd = d.external ? await docAt(newPath) : DOCS.find((x) => x.path === newPath);
   if (d.external) store.set(EXT_RECENT, extRecent().filter((y) => y !== d.path));
+  if (nd && HIST?.d.path === d.path) HIST.d = nd; // 이력 탭도 따라간다
   if (t && nd) {
     const wasActive = ACTIVE === t.path;
     t.path = newPath;
@@ -3561,7 +3608,7 @@ async function syncMax() {
 win.onResized(() => syncMax());
 syncMax();
 function setTitle(t) {
-  const title = t ? `${t.special ? tx("설정") : t.doc.title} — LetsView` : "LetsView";
+  const title = t ? `${tabTitle(t)} — LetsView` : "LetsView";
   $("ttl").textContent = title;
   win.setTitle(title).catch(() => {});
 }
