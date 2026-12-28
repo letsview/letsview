@@ -3,7 +3,7 @@
 // 이 파일은 앱 기능을 모른다(keys.js 와 같은 나눔). 하는 일:
 //   · 항목 그리기(이름·아이콘·단축키 표시·▸), 감춘 항목 빼기, 겹친 구분선 정리
 //   · 마우스(올림 = 고름·잠깐 뒤 하위 메뉴, 누름 = 실행), 키보드(↑↓ 고름·→← 하위/옆 메뉴·Enter·Esc)
-//   · 바깥 누름·창 크기 바뀜이면 닫기
+//   · 바깥 누름·창 크기 바뀜이면 닫기. 바깥 누름은 닫기만 한다 — 투명한 막(back)이 받아 아래 항목·문서(iframe)에 닿지 않는다
 // 앱은 항목(무엇을 할지)과 메뉴바 목록만 넘긴다.
 //
 // 항목: "-"(구분선) 또는 객체
@@ -14,6 +14,7 @@ export const LVMenu = (() => {
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const cfg = { beforeOpen: () => {} };
   let els = null; // { bar, barPop, ctxPop, subPop }
+  let back = null; // 메뉴가 열린 동안 제목줄(메뉴바·창 단추) 아래를 덮는 투명한 막
   let root = null; // 열린 첫 단계 { el, items, sel, bar: 메뉴바 번호 | -1 }
   let sub = null; // 열린 하위 메뉴 { items, sel, row }
   let subTimer = null;
@@ -124,6 +125,8 @@ export const LVMenu = (() => {
     root = { el, items: tidy(items), sel: -1, bar };
     render(el, root.items, -1);
     el.hidden = false;
+    back.style.top = Math.max(0, els.bar.getBoundingClientRect().bottom) + "px";
+    back.hidden = false;
   }
   // 문맥 메뉴 — (x, y) 에 띄우되 창 밖으로 나가지 않게
   function popup(x, y, items) {
@@ -149,7 +152,7 @@ export const LVMenu = (() => {
     closeSub();
     if (!root) return false;
     const wasBar = root.bar >= 0;
-    root.el.hidden = true;
+    root.el.hidden = back.hidden = true;
     root = null;
     if (wasBar) renderBar();
     return true;
@@ -213,6 +216,12 @@ export const LVMenu = (() => {
       const it = row && sub?.items[Number(row.dataset.j)];
       if (usable(it)) runItem(it);
     });
+    back = document.createElement("div");
+    back.className = "menuback";
+    back.hidden = true;
+    document.body.appendChild(back);
+    // 누르는 순간 닫고 막을 걷는다 — 왼쪽 클릭은 여기서 끝나고, 오른쪽 클릭의 contextmenu 는 막 아래로 가서 그 자리의 메뉴가 열린다
+    back.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); close(); });
     // 메뉴 안을 눌러도 초점·선택(편집기 글 선택 등)이 그대로 남게, 엔진 오른쪽 메뉴도 띄우지 않게
     for (const el of [els.barPop, els.ctxPop, els.subPop]) {
       el.addEventListener("mousedown", (e) => e.preventDefault());
