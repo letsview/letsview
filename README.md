@@ -20,7 +20,7 @@ If you keep reports, notes and generated HTML pages in a few folders, LetsView g
 - **Live updates** — folders are watched; open documents reload when they change.
 - **Several document folders**, exclude patterns, size limits and list order — all in a Settings tab that applies changes immediately.
 - **Tags** — tag documents, PDFs and images (Ctrl+Shift+G or right-click), then filter with `#tag` in the search box or by clicking a tag in the list or below the document title. Files are not modified. Tags written in Markdown front matter (`tags:`) or HTML `<meta name="keywords">` are shown too. Tags follow a file renamed or moved outside the app as long as its content is unchanged. They live in this PC's data folder (`tags.sqlite3`, with a copy in `tags.json`); for folders with WebDAV sync on, tags are also merged with your other PCs through `.letsview-tags.json` on the server — for each tag, the most recent change wins.
-- **Open with** VS Code, the default browser or the file manager.
+- **Open with** any installed app that fits the document (detected on Linux), the default browser or the file manager.
 - **Export as PDF** — Markdown, HTML and images to A4 PDF (Ctrl+P, File menu or right-click in a document), with the same look as the viewer including Mermaid, math and code highlighting. Pick the layout when exporting — **Fit to paper** (re-laid out to A4 width, long code lines wrap) or **As on screen** (one long page at the current screen width with no page breaks and the same text size; the last choice is remembered). Linux only for now.
 - **File actions** — right-click a document in the list to open, edit, copy its path, rename (F2), move it to the Trash (Delete) or create a new document next to it.
 - **Links in documents** — web and mail links open in the default browser or mail app; links to other documents (Markdown, HTML, PDF, images) open as LetsView tabs (`doc.md#section` jumps to that section). Ctrl+click or middle-click opens a tab in the background; hovering a link shows its target at the bottom left.
@@ -99,7 +99,7 @@ The default document folder is your Documents folder (on Linux the XDG user fold
 | Ctrl+Shift+N | New document — choose name and place first |
 | F2 | Rename · name and place for a just-started document |
 | Ctrl+R · F5 | Reload document · rescan list |
-| Ctrl+Shift+O / E / B | Open folder · VS Code · browser |
+| Ctrl+Shift+O / E / B | Open folder · last used app · browser |
 | Ctrl+= / Ctrl+- / Ctrl+0 | Zoom in / out / reset |
 | Alt or F10 | Menu bar |
 | F1 | All shortcuts |

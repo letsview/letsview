@@ -28,6 +28,7 @@ LetsView 가 OS·외부 프로그램에 닿는 곳을 한 계층으로 모은 �
 | 데이터 폴더 | `$XDG_DATA_HOME/letsview`(기본 `~/.local/share/letsview`) | 설정 폴더와 같음 | `%LOCALAPPDATA%\letsview` |
 | 홈 | `HOME` | `HOME` | `USERPROFILE` → `HOMEDRIVE`+`HOMEPATH` |
 | 기본 앱으로 열기 | `open` 크레이트(xdg-open·gio 등) | `open` | ShellExecute |
+| 설치된 앱 찾기·골라 열기 | GIO(`.desktop` 등록 정보) | 미지원(시스템 기본 앱만) | 미지원(시스템 기본 앱만) |
 | 파일 관리자에서 보이기 | 담긴 폴더 열기 | `open -R`(파일 선택) | `explorer /select,"…"`(파일 선택) |
 | 프로그램 찾기 | PATH | PATH | PATH + PATHEXT(.cmd·.bat 포함) |
 | 글꼴 목록 | fontdb(fontconfig 설정의 폴더) | fontdb(시스템·사용자 글꼴 폴더) | fontdb(시스템·사용자 글꼴 폴더) |
@@ -56,7 +57,7 @@ Tauri 는 Windows 에서 사용자 프로토콜을 `http://<이름>.localhost` �
 ## 사용자 명령
 
 - 설정의 **브라우저·폴더 명령이 비면 OS 기본 동작**(기본값). 옛 설정의 `xdg-open` 은 리눅스가 아니면 기본 동작으로 본다.
-- 편집기 명령은 있어야 한다(기본 `code` — Windows 에서는 PATHEXT 로 `code.cmd` 를 찾는다).
+- 사용자 지정 명령(`open_cmd`)은 비우면 메뉴에 없다(기본값). 옛 설정의 편집기 명령(`code_cmd`)은 기본값 `code` 가 아니었을 때만 옮긴다.
 - 명령 문자열은 공백으로 나누되 `"…"`·`'…'` 안의 공백은 유지한다. `{path}` 자리에 경로, 없으면 맨 뒤. 셸을 거치지 않아 경로의 특수 글자가 명령이 되지 않는다.
 
 ## 검증 범위

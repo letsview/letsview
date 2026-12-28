@@ -8,7 +8,7 @@
 //
 // 항목: "-"(구분선) 또는 객체
 //   { label: 보일 이름(번역된 글), accel?: 단축키 표시, run?: 실행 함수, disabled?: 흐림, hidden?: 뺌,
-//     children?: 하위 항목 배열 또는 그것을 돌려주는 함수(열 때마다), icon?: 그림 주소 }
+//     children?: 하위 항목 배열 또는 그것(이나 그 Promise)을 돌려주는 함수(열 때마다), icon?: 그림 주소 }
 export const LVMenu = (() => {
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -17,6 +17,7 @@ export const LVMenu = (() => {
   let root = null; // 열린 첫 단계 { el, items, sel, bar: 메뉴바 번호 | -1 }
   let sub = null; // 열린 하위 메뉴 { items, sel, row }
   let subTimer = null;
+  let waiting = null; // 하위 항목을 기다리는 줄 — 그 사이 다른 줄로 가거나 닫으면 버린다
   let barMenus = () => []; // 메뉴바 [{ label, items: () => 항목 }]
   let hot = -1; // 포인터가 올라간 메뉴바 항목(.hot) — CSS :hover 대신. 나가는 신호가 하나라도 오면 푼다
 
@@ -54,6 +55,7 @@ export const LVMenu = (() => {
 
   // ── 첫 단계 ──
   function selectRoot(j) {
+    if (root.sel !== j) waiting = null;
     root.sel = j;
     mark(root.el, j);
   }
@@ -74,7 +76,13 @@ export const LVMenu = (() => {
     if (!row || !items) return;
     clearTimeout(subTimer);
     closeSub();
+    if (items.then) {
+      waiting = row;
+      items.then((x) => { if (waiting === row && row.isConnected && root) openSub(row, x, selFirst); });
+      return;
+    }
     items = tidy(items);
+    if (!items.length) return;
     const pop = els.subPop;
     render(pop, items, -1);
     pop.hidden = false;
@@ -90,6 +98,7 @@ export const LVMenu = (() => {
   }
   function closeSub() {
     clearTimeout(subTimer);
+    waiting = null;
     if (!sub) return false;
     sub.row.classList.remove("subopen");
     sub = null;
@@ -103,7 +112,7 @@ export const LVMenu = (() => {
   // 부모 줄에 마우스를 올리면 잠깐 뒤 하위 메뉴를 열고, 다른 줄로 옮기면 닫는다
   function hoverSub(row, it) {
     clearTimeout(subTimer);
-    if (sub && sub.row === row) return;
+    if (row && (sub?.row === row || waiting === row)) return;
     if (!row || !it?.children) { closeSub(); return; }
     subTimer = setTimeout(() => openSub(row, childrenOf(it), false), 120);
   }

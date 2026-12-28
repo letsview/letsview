@@ -1,5 +1,5 @@
 // LetsView — 지정한 문서 폴더(기본 ~/reports)의 HTML·Markdown 문서를 찾고 보고 고치는 데스크탑 앱.
-// 목록(제목·종류·수정일)·본문 전체 검색·미리보기·폴더/VS Code/브라우저로 열기·폴더 변화 실시간 반영.
+// 목록(제목·종류·수정일)·본문 전체 검색·미리보기·폴더/다른 앱/브라우저로 열기·폴더 변화 실시간 반영.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod db;
@@ -110,7 +110,8 @@ struct Config {
     /// 편집 중 입력이 멈추고 1.5 s 뒤 자동 저장
     autosave: bool,
     /// 외부 프로그램 — {path} 가 있으면 그 자리에, 없으면 맨 뒤에 경로를 붙인다
-    code_cmd: String,
+    /// '다른 앱으로 열기' 의 사용자 지정 명령. 비면 메뉴에 없다
+    open_cmd: String,
     browser_cmd: String,
     folder_cmd: String,
     /// "system" | "light" | "dark"
@@ -156,7 +157,7 @@ impl Default for Config {
             editor_font_size: 13,
             tab_size: 2,
             autosave: false,
-            code_cmd: "code".into(),
+            open_cmd: String::new(),
             browser_cmd: String::new(), // 비면 OS 기본 앱(platform::launch)
             folder_cmd: String::new(),
             theme: "system".into(),
@@ -283,7 +284,7 @@ fn load_config() -> Config {
     c
 }
 
-/// 옛 설정({"root": "…"}) → {"roots": [{name, path, enabled}]}
+/// 옛 설정({"root": "…"}) → {"roots": [{name, path, enabled}]}, 편집기 명령(code_cmd) → 사용자 지정 명령(open_cmd)
 fn migrate(mut v: serde_json::Value) -> serde_json::Value {
     if let Some(o) = v.as_object_mut() {
         if !o.contains_key("roots") {
@@ -293,6 +294,10 @@ fn migrate(mut v: serde_json::Value) -> serde_json::Value {
             }
         } else {
             o.remove("root");
+        }
+        // 옛 기본값 "code" 는 고른 것이 아니므로 버린다 — VS Code 는 설치돼 있으면 앱 목록에 나온다
+        if let Some(c) = o.remove("code_cmd").filter(|c| c.as_str().is_some_and(|c| c.trim() != "code")) {
+            o.entry("open_cmd").or_insert(c);
         }
     }
     v
@@ -443,10 +448,6 @@ fn apply_patch(cur: &Config, patch: &serde_json::Value) -> Result<Config, String
         if f.chars().count() > 100 || f.chars().any(|ch| "\"'\\;{}<>".contains(ch) || ch.is_control()) {
             return Err(format!("{what} 이름에 쓸 수 없는 글자가 있음"));
         }
-    }
-    // 편집기 명령은 있어야 한다. 브라우저·폴더 명령은 비우면 OS 기본 동작
-    if c.code_cmd.trim().is_empty() {
-        return Err("VS Code 명령이 비어 있음".into());
     }
     Ok(c)
 }
@@ -1454,7 +1455,18 @@ fn run_or_default(cmd: &str, arg: &str, default: impl FnOnce() -> Result<(), Str
     }
 }
 
-/// how: "browser"(기본 앱) · "folder"(파일 관리자로 담긴 폴더) · "code"(VS Code)
+/// '다른 앱으로 열기' 에 보일 앱(platform::apps). null = 이 OS 에서는 찾지 않음
+#[tauri::command(async)]
+fn list_apps(app: tauri::AppHandle, path: String, extra: Vec<String>, all: bool) -> Result<Option<Vec<platform::apps::App>>, String> {
+    Ok(platform::apps::list(&app, &in_reports(&path)?, extra, all))
+}
+
+#[tauri::command(async)]
+fn open_with_app(app: tauri::AppHandle, path: String, id: String) -> Result<(), String> {
+    platform::apps::launch(&app, &id, &in_reports(&path)?)
+}
+
+/// how: "browser"(기본 앱) · "folder"(파일 관리자로 담긴 폴더) · "default"(시스템 기본 앱) · "custom"(사용자 지정 명령)
 #[tauri::command]
 fn open_with(path: String, how: String) -> Result<(), String> {
     let p = in_reports(&path)?;
@@ -1465,7 +1477,8 @@ fn open_with(path: String, how: String) -> Result<(), String> {
             let dir = p.parent().unwrap_or(&p).to_string_lossy().into_owned();
             run_or_default(&c, &dir, || platform::launch::reveal(&p))
         }
-        "code" => platform::launch::run_user_command(&cfg().code_cmd, &p.to_string_lossy()),
+        "default" => platform::launch::open_default(&p.to_string_lossy()),
+        "custom" => platform::launch::run_user_command(&cfg().open_cmd, &p.to_string_lossy()),
         // 폴더 자체를 파일 관리자로(목록의 폴더 구조에서)
         "dir" if p.is_dir() => run_or_default(&cfg().folder_cmd, &p.to_string_lossy(), || platform::launch::open_default(&p.to_string_lossy())),
         "dir" => Err(format!("폴더가 아님: {}", p.display())),
@@ -2432,7 +2445,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            list_docs, edit_tags, search, render_md, save_asset, copy_asset, export_file, export_pdf, find_js, render_md_text, open_with, initial_path, platform_info, watch_status,
+            list_docs, edit_tags, search, render_md, save_asset, copy_asset, export_file, export_pdf, find_js, render_md_text, open_with, list_apps, open_with_app, initial_path, platform_info, watch_status,
             read_text, write_text, create_doc, discard_blank, move_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, doc_assets, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts, clipboard_text, external_doc, app_info, suggest_name, docs_at, sync_ui_state, md_page,
             plugins_list, plugins_rescan, plugin_set_enabled, plugin_settings_get, plugin_settings_set, plugin_command, plugin_form_action, plugins_emit, classify_paths, plugins_open_dir, plugin_providers, plugin_call, share_bundle, share_send, share_receive_start, share_receive_stop, share_incoming_answer
         ])
@@ -2657,7 +2670,12 @@ mod tests {
         assert_eq!(apply_patch(&cur, &serde_json::json!({"list_view": "tree"})).unwrap().list_view, "tree");
         assert!(apply_patch(&cur, &serde_json::json!({"nope": 1})).is_err());
         assert!(apply_patch(&cur, &serde_json::json!({"roots": [{"name": "a", "path": "/no/such/dir"}]})).is_err());
-        assert!(apply_patch(&cur, &serde_json::json!({"code_cmd": "  "})).is_err());
+        for (old, want) in [("code", ""), ("subl -n", "subl -n")] {
+            let m: Config = serde_json::from_value(migrate(serde_json::json!({"code_cmd": old}))).unwrap();
+            assert_eq!(m.open_cmd, want, "옛 편집기 명령");
+        }
+        let m: Config = serde_json::from_value(migrate(serde_json::json!({"open_cmd": "code"}))).unwrap();
+        assert_eq!(m.open_cmd, "code", "새로 적은 것은 그대로");
         // 브라우저·폴더 명령은 비우면 OS 기본 동작(platform::launch) — 비워도 받는다
         let c = apply_patch(&cur, &serde_json::json!({"browser_cmd": "", "folder_cmd": " "})).unwrap();
         assert!(platform::launch::is_default_cmd(&c.browser_cmd) && platform::launch::is_default_cmd(&c.folder_cmd));

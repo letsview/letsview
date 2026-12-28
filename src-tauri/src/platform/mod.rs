@@ -6,6 +6,7 @@
 //! |---|---|---|---|---|
 //! | [`paths`] | 홈·설정·데이터 폴더, `~` 표기, rdoc 주소 ↔ 경로 | XDG | ~/Library/Application Support | %APPDATA%·%LOCALAPPDATA% |
 //! | [`launch`] | 기본 앱으로 열기, 폴더에서 보이기, 사용자 명령 실행 | xdg-open 등(`open` 크레이트) | open / open -R | ShellExecute / explorer /select |
+//! | [`apps`] | 설치된 앱 찾기·골라 열기 | GIO(.desktop) | 미지원(기본 앱만) | 미지원(기본 앱만) |
 //! | [`tools`] | 보조 프로그램(pdftotext) 찾기·실행 | PATH | PATH | PATH + PATHEXT |
 //! | [`fonts`] | 설치된 글꼴 가족 이름 | fontdb(fontconfig 설정의 폴더) | fontdb | fontdb |
 //! | [`memory`] | 앱(본체 + 웹뷰 자식) 메모리 | /proc PSS | 미지원(빈 목록) | 미지원(빈 목록) |
@@ -16,6 +17,7 @@
 //!
 //! 경로 규칙: **절대 경로는 OS 고유 형식 그대로**(화면에 넘길 때도), **문서 폴더 기준 상대 경로는 항상 `/`**.
 
+pub mod apps;
 pub mod clipboard;
 pub mod fonts;
 pub mod launch;

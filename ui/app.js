@@ -1142,7 +1142,7 @@ const FIELDS = [
     { k: "autosave", t: "bool", l: "자동 저장", h: "입력이 멈추고 1.5 초 뒤 저장. 디스크에서 바뀐 파일은 확인을 받는다" },
   ]],
   ["외부 프로그램", [
-    { k: "code_cmd", t: "text", l: "편집기 명령", h: "'VS Code' 버튼. {path} 자리에 경로, 없으면 맨 뒤. 공백 든 경로는 따옴표로 묶는다" },
+    { k: "open_cmd", t: "text", l: "사용자 지정 명령", h: "'다른 앱으로 열기' 에 더할 명령. 비우면 안 보인다. {path} 자리에 경로, 없으면 맨 뒤. 공백 든 경로는 따옴표로 묶는다" },
     { k: "browser_cmd", t: "text", l: "브라우저 명령", h: "'브라우저' 버튼·웹 링크. 비우면 시스템 기본 앱. 예: google-chrome --new-window" },
     { k: "folder_cmd", t: "text", l: "폴더 열기 명령", h: "'폴더 열기' 버튼. 비우면 시스템 파일 관리자(macOS·Windows 는 그 파일을 골라 둔다). 예: nautilus" },
   ]],
@@ -1990,7 +1990,7 @@ function listMenuItems(d) {
     { label: tx("파일 이름 복사"), run: () => copyText(name, tx("파일 이름 복사됨")) },
     "-",
     { label: tx("담긴 폴더 열기"), run: () => openWith("folder", fake) },
-    { label: tx("다른 앱으로 열기"), children: openWithItems(fake, false) },
+    { label: tx("다른 앱으로 열기"), children: () => openWithItems(fake, false) },
     cmdItem("share", { label: tx("공유…"), run: () => LVShare.open(d), children: undefined }),
     "-",
     cmdItem("rename_cur", { run: () => renameDoc(d), disabled: !!t?.dirty }),
@@ -2263,7 +2263,7 @@ function tabMenuItems(t) {
     { label: tx("목록에서 보기"), run: () => revealInList(t), disabled: !live },
     "-",
     { label: tx("담긴 폴더 열기"), run: () => openWith("folder", t), disabled: !live },
-    { label: tx("다른 앱으로 열기"), disabled: !live, children: openWithItems(t, false) },
+    { label: tx("다른 앱으로 열기"), disabled: !live, children: () => openWithItems(t, false) },
     cmdItem("share", { label: tx("공유…"), run: () => LVShare.open(t.doc), disabled: !live, children: undefined }),
     "-",
     { label: tx("왼쪽으로 옮기기"), run: () => moveTab(t, -1), disabled: i === 0 },
@@ -2538,7 +2538,7 @@ function docMenuItems(t, fr, d) {
     cmdItem("export_pdf", { run: () => exportPdf(t), disabled: !canPdf(t) }),
     cmdItem("copy_path", { label: tx("경로 복사"), run: () => copyText(t.path, tx("경로 복사됨")) }),
     cmdItem("open_folder", { run: () => openWith("folder", t), disabled: !live }),
-    { label: tx("다른 앱으로 열기"), disabled: !live, children: openWithItems(t, true) },
+    { label: tx("다른 앱으로 열기"), disabled: !live, children: () => openWithItems(t, true) },
     "-",
     cmdItem("zoom_in"),
     cmdItem("zoom_out"),
@@ -2562,11 +2562,36 @@ function revealInList(t) {
 }
 
 // '다른 앱으로 열기' 하위 항목 — 단축키는 지금 탭에만 듣으므로 본문 메뉴(지금 탭)에서만 보인다
-function openWithItems(t, accel) {
+// 앱 목록은 열 때마다 시스템에서 읽는다(새로 깔거나 지운 앱이 바로 반영된다). 못 찾는 OS 면 '시스템 기본 앱' 만
+async function openWithItems(t, accel) {
+  if (!t || t.special || t.gone) return [];
+  const ac = accel ? {} : { accel: "" };
+  const apps = await appsFor(t), next = nextApp(t, apps);
+  const list = apps
+    ? apps.map((a) => ({ label: a.name + (a.default ? ` (${tx("기본")})` : ""), icon: a.icon || NO_ICON, run: () => openApp(a, t), accel: accel && a === next ? CMDS.get("open_app").accel : "" }))
+    : [cmdItem("open_app", { label: tx("시스템 기본 앱"), run: () => openWith("default", t), ...ac })];
   return [
-    cmdItem("open_code", { run: () => openWith("code", t), ...(accel ? {} : { accel: "" }) }),
-    cmdItem("open_browser", { run: () => openWith("browser", t), ...(accel ? {} : { accel: "" }) }),
+    ...list,
+    cmdItem("open_custom", { run: () => openWith("custom", t), ...ac }),
+    "-",
+    cmdItem("open_browser", { run: () => openWith("browser", t), ...ac }),
+    cmdItem("open_app_pick", { run: () => palOpen("app", t), hidden: !apps }),
   ];
+}
+// 앱으로 열기 — 형식(kind)마다 최근에 고른 앱을 기억한다(최근 것이 앞). Ctrl+Shift+E 는 그 첫째, 없으면 시스템 기본 앱
+const APP_RECENT = "lv.apps";
+const NO_ICON = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="11" rx="2" fill="none" stroke="#888"/></svg>');
+const appRecent = (t) => { const v = store.get(APP_RECENT)?.[KIND_OF(t.path)]; return Array.isArray(v) ? v : []; };
+const appsFor = (t, all = false) => invoke("list_apps", { path: t.path, extra: appRecent(t), all }).catch((e) => { uiLog(e); return null; });
+const nextApp = (t, apps) => appRecent(t).map((id) => apps?.find((a) => a.id === id)).find(Boolean) || apps?.[0];
+async function openApp(a, t) {
+  try { await invoke("open_with_app", { path: t.path, id: a.id }); } catch (e) { return toast(tMsg(String(e))); }
+  store.set(APP_RECENT, { ...store.get(APP_RECENT), [KIND_OF(t.path)]: [a.id, ...appRecent(t).filter((x) => x !== a.id)].slice(0, 3) });
+}
+async function openLastApp(t = activeTab()) {
+  if (!t || t.special || t.gone) return;
+  const a = nextApp(t, await appsFor(t));
+  return a ? openApp(a, t) : openWith("default", t);
 }
 
 $("tabs").addEventListener("contextmenu", (e) => {
@@ -2594,8 +2619,11 @@ $("btn-openwith").addEventListener("mousedown", (e) => {
   if (LVMenu.isOpen()) return void LVMenu.close();
   const t = activeTab();
   if (!t || t.special || t.gone) return;
-  const r = $("btn-openwith").getBoundingClientRect();
-  LVMenu.popup(r.left, r.bottom + 3, openWithItems(t, true));
+  openWithItems(t, true).then((items) => {
+    if (activeTab() !== t) return; // 읽는 사이 탭이 바뀜
+    const r = $("btn-openwith").getBoundingClientRect();
+    LVMenu.popup(r.left, r.bottom + 3, items);
+  });
 });
 $("btn-edit").onclick = toggleEdit;
 $("btn-save").onclick = () => save(); // save(이벤트)로 부르면 이벤트가 탭 자리로 들어가 아무것도 안 했다
@@ -2738,7 +2766,9 @@ cmd("tags_find", { label: "태그로 찾기…", run: () => palOpen("tag") });
 cmd("bm_toggle", { label: "책갈피 달기 / 떼기", accel: "Ctrl+D", run: () => labsBm() && docTab() && toggleBm(docTab().path), hidden: noBm, needsDoc: true });
 cmd("bm_open", { label: "책갈피 모아 보기…", accel: "Ctrl+Shift+D", run: () => labsBm() && palOpen("bm"), hidden: noBm });
 cmd("open_folder", { label: "담긴 폴더 열기", accel: "Ctrl+Shift+O", run: () => openWith("folder"), needsDoc: true });
-cmd("open_code", { label: "VS Code", accel: "Ctrl+Shift+E", run: () => openWith("code"), needsDoc: true });
+cmd("open_app", { label: "최근 쓴 앱으로 열기", accel: "Ctrl+Shift+E", run: () => openLastApp(), needsDoc: true });
+cmd("open_app_pick", { label: "다른 앱 고르기…", run: () => palOpen("app", activeTab()), needsDoc: true });
+cmd("open_custom", { label: "사용자 지정 명령", run: () => openWith("custom"), needsDoc: true, hidden: () => !CONF?.open_cmd?.trim() });
 cmd("open_browser", { label: "기본 브라우저", accel: "Ctrl+Shift+B", run: () => openWith("browser"), needsDoc: true });
 cmd("reload_tab", { label: "문서 다시 불러오기", accel: "Ctrl+R", run: () => { const t = activeTab(); if (t && t.mode === "view") load(t, true); }, needsDoc: true });
 // 도움말
@@ -2866,19 +2896,19 @@ const pcMenuItems = (where, doc, sel = "") =>
 const pcToolIds = () => PCMDS.filter((c) => c.def.menus?.includes("tools") && c.def.needs !== "selection" && pcFits(c, docTab()?.doc, "")).map((c) => c.key);
 LVPlugins.onChanged(() => { clearTimeout(loadPluginCommands.h); loadPluginCommands.h = setTimeout(loadPluginCommands, 200); });
 
-// 메뉴바 — 명령 id, "-"(구분선), 또는 { label, children: [명령 id…] }(하위 메뉴). 이름·단축키는 명령 등록부에서
+// 메뉴바 — 명령 id, "-"(구분선), 또는 { label, children: () => 항목 }(하위 메뉴). 이름·단축키는 명령 등록부에서
 const MENUS = [
   ["파일", ["new_doc", "new_doc_at", "open_file", "save", "export_pdf", "share", "-", "settings", "reload", "sync_now", "-", "close_tab", "close_others", "close_all", "reopen_tab", "-", "quit"]],
   ["편집", ["find", "find_in_doc", "find_next", "find_prev", "-", "copy_path"]],
   ["보기", ["palette", "-", "toggle_side", "-", "tab_list", "next_tab", "prev_tab", "-", "zoom_in", "zoom_out", "zoom_reset"]],
-  ["문서", ["toggle_edit", "rename_cur", "move_cur", "-", "tags_edit", "tags_find", "-", "bm_toggle", "bm_open", "-", "open_folder", { label: "다른 앱으로 열기", children: ["open_code", "open_browser"] }, "-", "reload_tab"]],
+  ["문서", ["toggle_edit", "rename_cur", "move_cur", "-", "tags_edit", "tags_find", "-", "bm_toggle", "bm_open", "-", "open_folder", { label: "다른 앱으로 열기", children: () => openWithItems(activeTab(), true) }, "-", "reload_tab"]],
   ["도구", () => pcToolIds()], // 플러그인 명령 — 없으면 메뉴바에서 빠진다
   ["도움말", ["shortcuts", "about"]],
 ];
 // 메뉴 항목 목록(함수면 열 때마다 만든다) · 메뉴바에 보이는 메뉴(항목이 없는 동적 메뉴는 뺀다)
 const itemsOf = (m) => (typeof m[1] === "function" ? m[1]() : m[1]);
 const menuList = () => MENUS.filter((m) => typeof m[1] !== "function" || m[1]().length);
-const menuEntry = (e) => (e === "-" ? e : typeof e === "string" ? cmdItem(e) : { label: tx(e.label), children: () => e.children.map((id) => cmdItem(id)) });
+const menuEntry = (e) => (e === "-" ? e : typeof e === "string" ? cmdItem(e) : { label: tx(e.label), children: e.children });
 LVMenu.init({
   bar: $("menubar"), barPop: $("menupop"), ctxPop: $("ctxpop"), subPop: $("subpop"),
   menus: () => menuList().map((m) => ({ label: tx(m[0]), items: () => itemsOf(m).map(menuEntry) })),
@@ -2951,15 +2981,21 @@ function jumpToSetting(k) {
   go();
 }
 let PAL = { mode: "cmd", sel: 0, rows: [] };
-function palOpen(mode) {
-  PAL = { mode, sel: 0, rows: [] };
+function palOpen(mode, t = null) {
+  if (mode === "app" && (!t || t.special || t.gone)) return;
+  PAL = { mode, sel: 0, rows: [], t, apps: null }; // t·apps = 앱 고르기의 문서와 앱 목록
   closeTabList();
   $("palette").hidden = false;
   $("pq").value = "";
   $("pq").placeholder = mode === "doc" ? tx("문서 찾기 — Enter 열기 · 빈 칸에서 Backspace 는 명령 목록")
     : mode === "bm" ? tx("책갈피 찾기 — Enter 열기 · Delete 떼기 · 빈 칸에서 Backspace 는 명령 목록")
     : mode === "tag" ? tx("태그 찾기 — Enter 로 목록 거르기 · 빈 칸에서 Backspace 는 명령 목록")
+    : mode === "app" ? tx("앱 찾기 — Enter 로 '{name}' 열기", { name: LVPath.base(t.path) })
     : tx("명령 찾기 — Enter 실행 · Esc 닫기");
+  if (mode === "app") {
+    const p = PAL;
+    appsFor(t, true).then((a) => { p.apps = a || []; if (PAL === p) palRender(); });
+  }
   palRender();
   $("pq").focus();
 }
@@ -2978,6 +3014,10 @@ function palRender() {
     PAL.rows = tagList().filter((t) => hit("#" + t.name.toLowerCase()));
     $("palitems").innerHTML = PAL.rows.map((t, i) => `<div class="tli${i === PAL.sel ? " sel" : ""}" data-i="${i}"><span class="tt">#${esc(t.name)}</span><span class="rc">${tx("문서 {n}개", { n: t.n })}</span></div>`).join("")
       || `<div class="pnone">${tx(allTags().size ? "일치하는 태그가 없습니다" : "태그가 없습니다 — 문서에서 Ctrl+Shift+G 로 단다")}</div>`;
+  } else if (PAL.mode === "app") {
+    PAL.rows = (PAL.apps || []).filter((a) => hit(`${a.name} ${a.id}`.toLowerCase()));
+    $("palitems").innerHTML = PAL.rows.map((a, i) => `<div class="tli${i === PAL.sel ? " sel" : ""}" data-i="${i}"><img class="ico s16" src="${esc(a.icon || NO_ICON)}" alt=""><span class="tt">${esc(a.name)}</span>${a.default ? `<span class="rc">${tx("기본")}</span>` : ""}</div>`).join("")
+      || `<div class="pnone">${tx(!PAL.apps ? "앱을 찾는 중…" : PAL.apps.length ? "일치하는 앱이 없습니다" : "앱을 찾지 못했습니다")}</div>`;
   } else if (PAL.mode === "doc") {
     // 최근 연 바깥 파일(목록에 없는 것)도 — 열린 탭의 정보가 있으면 그것을, 없으면 경로만으로(열 때 다시 확인)
     const inList = new Set(DOCS.map((d) => d.path));
@@ -3004,6 +3044,11 @@ function palRun(i) {
     });
     return;
   }
+  if (PAL.mode === "app") {
+    palClose();
+    openApp(r, PAL.t);
+    return;
+  }
   if (PAL.mode === "tag") {
     palClose();
     if (!qTags().includes(r.name.toLowerCase())) toggleTagFilter(r.name);
@@ -3019,7 +3064,7 @@ function palRun(i) {
     return;
   }
   palRemember(r.id);
-  if (r.id !== "open_doc" && r.id !== "tags_find") palClose();
+  if (!["open_doc", "tags_find"].includes(r.id)) palClose();
   setTimeout(() => r.run(), 0); // 팔레트가 닫힌 뒤 — 대화상자·찾기칸이 초점을 받게
 }
 $("pq").addEventListener("input", () => { PAL.sel = 0; palRender(); });
