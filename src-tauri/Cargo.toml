@@ -37,6 +37,9 @@ lopdf = { version = "0.47.0", default-features = false }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 # 태그 단 문서를 앱 밖에서 옮겨도 내용으로 찾기
 sha2 = "0.10"
+# 변경 이력: 내용 압축 · 줄 비교
+flate2 = "1"
+similar = "2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # 두 번째 실행 때 창을 앞으로(X 서버 시각을 붙인 present) — tauri 가 쓰는 것과 같은 판

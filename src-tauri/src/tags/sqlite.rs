@@ -30,13 +30,8 @@ impl SqliteTags {
         let mut fresh = !path.exists();
         let conn = match db::open(path, prepare) {
             Err(e) if db::is_broken(&e) => {
-                let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
                 eprintln!("[letsview] 태그 DB 가 깨져 옆으로 치우고 사본에서 되살린다: {e}");
-                for f in db::files(path).iter().filter(|f| f.exists()) {
-                    let mut to = f.clone().into_os_string();
-                    to.push(format!(".broken-{at}"));
-                    std::fs::rename(f, to).map_err(|e| e.to_string())?;
-                }
+                db::set_aside(path).map_err(|e| e.to_string())?;
                 fresh = true;
                 db::open(path, prepare)
             }

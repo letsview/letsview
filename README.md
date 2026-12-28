@@ -20,6 +20,7 @@ If you keep reports, notes and generated HTML pages in a few folders, LetsView g
 - **Live updates** — folders are watched; open documents reload when they change.
 - **Several document folders**, exclude patterns, size limits and list order — all in a Settings tab that applies changes immediately.
 - **Tags** — tag documents, PDFs and images (Ctrl+Shift+G or right-click), then filter with `#tag` in the search box or by clicking a tag in the list or below the document title. Files are not modified. Tags written in Markdown front matter (`tags:`) or HTML `<meta name="keywords">` are shown too. Tags follow a file renamed or moved outside the app as long as its content is unchanged. They live in this PC's data folder (`tags.sqlite3`, with a copy in `tags.json`); for folders with WebDAV sync on, tags are also merged with your other PCs through `.letsview-tags.json` on the server — for each tag, the most recent change wins.
+- **Version history** — past versions of Markdown and HTML documents are kept on this PC, including changes made by other programs and by sync; compare line by line and restore (`history.sqlite3`, never synced, can be turned off).
 - **Open with** any installed app that fits the document (detected on Linux), the default browser or the file manager.
 - **Export as PDF** — Markdown, HTML and images to A4 PDF (Ctrl+P, File menu or right-click in a document), with the same look as the viewer including Mermaid, math and code highlighting. Pick the layout when exporting — **Fit to paper** (re-laid out to A4 width, long code lines wrap) or **As on screen** (one long page at the current screen width with no page breaks and the same text size; the last choice is remembered). Linux only for now.
 - **File actions** — right-click a document in the list to open, edit, copy its path, rename (F2), move it to the Trash (Delete) or create a new document next to it.
@@ -99,6 +100,7 @@ The default document folder is your Documents folder (on Linux the XDG user fold
 | Ctrl+Shift+N | New document — choose name and place first |
 | F2 | Rename · name and place for a just-started document |
 | Ctrl+R · F5 | Reload document · rescan list |
+| Ctrl+Shift+H | Version history |
 | Alt+Enter | File info (size, modified time, character count…) |
 | Ctrl+Shift+O / E / B | Open folder · last used app · browser |
 | Ctrl+= / Ctrl+- / Ctrl+0 | Zoom in / out / reset |

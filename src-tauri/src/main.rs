@@ -3,6 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod db;
+mod history;
 mod index;
 mod mdpage;
 mod pdfexport;
@@ -76,6 +77,15 @@ fn shared_tags() -> &'static tags::Tags {
     TAGS.get_or_init(|| tags::Tags::open(&data_dir()))
 }
 
+/// 앱이 쓰는 변경 이력 하나 — 시험은 메모리에 둔다
+fn shared_history() -> &'static history::History {
+    static HISTORY: OnceLock<history::History> = OnceLock::new();
+    #[cfg(test)]
+    return HISTORY.get_or_init(history::History::in_memory);
+    #[cfg(not(test))]
+    HISTORY.get_or_init(|| history::History::open(&data_dir().join("history.sqlite3")))
+}
+
 /// 앱이 쓰는 색인 하나 — 데이터 폴더의 index.sqlite3. 시험은 사용자 색인을 건드리지 않게 메모리에 둔다
 fn shared_index() -> &'static Index {
     static INDEX: OnceLock<Index> = OnceLock::new();
@@ -109,6 +119,8 @@ struct Config {
     tab_size: u32,
     /// 편집 중 입력이 멈추고 1.5 s 뒤 자동 저장
     autosave: bool,
+    /// Markdown·HTML 의 변경 이력을 남긴다(history 모듈). 끄면 새로 남기지 않고, 남긴 것은 그대로 둔다
+    history: bool,
     /// 외부 프로그램 — {path} 가 있으면 그 자리에, 없으면 맨 뒤에 경로를 붙인다
     /// '다른 앱으로 열기' 의 사용자 지정 명령. 비면 메뉴에 없다
     open_cmd: String,
@@ -157,6 +169,7 @@ impl Default for Config {
             editor_font_size: 13,
             tab_size: 2,
             autosave: false,
+            history: true,
             open_cmd: String::new(),
             browser_cmd: String::new(), // 비면 OS 기본 앱(platform::launch)
             folder_cmd: String::new(),
@@ -1256,8 +1269,10 @@ fn read_text(path: String) -> Result<String, String> {
 /// 저장. base_mtime 은 편집을 시작할 때의 수정시각 — 그 사이 디스크에서 바뀌었으면 force 없이 거부("CONFLICT").
 /// 반환: 저장 뒤 수정시각.
 #[tauri::command]
-fn write_text(path: String, text: String, base_mtime: u64, force: bool, app: tauri::AppHandle) -> Result<u64, String> {
+fn write_text(path: String, text: String, base_mtime: u64, force: bool, auto: Option<bool>, app: tauri::AppHandle) -> Result<u64, String> {
+    note_history(Path::new(&path), "external"); // 덮기 전 내용 — 이미 남긴 그대로면 읽지 않는다
     let (p, m) = write_text_file(&path, &text, base_mtime, force)?;
+    note_history(&p, if auto == Some(true) { "auto" } else { "app" });
     // 플러그인 이벤트(구독한 실행 중 플러그인에만, 기다리지 않음)
     if let (Some(h), Some(kind)) = (app.try_state::<plugin::Host>(), p.file_name().and_then(|n| doc_kind(&n.to_string_lossy()))) {
         let _ = h.emit_event("doc.saved", &serde_json::json!({"path": p, "kind": kind}));
@@ -1272,15 +1287,126 @@ fn write_text_file(path: &str, text: &str, base_mtime: u64, force: bool) -> Resu
     if !force && p.exists() && mtime_of(&p) != base_mtime {
         return Err("CONFLICT".into());
     }
-    // 같은 폴더의 임시 파일에 쓰고 이름을 바꿔, 쓰다 끊겨도 원본이 반쯤 깨지지 않게 한다
-    let tmp = p.with_file_name(format!(".{}.letsview-tmp", p.file_name().unwrap().to_string_lossy()));
-    fs::write(&tmp, text.as_bytes()).map_err(|e| e.to_string())?;
-    fs::rename(&tmp, &p).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        e.to_string()
-    })?;
+    replace_file(&p, text.as_bytes())?;
     let m = mtime_of(&p);
     Ok((p, m))
+}
+
+/// 같은 폴더의 임시 파일에 쓰고 이름을 바꿔, 쓰다 끊겨도 원본이 반쯤 깨지지 않게 한다
+fn replace_file(p: &Path, data: &[u8]) -> Result<(), String> {
+    let tmp = p.with_file_name(format!(".{}.letsview-tmp", p.file_name().unwrap().to_string_lossy()));
+    fs::write(&tmp, data).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, p).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        e.to_string()
+    })
+}
+
+// ── 변경 이력 ────────────────────────────────────────────────────────────
+// 앱의 저장·동기화는 쓰기 앞뒤로 바로 남기고, 처음 본 문서와 밖에서 바뀐 문서는 배경 스레드(start_history)가 남긴다
+
+/// 지금 내용을 남긴다(Markdown·HTML 만). 이력은 거드는 것이라 실패는 알리기만 한다
+fn note_history(p: &Path, source: &str) {
+    let kind = p.file_name().and_then(|n| doc_kind(&n.to_string_lossy()));
+    if !matches!(kind, Some("md" | "html")) || !p.is_file() {
+        return;
+    }
+    let c = cfg();
+    if !c.history {
+        return;
+    }
+    let roots = active_roots(&c);
+    if let Err(e) = shared_history().note(p, source, |q| roots.iter().any(|(_, r)| Path::new(q).starts_with(r))) {
+        eprintln!("[letsview] 이력 남기기 실패({}): {e}", p.display());
+    }
+}
+
+static HISTORY_TX: OnceLock<Mutex<mpsc::Sender<Option<Vec<String>>>>> = OnceLock::new();
+
+/// 배경에서 남기게 한다. None = 문서 폴더 전체(바뀐 것만 읽는다)
+fn queue_history(paths: Option<Vec<String>>) {
+    if let Some(tx) = HISTORY_TX.get() {
+        let _ = tx.lock().unwrap_or_else(|e| e.into_inner()).send(paths);
+    }
+}
+
+fn start_history() {
+    let (tx, rx) = mpsc::channel::<Option<Vec<String>>>();
+    let _ = HISTORY_TX.set(Mutex::new(tx));
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(3)); // 첫 화면이 먼저
+        queue_history(None);
+        while let Ok(paths) = rx.recv() {
+            if !cfg().history {
+                continue;
+            }
+            // 목록에 드는 문서만(제외 패턴·크기 상한을 같이 따른다)
+            let docs: Vec<Doc> = match paths {
+                None => scan(),
+                Some(p) => docs_at(p).into_iter().filter_map(|d| d.doc).collect(),
+            };
+            for d in &docs {
+                note_history(Path::new(&d.path), "external");
+            }
+            if let Err(e) = shared_history().trim() {
+                eprintln!("[letsview] 이력 정리 실패: {e}");
+            }
+        }
+    });
+}
+
+#[derive(Serialize)]
+struct HistoryView {
+    /// 설정에서 켜 두었는가
+    on: bool,
+    /// 너무 커서 남기지 않는 문서
+    too_big: bool,
+    /// 최근 것이 앞. 켜 두었으면 맨 앞이 지금 내용
+    revs: Vec<history::Rev>,
+}
+
+#[tauri::command(async)]
+fn history_list(path: String) -> Result<HistoryView, String> {
+    let p = in_reports(&path)?;
+    note_history(&p, "external");
+    let too_big = fs::metadata(&p).map(|m| m.len() > history::MAX_DOC).unwrap_or(false);
+    Ok(HistoryView { on: cfg().history, too_big, revs: shared_history().list(&path)? })
+}
+
+/// 기록 id 에서 to(다른 기록, 없으면 지금 파일)로 바뀐 줄
+#[tauri::command(async)]
+fn history_diff(path: String, id: Option<i64>, to: Option<i64>) -> Result<history::Diff, String> {
+    let p = in_reports(&path)?;
+    let of = |id: i64| shared_history().data(&path, id);
+    let old = id.map(of).transpose()?.unwrap_or_default();
+    let new = match to {
+        Some(t) => of(t)?,
+        None => fs::read(&p).map_err(|e| e.to_string())?,
+    };
+    Ok(history::diff(&old, &new))
+}
+
+/// 기록 id 의 내용으로 되돌린다. 지금 내용도 먼저 남기므로 되돌린 것을 다시 되돌릴 수 있다
+#[tauri::command(async)]
+fn history_restore(path: String, id: i64) -> Result<(), String> {
+    let p = in_reports(&path)?;
+    editable(&p)?;
+    let h = shared_history();
+    let data = h.data(&path, id)?;
+    // 이력을 꺼 두었어도 남긴다. 지금 내용이 정말 남은 것을 보고서만 덮는다
+    h.note(&p, "external", |_| false)?;
+    let now = fs::read(&p).map_err(|e| e.to_string())?;
+    if h.list(&path)?.first().map(|r| h.data(&path, r.id)).transpose()? != Some(now) {
+        return Err("지금 내용을 이력에 남기지 못해 되돌리지 않았음".into());
+    }
+    replace_file(&p, &data)?;
+    h.note(&p, "restore", |_| false).map(|_| ())
+}
+
+#[tauri::command(async)]
+fn history_forget(path: String) -> Result<(), String> {
+    in_reports(&path)?;
+    shared_history().forget(&path)
 }
 
 /// 새 문서 만들기 — dir 은 문서 폴더 기준 상대 경로(비우면 맨 위), name 에 확장자가 없으면 kind 로 붙인다.
@@ -1440,6 +1566,9 @@ fn set_config(patch: serde_json::Value, app: tauri::AppHandle) -> Result<Config,
     if cur.roots != next.roots {
         arm_watcher(&app);
     }
+    if list_changed || (next.history && !cur.history) {
+        queue_history(None);
+    }
     if list_changed {
         let _ = app.emit("docs-changed", ());
     }
@@ -1565,11 +1694,13 @@ fn move_doc_to(p: &Path, np: PathBuf) -> Result<String, String> {
     let was_external = is_external(p);
     fs::rename(p, &np).map_err(|e| e.to_string())?;
     shared_tags().moved(&p.to_string_lossy(), &np.to_string_lossy());
+    shared_history().moved(&p.to_string_lossy(), &np.to_string_lossy());
     if move_assets {
         if let Err(e) = fs::rename(&old_assets, &new_assets) {
             // 문서 이름도 되돌린다
             if fs::rename(&np, p).is_ok() {
                 shared_tags().moved(&np.to_string_lossy(), &p.to_string_lossy());
+                shared_history().moved(&np.to_string_lossy(), &p.to_string_lossy());
             }
             return Err(format!("그림 폴더 이름을 바꾸지 못함: {e}"));
         }
@@ -1582,6 +1713,7 @@ fn move_doc_to(p: &Path, np: PathBuf) -> Result<String, String> {
                     let _ = fs::remove_file(&tmp);
                     return Err(format!("그림 폴더는 옮겼으나 문서 속 경로를 고치지 못함: {}", np.display()));
                 }
+                note_history(&np, "app");
             }
         }
     }
@@ -2002,6 +2134,7 @@ fn start_watch_loop(app: tauri::AppHandle, rx: mpsc::Receiver<notify::Result<not
                         serde_json::json!({ "paths": null })
                     };
                     let _ = app.emit("docs-changed", &payload);
+                    queue_history(payload["paths"].as_array().map(|v| v.iter().filter_map(|p| p.as_str().map(String::from)).collect()));
                     if let Some(h) = app.try_state::<plugin::Host>() {
                         let _ = h.emit_event("folder.changed", &payload);
                     }
@@ -2484,6 +2617,7 @@ fn main() {
                     }
                 });
             }
+            start_history();
             start_watch_loop(app.handle().clone(), rx);
             arm_watcher(app.handle());
             Ok(())
@@ -2496,7 +2630,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            list_docs, edit_tags, search, render_md, save_asset, copy_asset, export_file, export_pdf, find_js, render_md_text, open_with, file_info, list_apps, open_with_app, initial_path, platform_info, watch_status,
+            list_docs, edit_tags, search, render_md, save_asset, copy_asset, export_file, export_pdf, find_js, render_md_text, open_with, file_info, history_list, history_diff, history_restore, history_forget, list_apps, open_with_app, initial_path, platform_info, watch_status,
             read_text, write_text, create_doc, discard_blank, move_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, doc_assets, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts, clipboard_text, external_doc, app_info, suggest_name, docs_at, sync_ui_state, md_page,
             plugins_list, plugins_rescan, plugin_set_enabled, plugin_settings_get, plugin_settings_set, plugin_command, plugin_form_action, plugins_emit, classify_paths, plugins_open_dir, plugin_providers, plugin_call, share_bundle, share_send, share_receive_start, share_receive_stop, share_incoming_answer
         ])
@@ -2664,6 +2798,40 @@ mod tests {
         let g = ROOT_TEST.lock().unwrap_or_else(|e| e.into_inner());
         config_lock().write().unwrap().roots = vec![RootEntry { name: "t".into(), path: dunce::canonicalize(p).unwrap(), enabled: true, sync: None }];
         g
+    }
+
+    #[test]
+    fn history_follows_edits_and_restores() {
+        let tmp = std::env::temp_dir().join(format!("letsview-test-history-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        let _g = use_root(&tmp);
+        let p = dunce::canonicalize(&tmp).unwrap().join("a.md");
+        let path = p.to_string_lossy().into_owned();
+        fs::write(&p, "처음\n").unwrap();
+        note_history(&p, "external");
+        for t in ["둘째 판\n", "셋째 판이다\n"] {
+            write_text_file(&path, t, 0, true).unwrap();
+            note_history(&p, "app");
+        }
+        let v = history_list(path.clone()).unwrap();
+        assert_eq!((v.on, v.revs.len()), (true, 3));
+        let first = v.revs[2].id;
+        let d = history_diff(path.clone(), Some(first), None).unwrap();
+        assert_eq!(d.lines.iter().map(|l| (l.0, l.1.as_str())).collect::<Vec<_>>(), [('-', "처음"), ('+', "셋째 판이다")]);
+        fs::write(&p, "밖에서 고쳐 아직 안 남긴 글\n").unwrap();
+        history_restore(path.clone(), first).unwrap();
+        assert_eq!(fs::read_to_string(&p).unwrap(), "처음\n");
+        let v = history_list(path.clone()).unwrap();
+        assert_eq!(v.revs.iter().map(|r| r.source.as_str()).collect::<Vec<_>>(), ["restore", "external", "app", "app", "first"]);
+        history_restore(path.clone(), v.revs[1].id).unwrap();
+        assert_eq!(fs::read_to_string(&p).unwrap(), "밖에서 고쳐 아직 안 남긴 글\n", "되돌린 것을 다시 되돌림");
+        // 너무 커서 못 남기는 내용은 덮지 않는다
+        fs::write(&p, vec![b'x'; history::MAX_DOC as usize + 1]).unwrap();
+        assert!(history_restore(path.clone(), first).is_err());
+        assert_eq!(fs::metadata(&p).unwrap().len(), history::MAX_DOC + 1);
+        assert!(history_list("/etc/hostname".into()).is_err(), "문서 폴더 밖");
+        let _ = fs::remove_dir_all(&tmp);
     }
 
     #[test]

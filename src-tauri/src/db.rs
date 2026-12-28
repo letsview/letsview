@@ -1,4 +1,4 @@
-//! SQLite 공통 — 여러 스레드·앱이 한 파일을 함께 쓸 때의 열기·잠금 규칙. 색인(index/sqlite)과 태그(tags/sqlite)가 쓴다.
+//! SQLite 공통 — 여러 스레드·앱이 한 파일을 함께 쓸 때의 열기·잠금 규칙. 색인(index)·태그(tags)·이력(history)의 sqlite 가 쓴다.
 
 use rusqlite::{Connection, ErrorCode, Transaction, TransactionBehavior};
 use std::ffi::OsString;
@@ -47,6 +47,17 @@ pub fn files(path: &Path) -> [PathBuf; 3] {
         p.push(ext);
         p.into()
     })
+}
+
+/// 깨진 DB 를 옆(.broken-<때>)으로 치운다 — 지우지 않는다
+pub fn set_aside(path: &Path) -> std::io::Result<()> {
+    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    for f in files(path).iter().filter(|f| f.exists()) {
+        let mut to = f.clone().into_os_string();
+        to.push(format!(".broken-{at}"));
+        std::fs::rename(f, to)?;
+    }
+    Ok(())
 }
 
 /// 문서 본문·태그가 들어 있으므로 본인만 읽게(-wal·-shm 은 SQLite 가 이 권한을 따른다)

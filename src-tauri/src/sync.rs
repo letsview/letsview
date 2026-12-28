@@ -444,11 +444,14 @@ pub fn run(
                 }
                 Action::Download(rel) => {
                     let data = dav.get(rel)?;
+                    crate::note_history(&lpath(rel), "external"); // 덮기 전 내용
                     write_atomic(&lpath(rel), &data)?;
+                    crate::note_history(&lpath(rel), "sync");
                     record_local(rel, remote[rel].etag.clone(), &mut base);
                     rep.downloaded.push(rel.clone());
                 }
                 Action::DeleteLocal(rel) => {
+                    crate::note_history(&lpath(rel), "external");
                     trash::delete(lpath(rel)).map_err(|e| format!("휴지통으로 옮기지 못함: {e}"))?;
                     base.remove(rel);
                     rep.deleted_local.push(rel.clone());
@@ -631,6 +634,10 @@ mod tests {
         assert_eq!((r.uploaded.clone(), r.downloaded.clone()), (vec!["a.md".to_string()], vec!["b.md".to_string()]));
         assert_eq!(dav.get("a.md").unwrap(), "# a 고침".as_bytes());
         assert_eq!(fs::read_to_string(root.join("b.md")).unwrap(), "# b server edit");
+        let b = root.join("b.md").to_string_lossy().into_owned();
+        let h = crate::shared_history();
+        let revs = h.list(&b).unwrap();
+        assert_eq!((revs.len(), revs[0].source.as_str(), h.data(&b, revs[1].id).unwrap()), (2, "sync", b"# b".to_vec()), "덮기 전 내용이 이력에");
         // 4. 양쪽 수정 → 충돌: 둘 다 남는다(서버 판은 사본, 로컬 판이 원래 이름)
         bump(&root.join("a.md"), "# a mine");
         dav.put("a.md", b"# a theirs").unwrap();

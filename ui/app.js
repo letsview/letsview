@@ -197,7 +197,9 @@ function showInfo(d) {
     $("fi-note").hidden = !note;
   };
   let open = true;
-  const done = () => { open = false; dlg.close(); $("fi-ok").onclick = $("fi-copy").onclick = dlg.oncancel = null; };
+  const done = () => { open = false; dlg.close(); $("fi-ok").onclick = $("fi-copy").onclick = $("fi-hist").onclick = dlg.oncancel = null; };
+  $("fi-hist").hidden = !hasHistory(d);
+  $("fi-hist").onclick = () => { done(); showHistory(d); };
   $("fi-ok").onclick = dlg.oncancel = done;
   $("fi-copy").onclick = () => copyText(d.path, tx("경로 복사됨"));
   draw();
@@ -209,6 +211,84 @@ function showInfo(d) {
     im.onload = () => { if (im.naturalWidth) dims = `${im.naturalWidth} × ${im.naturalHeight}`; if (open) draw(); };
     im.src = LVPath.url(d.path);
   }
+}
+// 변경 이력 창 — 왼쪽에서 고른 기록을 지금(또는 바로 전 기록)과 견주어 보고 되돌린다
+const HIST_SRC = { first: "처음 기록", app: "저장", auto: "자동 저장", external: "다른 프로그램", sync: "동기화", restore: "되돌림" };
+const hasHistory = (d) => d && (d.kind === "md" || d.kind === "html");
+let histMode = null; // 비교 방식 단추(LVControls.segmented)
+async function showHistory(d) {
+  if (!hasHistory(d)) return toast(tx("변경 이력은 Markdown·HTML 문서에만 남습니다"));
+  const dlg = $("dlg-history"), list = $("hi-list");
+  let revs = [], sel = -1, mode = "now", asked = 0, live = true;
+  const fail = (e) => { $("hi-err").textContent = tMsg(String(e)); };
+  const when = (s) => new Date(s * 1000).toLocaleString(I18N.locale(), { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const drawDiff = async () => {
+    const r = revs[sel], n = ++asked, box = $("hi-diff");
+    const dirty = !!tabOf(d.path)?.dirty;
+    $("hi-restore").disabled = !r || sel === 0 || dirty;
+    $("hi-restore").title = dirty ? tx("저장하지 않은 내용이 있습니다 — 먼저 저장하세요") : "";
+    $("hi-legend").textContent = !r ? "" : mode === "now" ? tx("초록 = 그 뒤에 더한 줄 · 빨강 = 그 뒤에 없앤 줄") : tx("초록 = 이때 더한 줄 · 빨강 = 이때 없앤 줄");
+    if (!r) return void (box.innerHTML = "");
+    let v;
+    try {
+      v = mode === "now" ? await invoke("history_diff", { path: d.path, id: r.id, to: null })
+        : await invoke("history_diff", { path: d.path, id: revs[sel + 1]?.id ?? null, to: r.id });
+    } catch (e) { if (n === asked) fail(e); return; }
+    if (n !== asked || !live) return; // 그 사이 다른 기록을 골랐다
+    const cls = { "+": "p", "-": "m", "@": "g", " ": "" };
+    box.innerHTML = v.lines.map(([c, s]) => `<div class="${cls[c]}">${c === "@" ? "" : esc(c + " " + s)}</div>`).join("") + (v.cut ? `<div class="none">${esc(tx("너무 길어 여기까지만 보입니다"))}</div>` : "")
+      || `<div class="none">${esc(tx(mode === "now" && sel === 0 ? "지금 내용입니다 — 왼쪽에서 지난 기록을 고르세요" : "다른 줄이 없습니다"))}</div>`;
+    box.scrollTop = 0;
+  };
+  const pick = (i) => {
+    if (i < 0 || i >= revs.length) return;
+    sel = i;
+    list.querySelectorAll(".hr").forEach((e, j) => e.classList.toggle("sel", j === sel));
+    list.children[sel]?.scrollIntoView({ block: "nearest" });
+    drawDiff();
+  };
+  const read = async () => {
+    let v;
+    try { v = await invoke("history_list", { path: d.path }); } catch (e) { return fail(e); }
+    if (!live) return;
+    revs = v.revs;
+    $("hi-doc").textContent = [LVPath.base(d.path), !v.on ? tx("이력 남기기가 꺼져 있습니다(설정 › 편집)") : v.too_big ? tx("5 MB 가 넘는 문서는 이력을 남기지 않습니다") : ""].filter(Boolean).join(" — ");
+    list.innerHTML = revs.map((r, i) => `<div class="hr">${esc(when(r.at))}<small>${i === 0 && v.on && !v.too_big ? esc(tx("지금")) + " · " : ""}${esc(tx(HIST_SRC[r.source] || r.source))}${r.delta ? ` · <b class="${r.delta > 0 ? "p" : "m"}">${esc(tx("{n}자", { n: (r.delta > 0 ? "+" : "−") + Math.abs(r.delta).toLocaleString() }))}</b>` : ""}</small></div>`).join("");
+    $("hi-forget").disabled = !revs.length;
+    sel = -1;
+    if (revs.length) pick(Math.min(1, revs.length - 1));
+    else { drawDiff(); $("hi-diff").innerHTML = `<div class="none">${esc(tx("남긴 이력이 없습니다"))}</div>`; }
+  };
+  const done = () => { live = false; dlg.close(); for (const id of ["hi-ok", "hi-restore", "hi-forget"]) $(id).onclick = null; list.onclick = list.onkeydown = dlg.oncancel = null; };
+  list.onclick = (e) => { const r = e.target.closest(".hr"); if (r) pick([...list.children].indexOf(r)); };
+  list.onkeydown = (e) => { const s = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (s) { e.preventDefault(); pick(sel + s); } };
+  histMode ||= LVControls.segmented($("hi-mode"), (v) => histMode.pick(v));
+  histMode.pick = (v) => { mode = v; histMode.set(v); drawDiff(); };
+  histMode.set("now", { animate: false });
+  $("hi-ok").onclick = dlg.oncancel = done;
+  $("hi-restore").onclick = async () => {
+    const r = revs[sel];
+    if (!r || !(await ask(tx("'{name}' 을(를) {t} 의 내용으로 되돌릴까요? 지금 내용도 이력에 남으므로 다시 돌아올 수 있습니다.", { name: LVPath.base(d.path), t: when(r.at) }), tx("이 내용으로 되돌리기"), tx("변경 이력")))) return;
+    const t = tabOf(d.path);
+    if (t?.dirty) return fail(tx("저장하지 않은 내용이 있습니다 — 먼저 저장하세요"));
+    try { await invoke("history_restore", { path: d.path, id: r.id }); } catch (e) { return fail(e); }
+    // 열린 탭은 바로 다시 읽는다 — 수정 시각이 초 단위라 같은 초에 바뀌면 그대로인 줄 안다
+    if (t) { t.doc = { ...t.doc, mtime: -1 }; if (t.mode === "edit") t.base = -1; }
+    await reloadPaths([d.path]);
+    toast(tx("되돌렸습니다"));
+    await read();
+  };
+  $("hi-forget").onclick = async () => {
+    if (!(await ask(tx("'{name}' 의 지난 내용을 모두 지울까요? 문서는 그대로이고, 지운 이력은 되살릴 수 없습니다.", { name: LVPath.base(d.path) }), tx("지우기"), tx("변경 이력")))) return;
+    try { await invoke("history_forget", { path: d.path }); } catch (e) { return fail(e); }
+    await read();
+  };
+  $("hi-err").textContent = "";
+  list.innerHTML = $("hi-diff").innerHTML = $("hi-legend").textContent = "";
+  $("hi-doc").textContent = LVPath.base(d.path);
+  dlg.showModal();
+  list.focus();
+  await read();
 }
 // 문서 머리 아래 태그 줄 — 열린 문서의 태그. 누르면 목록을 거르고, 끝의 단추로 고친다. 태그가 없으면 줄을 숨긴다
 function renderDocTags() {
@@ -1015,7 +1095,7 @@ async function save(t = activeTab(), auto = false) {
   perfMark(auto ? "autosave" : "save");
   if (!t || !TABS.includes(t)) t = activeTab(); // 탭이 아닌 값(클릭 이벤트 등)이 오면 지금 탭
   if (!t || t.mode !== "edit") return;
-  const args = { path: t.path, text: t.ed.ta.value, baseMtime: t.base, force: false };
+  const args = { path: t.path, text: t.ed.ta.value, baseMtime: t.base, force: false, auto };
   try {
     t.base = await invoke("write_text", args);
   } catch (e) {
@@ -1186,6 +1266,7 @@ const FIELDS = [
     { k: "editor_font_size", t: "num", l: "글꼴 크기 (px)", min: 9, max: 32 },
     { k: "tab_size", t: "num", l: "탭 크기 (칸)", h: "Tab 키로 넣는 공백 수", min: 1, max: 8 },
     { k: "autosave", t: "bool", l: "자동 저장", h: "입력이 멈추고 1.5 초 뒤 저장. 디스크에서 바뀐 파일은 확인을 받는다" },
+    { k: "history", t: "bool", l: "변경 이력 남기기", h: "Markdown·HTML 문서의 지난 내용을 이 PC 에 남겨 비교하고 되돌린다(문서마다 최대 50개, 오래된 것은 하루에 하나). 끄면 새로 남기지 않는다" },
   ]],
   ["외부 프로그램", [
     { k: "open_cmd", t: "text", l: "사용자 지정 명령", h: "'다른 앱으로 열기' 에 더할 명령. 비우면 안 보인다. {path} 자리에 경로, 없으면 맨 뒤. 공백 든 경로는 따옴표로 묶는다" },
@@ -2032,6 +2113,7 @@ function listMenuItems(d) {
     cmdItem("bm_toggle", { label: isBm(d.path) ? tx("책갈피 떼기") : tx("책갈피 달기"), run: () => toggleBm(d.path) }),
     cmdItem("tags_edit", { run: () => editTags(d) }),
     cmdItem("file_info", { run: () => showInfo(d) }),
+    cmdItem("file_history", { run: () => showHistory(d), hidden: !hasHistory(d) }),
     "-",
     { label: tx("경로 복사"), run: () => copyText(d.path, tx("경로 복사됨")) },
     { label: tx("파일 이름 복사"), run: () => copyText(name, tx("파일 이름 복사됨")) },
@@ -2309,6 +2391,7 @@ function tabMenuItems(t) {
     { label: tx("파일 이름 복사"), run: () => copyText(name, tx("파일 이름 복사됨")), disabled: !doc },
     { label: tx("목록에서 보기"), run: () => revealInList(t), disabled: !live },
     cmdItem("file_info", { run: () => showInfo(t.doc), disabled: !live }),
+    cmdItem("file_history", { run: () => showHistory(t.doc), disabled: !live, hidden: !hasHistory(t.doc) }),
     "-",
     { label: tx("담긴 폴더 열기"), run: () => openWith("folder", t), disabled: !live },
     { label: tx("다른 앱으로 열기"), disabled: !live, children: () => openWithItems(t, false) },
@@ -2586,6 +2669,7 @@ function docMenuItems(t, fr, d) {
     cmdItem("export_pdf", { run: () => exportPdf(t), disabled: !canPdf(t) }),
     cmdItem("copy_path", { label: tx("경로 복사"), run: () => copyText(t.path, tx("경로 복사됨")) }),
     cmdItem("file_info", { run: () => showInfo(t.doc), disabled: !live }),
+    cmdItem("file_history", { run: () => showHistory(t.doc), disabled: !live, hidden: !hasHistory(t.doc) }),
     cmdItem("open_folder", { run: () => openWith("folder", t), disabled: !live }),
     { label: tx("다른 앱으로 열기"), disabled: !live, children: () => openWithItems(t, true) },
     "-",
@@ -2811,6 +2895,7 @@ cmd("toggle_edit", { label: "편집 / 보기 전환", accel: "Ctrl+E", run: () =
 cmd("rename_cur", { label: "이름 바꾸기…", accel: "F2", needsDoc: true, run: async () => { const t = docTab(); if (!t) return; if (t.dirty) await save(t, true); if (!t.dirty) renameDoc(t.doc); } });
 cmd("move_cur", { label: "이름·위치 정하기…", run: () => docTab() && !docTab().doc.external && openPlaceDlg(docTab().doc), needsDoc: true });
 cmd("file_info", { label: "파일 정보…", accel: "Alt+Enter", run: () => { const t = docTab(); if (t && !t.gone) showInfo(t.doc); }, needsDoc: true });
+cmd("file_history", { label: "변경 이력…", accel: "Ctrl+Shift+H", run: () => { const t = docTab(); if (t && !t.gone) showHistory(t.doc); }, needsDoc: true, hidden: () => !!docTab() && !hasHistory(docTab().doc) });
 cmd("tags_edit", { label: "태그 달기 / 떼기…", accel: "Ctrl+Shift+G", run: () => docTab() && editTags(docTab().doc), needsDoc: true });
 cmd("tags_find", { label: "태그로 찾기…", run: () => palOpen("tag") });
 cmd("bm_toggle", { label: "책갈피 달기 / 떼기", accel: "Ctrl+D", run: () => labsBm() && docTab() && toggleBm(docTab().path), hidden: noBm, needsDoc: true });
@@ -2951,7 +3036,7 @@ const MENUS = [
   ["파일", ["new_doc", "new_doc_at", "open_file", "save", "export_pdf", "share", "-", "settings", "reload", "sync_now", "-", "close_tab", "close_others", "close_all", "reopen_tab", "-", "quit"]],
   ["편집", ["find", "find_in_doc", "find_next", "find_prev", "-", "copy_path"]],
   ["보기", ["palette", "-", "toggle_side", "-", "tab_list", "next_tab", "prev_tab", "-", "zoom_in", "zoom_out", "zoom_reset"]],
-  ["문서", ["toggle_edit", "rename_cur", "move_cur", "file_info", "-", "tags_edit", "tags_find", "-", "bm_toggle", "bm_open", "-", "open_folder", { label: "다른 앱으로 열기", children: () => openWithItems(activeTab(), true) }, "-", "reload_tab"]],
+  ["문서", ["toggle_edit", "rename_cur", "move_cur", "file_info", "file_history", "-", "tags_edit", "tags_find", "-", "bm_toggle", "bm_open", "-", "open_folder", { label: "다른 앱으로 열기", children: () => openWithItems(activeTab(), true) }, "-", "reload_tab"]],
   ["도구", () => pcToolIds()], // 플러그인 명령 — 없으면 메뉴바에서 빠진다
   ["도움말", ["shortcuts", "about"]],
 ];
