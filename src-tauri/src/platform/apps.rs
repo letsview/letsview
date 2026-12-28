@@ -1,13 +1,13 @@
 //! 설치된 앱 찾기 — '다른 앱으로 열기' 메뉴.
 //!
-//! 리눅스는 GIO 로 .desktop 등록 정보를 읽는다. 다른 OS 는 찾지 않는다(None) — 화면은 '시스템 기본 앱' 하나만 보인다.
+//! 리눅스는 GIO 로 .desktop 등록 정보를, Windows 는 탐색기의 '연결 프로그램' 목록을 읽는다(win.rs). 그 밖의 OS 는 찾지 않는다(None) — 화면은 '시스템 기본 앱' 하나만 보인다.
 
 use serde::Serialize;
 use std::path::Path;
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct App {
-    /// .desktop 이름
+    /// 리눅스는 .desktop 이름, Windows 는 실행 파일 경로(스토어 앱은 앱 이름표)
     pub id: String,
     pub name: String,
     /// 그림(data 주소). 못 찾으면 없음
@@ -21,7 +21,12 @@ pub struct App {
 pub fn list(app: &tauri::AppHandle, path: &Path, extra: Vec<String>, all: bool) -> Option<Vec<App>> {
     #[cfg(target_os = "linux")]
     return linux::list(app, path, extra, all);
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        let _ = app;
+        win::list(path, extra, all)
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         let _ = (app, path, extra, all);
         None
@@ -32,32 +37,40 @@ pub fn list(app: &tauri::AppHandle, path: &Path, extra: Vec<String>, all: bool) 
 pub fn launch(app: &tauri::AppHandle, id: &str, path: &Path) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     return linux::launch(app, id, path);
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        let (id, path) = (id.to_string(), path.to_path_buf());
+        on_main(app, move || win::launch(&id, &path)).unwrap_or_else(|| Err("앱을 여는 데 너무 오래 걸림".into()))
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         let _ = (app, id, path);
         Err("이 OS 에서는 앱을 골라 열 수 없음".into())
     }
 }
 
+#[cfg(windows)]
+mod win;
+
+/// 주 스레드에서 돌린다 — GTK·GIO 와 Windows 셸은 창이 있는 주 스레드를 바란다
+#[cfg(any(target_os = "linux", windows))]
+fn on_main<T: Send + 'static>(app: &tauri::AppHandle, f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.run_on_main_thread(move || {
+        let _ = tx.send(f());
+    })
+    .ok()?;
+    rx.recv_timeout(std::time::Duration::from_secs(if cfg!(windows) { 30 } else { 5 })).ok()
+}
+
 #[cfg(target_os = "linux")]
 mod linux {
-    use super::App;
+    use super::{on_main, App};
     use base64::Engine;
     use gtk::gio::{self, prelude::*, DesktopAppInfo};
     use gtk::prelude::IconThemeExt;
     use std::collections::HashSet;
     use std::path::{Path, PathBuf};
-    use std::time::Duration;
-
-    /// GTK·GIO 는 주 스레드에서
-    fn on_main<T: Send + 'static>(app: &tauri::AppHandle, f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
-        let (tx, rx) = std::sync::mpsc::channel();
-        app.run_on_main_thread(move || {
-            let _ = tx.send(f());
-        })
-        .ok()?;
-        rx.recv_timeout(Duration::from_secs(5)).ok()
-    }
 
     pub fn list(app: &tauri::AppHandle, path: &Path, extra: Vec<String>, all: bool) -> Option<Vec<App>> {
         let path = path.to_path_buf();

@@ -49,3 +49,8 @@ gdkx11 = "0.18"
 webkit2gtk = "2.0.2"
 # PDF 내보내기: 그리기가 끝났는지 묻는 스크립트 결과(true/false) 읽기 — webkit2gtk 가 쓰는 것과 같은 판
 javascriptcore-rs = "1.1.2"
+
+[target.'cfg(windows)'.dependencies]
+# 설치된 앱 찾기·골라 열기(platform::apps) — tauri 가 쓰는 것과 같은 판. png 는 앱 아이콘을 화면에 넘길 때
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
+png = "0.18"

@@ -2292,6 +2292,7 @@ dependencies = [
  "lopdf",
  "notify",
  "open",
+ "png",
  "pulldown-cmark",
  "quick-xml 0.36.2",
  "rusqlite",
@@ -2309,6 +2310,7 @@ dependencies = [
  "urlencoding",
  "walkdir",
  "webkit2gtk",
+ "windows",
 ]
 
 [[package]]

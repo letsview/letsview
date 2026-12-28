@@ -28,7 +28,7 @@ LetsView 가 OS·외부 프로그램에 닿는 곳을 한 계층으로 모은 �
 | 데이터 폴더 | `$XDG_DATA_HOME/letsview`(기본 `~/.local/share/letsview`) | 설정 폴더와 같음 | `%LOCALAPPDATA%\letsview` |
 | 홈 | `HOME` | `HOME` | `USERPROFILE` → `HOMEDRIVE`+`HOMEPATH` |
 | 기본 앱으로 열기 | `open` 크레이트(xdg-open·gio 등) | `open` | ShellExecute |
-| 설치된 앱 찾기·골라 열기 | GIO(`.desktop` 등록 정보) | 미지원(시스템 기본 앱만) | 미지원(시스템 기본 앱만) |
+| 설치된 앱 찾기·골라 열기 | GIO(`.desktop` 등록 정보) | 미지원(시스템 기본 앱만) | `SHAssocEnumHandlers`(탐색기의 '연결 프로그램', 글이면 `.txt` 의 앱도) |
 | 파일 관리자에서 보이기 | 담긴 폴더 열기 | `open -R`(파일 선택) | `explorer /select,"…"`(파일 선택) |
 | 프로그램 찾기 | PATH | PATH | PATH + PATHEXT(.cmd·.bat 포함) |
 | 글꼴 목록 | fontdb(fontconfig 설정의 폴더) | fontdb(시스템·사용자 글꼴 폴더) | fontdb(시스템·사용자 글꼴 폴더) |
