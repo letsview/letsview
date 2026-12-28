@@ -2,11 +2,15 @@
 // 목록(제목·종류·수정일)·본문 전체 검색·미리보기·폴더/VS Code/브라우저로 열기·폴더 변화 실시간 반영.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod index;
 mod mdpage;
 mod pdfexport;
 mod platform;
 mod plugin;
 mod sync;
+#[cfg(not(test))]
+use index::SqliteStore;
+use index::{Entry, Index, Stamp};
 use notify::{RecursiveMode, Watcher};
 use platform::paths::pct_decode;
 use serde::Serialize;
@@ -30,6 +34,9 @@ struct Doc {
     title: String,
     mtime: u64,
     size: u64,
+    /// 색인이 '그대로인가' 를 보는 값(화면에는 안 보낸다)
+    #[serde(skip)]
+    stamp: Stamp,
     /// 형식별 덧붙임 정보(PDF 쪽수 등). 없으면 빈 문자열
     info: String,
     /// 문서 폴더 밖에서 직접 연 파일(목록에는 안 들어간다)
@@ -47,9 +54,14 @@ struct Hit {
     page: Option<u32>,
 }
 
-/// 본문 검색 색인: 경로 → (수정시각, 소문자 평문). 수정시각이 같으면 다시 읽지 않는다.
-#[derive(Default)]
-struct Index(Mutex<HashMap<String, (u64, String)>>);
+/// 앱이 쓰는 색인 하나 — 데이터 폴더의 index.sqlite3. 시험은 사용자 색인을 건드리지 않게 메모리에 둔다
+fn shared_index() -> &'static Index {
+    static INDEX: OnceLock<Index> = OnceLock::new();
+    #[cfg(test)]
+    return INDEX.get_or_init(Index::in_memory);
+    #[cfg(not(test))]
+    INDEX.get_or_init(|| Index::new(SqliteStore::open(&data_dir().join("index.sqlite3"))))
+}
 
 // ── 설정 ────────────────────────────────────────────────────────────────────
 // 설정 파일: platform::paths::config_dir()/config.json (리눅스 ~/.config/letsview). 빠진 키는 기본값으로 채운다.
@@ -470,31 +482,19 @@ fn doc_kind(name: &str) -> Option<&'static str> {
 
 const KINDS: [&str; 4] = ["html", "md", "pdf", "image"];
 
-/// PDF 정보(제목·쪽수) — lopdf 로 읽어 (경로, 수정시각)으로 기억한다. 없으면 None.
-static PDF_INFO: OnceLock<Mutex<HashMap<String, (u64, Option<String>, Option<u32>)>>> = OnceLock::new();
-
-fn pdf_info(path: &Path, mtime: u64) -> (Option<String>, Option<u32>) {
-    let key = path.to_string_lossy().into_owned();
-    let cache = PDF_INFO.get_or_init(Default::default);
-    if let Some((m, t, n)) = cache.lock().unwrap().get(&key) {
-        if *m == mtime {
-            return (t.clone(), *n);
-        }
-    }
+/// PDF 정보(제목·쪽수) — lopdf 로 읽는다. 없으면 None. 목록은 색인에 기억한 값을 쓴다(scan)
+fn pdf_info(path: &Path) -> (Option<String>, Option<u32>) {
     // lopdf 의 메타데이터 읽기 — 문서 전체가 아니라 트레일러·Info·쪽 트리만 읽는다. 암호·손상 등으로 못 읽으면 제목·쪽수 없이
-    let (title, pages) = match lopdf::Document::load_metadata(path) {
+    match lopdf::Document::load_metadata(path) {
         Ok(m) => (m.title.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()), (m.page_count > 0).then_some(m.page_count)),
         Err(_) => (None, None),
-    };
-    cache.lock().unwrap().insert(key, (mtime, title.clone(), pages));
-    (title, pages)
+    }
 }
 
-/// PDF 본문(검색 색인용) — pdftotext 가 없으면 빈 문자열(제목·경로로만 걸린다)
-fn pdf_text(path: &Path) -> String {
+/// PDF 본문(검색 색인용) — pdftotext 가 없으면 None(제목·경로로만 걸린다)
+fn pdf_text(path: &Path) -> Option<String> {
     platform::tools::capture(platform::tools::Tool::PdfToText, [std::ffi::OsStr::new("-q"), "-enc".as_ref(), "UTF-8".as_ref(), path.as_os_str(), "-".as_ref()])
         .map(|o| String::from_utf8_lossy(&o).into_owned())
-        .unwrap_or_default()
 }
 
 fn head(path: &Path, n: usize) -> String {
@@ -616,7 +616,25 @@ fn html_to_text(html: &str) -> String {
 }
 
 /// 문서 폴더 안 파일 하나 → 목록 항목. 형식·제외 이름·그림 폴더·크기 제한을 넘지 못하면 None(목록에 안 넣는다)
+/// 목록 항목 하나 — 제목까지 파일에서 읽는다
 fn doc_entry(path: &Path, root_name: &str, root: &Path, conf: &Config, max_size: u64) -> Option<Doc> {
+    let mut d = doc_stat(path, root_name, root, conf, max_size)?;
+    (d.title, d.info) = title_of(&d);
+    Some(d)
+}
+
+fn title_of(d: &Doc) -> (String, String) {
+    let p = Path::new(&d.path);
+    title_info(p, &d.kind, &p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
+}
+
+fn stamp_of(meta: &fs::Metadata) -> Stamp {
+    let mtime = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_nanos() as i64).unwrap_or(0);
+    Stamp { mtime, size: meta.len() as i64 }
+}
+
+/// 목록 항목에서 제목·덧붙임 정보만 빈 것 — 파일 내용은 읽지 않는다
+fn doc_stat(path: &Path, root_name: &str, root: &Path, conf: &Config, max_size: u64) -> Option<Doc> {
     let name = path.file_name()?.to_string_lossy().to_string();
     let kind = doc_kind(&name)?;
     if !conf.formats.iter().any(|f| f == kind) || excluded(&name, conf) || (kind == "image" && in_assets_dir(path)) {
@@ -627,17 +645,17 @@ fn doc_entry(path: &Path, root_name: &str, root: &Path, conf: &Config, max_size:
     if meta.len() > limit {
         return None;
     }
-    let mtime = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
-    let (title, info) = title_info(path, kind, mtime, &name);
+    let stamp = stamp_of(&meta);
     Some(Doc {
         path: path.to_string_lossy().into_owned(),
         root: root_name.to_string(),
         rel: platform::paths::rel_slash(path.strip_prefix(root).unwrap_or(path)),
         kind: kind.into(),
-        title,
-        mtime,
+        title: String::new(),
+        mtime: (stamp.mtime / 1_000_000_000) as u64,
         size: meta.len(),
-        info,
+        stamp,
+        info: String::new(),
         external: false,
         auto: is_auto_name(&name),
     })
@@ -676,42 +694,74 @@ fn docs_at(paths: Vec<String>) -> Vec<DocAt> {
 }
 
 fn scan() -> Vec<Doc> {
+    scan_with(shared_index())
+}
+
+/// 문서 폴더를 훑는다. 제목은 색인에서 얻고, 새 문서·바뀐 문서만 파일을 읽는다
+fn scan_with(index: &Index) -> Vec<Doc> {
     let conf = cfg();
     let max_size = conf.max_size_mb * 1024 * 1024;
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new(); // 폴더가 겹쳐도 한 번만
+    let mut walked = Vec::new(); // 끝까지 훑은 폴더 — 여기서 안 보인 문서만 '없어졌다' 고 본다
     for (root_name, root) in active_roots(&conf) {
+        let mut whole = true;
         let walker = WalkDir::new(&root)
             .follow_links(false)
             .into_iter()
             .filter_entry(|e| !(e.file_type().is_dir() && e.depth() > 0 && excluded(&e.file_name().to_string_lossy(), &conf)));
-        for e in walker.flatten() {
+        for e in walker {
+            let Ok(e) = e else {
+                whole = false;
+                continue;
+            };
             if !e.file_type().is_file() || seen.contains(e.path()) {
                 continue;
             }
-            if let Some(d) = doc_entry(e.path(), &root_name, &root, &conf, max_size) {
+            if let Some(d) = doc_stat(e.path(), &root_name, &root, &conf, max_size) {
                 seen.insert(e.path().to_path_buf());
                 out.push(d);
             }
         }
+        if whole {
+            walked.push(root);
+        }
+    }
+    let mut known = index.metas();
+    let mut fresh = Vec::new();
+    for (i, d) in out.iter_mut().enumerate() {
+        match known.remove(&d.path) {
+            Some(m) if m.stamp == d.stamp => (d.title, d.info) = (m.title, m.info),
+            _ => {
+                (d.title, d.info) = title_of(d);
+                fresh.push(i);
+            }
+        }
+    }
+    // 남은 것 = 목록에 없는 문서. 꺼 두었거나 지금 못 읽는 폴더(빠진 외장 디스크 등)의 것은 남겨 두고,
+    // 끝까지 훑은 폴더에서 없어졌거나 설정에서 뺀 폴더의 것만 지운다
+    let configured: Vec<PathBuf> = conf.roots.iter().map(|r| dunce::canonicalize(&r.path).unwrap_or_else(|_| r.path.clone())).collect();
+    let gone: Vec<&str> = known
+        .keys()
+        .map(String::as_str)
+        .filter(|p| walked.iter().any(|w| Path::new(p).starts_with(w)) || !configured.iter().any(|r| Path::new(p).starts_with(r)))
+        .collect();
+    if !fresh.is_empty() || !gone.is_empty() {
+        let changed: Vec<Entry> = fresh.iter().map(|&i| &out[i]).map(|d| Entry { path: &d.path, stamp: d.stamp, title: &d.title, info: &d.info }).collect();
+        index.update(&changed, &gone);
     }
     out.sort_by(|a, b| b.mtime.cmp(&a.mtime));
-    // PDF 정보 캐시에서 목록에 없는 항목(지운·옮긴 PDF)을 뺀다 — 안 빼면 앱이 켜져 있는 동안 계속 쌓인다
-    if let Some(cache) = PDF_INFO.get() {
-        let live: std::collections::HashSet<&str> = out.iter().filter(|d| d.kind == "pdf").map(|d| d.path.as_str()).collect();
-        cache.lock().unwrap().retain(|k, _| live.contains(k.as_str()));
-    }
     out
 }
 
 /// 문서 제목과 덧붙임 정보(PDF 쪽수) — 제목이 없으면 파일 이름
-fn title_info(path: &Path, kind: &str, mtime: u64, name: &str) -> (String, String) {
+fn title_info(path: &Path, kind: &str, name: &str) -> (String, String) {
     let mut info = String::new();
     let title = match kind {
         "html" => html_title(&head(path, 64 * 1024)),
         "md" => md_title(&head(path, 64 * 1024)),
         "pdf" => {
-            let (t, n) = pdf_info(path, mtime);
+            let (t, n) = pdf_info(path);
             if let Some(n) = n {
                 info = format!("{n}쪽");
             }
@@ -759,10 +809,10 @@ fn external_doc(path: String) -> Result<Doc, String> {
         externals().insert(real.clone());
     }
     let mtime = mtime_of(&real);
-    let (title, info) = title_info(&real, kind, mtime, &name);
+    let (title, info) = title_info(&real, kind, &name);
     let p = real.to_string_lossy().into_owned();
     let rel = platform::paths::display(&real);
-    Ok(Doc { path: p, root: String::new(), rel, kind: kind.into(), title, mtime, size: meta.len(), info, external: !inside, auto: inside && is_auto_name(&name) })
+    Ok(Doc { path: p, root: String::new(), rel, kind: kind.into(), title, mtime, size: meta.len(), stamp: stamp_of(&meta), info, external: !inside, auto: inside && is_auto_name(&name) })
 }
 
 
@@ -942,9 +992,9 @@ fn list_docs() -> Vec<Doc> {
 
 /// 본문 전체 검색 — 공백으로 나눈 낱말이 모두 들어 있는 문서. 색인은 수정된 문서만 다시 읽는다.
 #[tauri::command(async)]
-fn search(query: String, index: State<'_, Index>) -> Vec<Hit> {
+fn search(query: String) -> Vec<Hit> {
     let t0 = Instant::now();
-    let hits = search_inner(&query, &index);
+    let hits = search_inner(&query, shared_index());
     eprintln!("[letsview] search '{query}' → {}개 {:?}", hits.len(), t0.elapsed());
     hits
 }
@@ -954,39 +1004,53 @@ fn search_inner(query: &str, index: &Index) -> Vec<Hit> {
     if words.is_empty() {
         return vec![];
     }
-    let docs = scan();
-    let mut idx = index.0.lock().unwrap();
-    idx.retain(|k, _| docs.iter().any(|d| &d.path == k));
-    let mut hits = Vec::new();
-    for d in &docs {
-        let fresh = idx.get(&d.path).map(|(m, _)| *m == d.mtime).unwrap_or(false);
-        if !fresh {
-            let text = match d.kind.as_str() {
-                "html" => html_to_text(&fs::read_to_string(&d.path).unwrap_or_default()),
-                "md" => fs::read_to_string(&d.path).unwrap_or_default(),
-                "pdf" => pdf_text(Path::new(&d.path)),
-                _ => String::new(), // 이미지는 본문 없음(제목·경로로만)
-            };
-            idx.insert(d.path.clone(), (d.mtime, text.to_lowercase()));
+    let docs = scan_with(index);
+    let kinds: HashMap<&str, &str> = docs.iter().map(|d| (d.path.as_str(), d.kind.as_str())).collect();
+    // 이미지는 본문 없음(제목·경로로만)
+    index.refresh_bodies(docs.iter().filter(|d| d.kind != "image").map(|d| (d.path.as_str(), d.stamp)), |p| body_text(p, kinds[p]));
+    let mut hits: HashMap<String, Hit> = HashMap::new();
+    let ok = index.search(&words, |path, text| {
+        if let Some(kind) = kinds.get(path) {
+            hits.insert(path.to_string(), hit_of(path, kind, text, &words[0]));
         }
-        let text = &idx[&d.path].1;
-        if !words.iter().all(|w| text.contains(w.as_str())) {
-            continue;
+    });
+    if !ok {
+        // 색인을 못 쓰면 문서를 직접 읽는다 — 느리지만 결과는 같다
+        hits.clear();
+        for d in &docs {
+            let text = body_text(&d.path, &d.kind).unwrap_or_default().to_lowercase();
+            if words.iter().all(|w| text.contains(w.as_str())) {
+                hits.insert(d.path.clone(), hit_of(&d.path, &d.kind, &text, &words[0]));
+            }
         }
-        let count = text.matches(words[0].as_str()).count();
-        let pos = text.find(words[0].as_str()).unwrap_or(0);
-        let mut a = pos.saturating_sub(60);
-        while !text.is_char_boundary(a) {
-            a -= 1;
-        }
-        let mut b = (pos + words[0].len() + 100).min(text.len());
-        while !text.is_char_boundary(b) {
-            b += 1;
-        }
-        let page = (d.kind == "pdf").then(|| text[..pos].matches('\u{c}').count() as u32 + 1);
-        hits.push(Hit { path: d.path.clone(), count, snippet: text[a..b].replace('\u{c}', " "), page });
     }
-    hits
+    docs.iter().filter_map(|d| hits.remove(&d.path)).collect()
+}
+
+/// 검색할 글(평문). 읽지 못하면 None
+fn body_text(path: &str, kind: &str) -> Option<String> {
+    match kind {
+        "html" => fs::read_to_string(path).ok().map(|t| html_to_text(&t)),
+        "md" => fs::read_to_string(path).ok(),
+        "pdf" => pdf_text(Path::new(path)),
+        _ => None,
+    }
+}
+
+/// 검색 결과 한 건 — 첫 낱말의 횟수와 첫 자리 앞뒤 글. text 는 소문자 본문(word 가 들어 있다)
+fn hit_of(path: &str, kind: &str, text: &str, word: &str) -> Hit {
+    let count = text.matches(word).count();
+    let pos = text.find(word).unwrap_or(0);
+    let mut a = pos.saturating_sub(60);
+    while !text.is_char_boundary(a) {
+        a -= 1;
+    }
+    let mut b = (pos + word.len() + 100).min(text.len());
+    while !text.is_char_boundary(b) {
+        b += 1;
+    }
+    let page = (kind == "pdf").then(|| text[..pos].matches('\u{c}').count() as u32 + 1);
+    Hit { path: path.to_string(), count, snippet: text[a..b].replace('\u{c}', " "), page }
 }
 
 fn md_to_html(text: &str) -> String {
@@ -1287,9 +1351,9 @@ fn get_config() -> ConfigView {
 }
 
 /// 설정 바꾸기 — 바꾼 키만 받아 검증·저장하고 바로 적용한다.
-/// 문서 폴더·제외 패턴·최대 크기가 바뀌면 색인을 비우고 목록을 다시 읽게 한다(폴더면 감시도 옮긴다).
+/// 문서 폴더·제외 패턴·최대 크기가 바뀌면 목록을 다시 읽게 한다(폴더면 감시도 옮긴다).
 #[tauri::command]
-fn set_config(patch: serde_json::Value, app: tauri::AppHandle, index: State<Index>) -> Result<Config, String> {
+fn set_config(patch: serde_json::Value, app: tauri::AppHandle) -> Result<Config, String> {
     let cur = cfg();
     let next = apply_patch(&cur, &patch)?;
     let path = config_path();
@@ -1311,9 +1375,6 @@ fn set_config(patch: serde_json::Value, app: tauri::AppHandle, index: State<Inde
         || cur.max_size_mb != next.max_size_mb
         || cur.formats != next.formats
         || cur.max_pdf_mb != next.max_pdf_mb;
-    if list_changed {
-        index.0.lock().unwrap().clear();
-    }
     if cur.roots != next.roots {
         arm_watcher(&app);
     }
@@ -2263,7 +2324,6 @@ fn main() {
                 )
                 .build(),
         )
-        .manage(Index::default())
         .manage(Watch { tx: Mutex::new(tx), current: Mutex::new(None) })
         .manage(WatchState::default())
         .manage(Zoom(Mutex::new(1.0)))
@@ -2346,9 +2406,9 @@ mod tests {
         // 실제 PDF 가 있으면 제목·쪽수·본문을 뽑아 본다(없으면 건너뜀)
         let pdf = home().join("Downloads/AGL HMI Framework_arch_0_9_2.pdf");
         if pdf.exists() {
-            let (_, n) = pdf_info(&pdf, 1);
+            let (_, n) = pdf_info(&pdf);
             assert_eq!(n, Some(104));
-            assert!(pdf_text(&pdf).contains("HMI Framework"));
+            assert!(pdf_text(&pdf).unwrap().contains("HMI Framework"));
         }
         let c = test_config();
         assert!(apply_patch(&c, &serde_json::json!({"formats": []})).is_err());
@@ -2729,7 +2789,7 @@ mod tests {
         let mut titles: Vec<&str> = docs.iter().map(|d| d.title.as_str()).collect();
         titles.sort();
         assert_eq!(titles, ["둘째 노트", "첫 보고서"], "숨김 폴더·모르는 형식은 빠진다");
-        let idx = Index::default();
+        let idx = Index::in_memory();
         let hit = |q: &str| {
             let mut v: Vec<String> = search_inner(q, &idx).into_iter().map(|h| Path::new(&h.path).file_name().unwrap().to_string_lossy().into_owned()).collect();
             v.sort();
@@ -2740,5 +2800,137 @@ mod tests {
         assert_eq!(hit("markdown html"), ["a.html"]);
         assert!(hit("없는낱말").is_empty());
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    /// 색인 없이 문서를 모두 읽어 훑은 결과 — 색인 검색이 이것과 같아야 한다
+    fn full_scan(texts: &[(String, String, String)], query: &str) -> Vec<(String, usize, String, Option<u32>)> {
+        let words: Vec<String> = query.to_lowercase().split_whitespace().map(String::from).collect();
+        texts
+            .iter()
+            .filter(|(_, _, t)| !words.is_empty() && words.iter().all(|w| t.contains(w.as_str())))
+            .map(|(p, k, t)| hit_of(p, k, t, &words[0]))
+            .map(|h| (h.path, h.count, h.snippet, h.page))
+            .collect()
+    }
+    fn all_texts() -> Vec<(String, String, String)> {
+        let conf = cfg();
+        let mut docs: Vec<Doc> = scan_with(&Index::in_memory());
+        for d in &mut docs {
+            let again = doc_for_path(Path::new(&d.path), &conf).unwrap();
+            assert_eq!((&d.title, &d.info), (&again.title, &again.info));
+        }
+        docs.into_iter().map(|d| { let t = body_text(&d.path, &d.kind).unwrap_or_default().to_lowercase(); (d.path, d.kind, t) }).collect()
+    }
+    /// 본문에서 고루 뽑은 검색어(1~8 글자 조각, 두 조각 함께) — 난수 대신 고정 순서라 실패하면 그대로 재현된다
+    fn sample_queries(texts: &[(String, String, String)], n: usize) -> Vec<String> {
+        let mut x = 0x2545_f491_4f6c_dd1du64;
+        let mut next = |m: usize| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; (x % m.max(1) as u64) as usize };
+        let full: Vec<Vec<char>> = texts.iter().filter(|t| !t.2.is_empty()).take(400).map(|t| t.2.chars().take(200_000).collect()).collect();
+        let mut out = vec!["산책".into(), "the".into(), "a".into(), "없는낱말zz".into(), "  ".into()];
+        while !full.is_empty() && out.len() < n {
+            let mut piece = || { let t = &full[next(full.len())]; let a = next(t.len()); t[a..(a + 1 + next(8)).min(t.len())].iter().collect::<String>() };
+            let q = if out.len() % 3 == 0 { format!("{} {}", piece(), piece()) } else { piece() };
+            out.push(q);
+        }
+        out
+    }
+    fn hits(q: &str, i: &Index) -> Vec<(String, usize, String, Option<u32>)> {
+        search_inner(q, i).into_iter().map(|h| (h.path, h.count, h.snippet, h.page)).collect()
+    }
+
+    #[test]
+    fn index_search_equals_full_scan_and_follows_changes() {
+        let tmp = std::env::temp_dir().join(format!("letsview-index-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("sub")).unwrap();
+        for i in 0..40 {
+            fs::write(tmp.join(format!("sub/{i}.md")), format!("# 문서 {i}\n봄날 산책 {} ver_{i} (#{}) İ ẞ 0.{i} 😀\n", ["독서", "여행", "요리"][i % 3], 1000 + i)).unwrap();
+        }
+        fs::write(tmp.join("p.html"), "<title>쪽</title><script>숨은글</script><p>산책 &amp; 독서</p>").unwrap();
+        fs::write(tmp.join("bad.md"), [0x23, 0x20, 0xff, 0xfe]).unwrap(); // UTF-8 아님
+        fs::write(tmp.join("산책.png"), b"x").unwrap();
+        let _g = use_root(&tmp);
+        let idx = Index::in_memory();
+        let same = |what: &str| {
+            let texts = all_texts();
+            for q in sample_queries(&texts, 150) {
+                assert_eq!(hits(&q, &idx), full_scan(&texts, &q), "{what}: {q:?}");
+            }
+        };
+        same("처음");
+        fs::write(tmp.join("sub/3.md"), "# 바뀐 제목\n새 본문 등산").unwrap();
+        fs::remove_file(tmp.join("sub/4.md")).unwrap();
+        fs::rename(tmp.join("sub/5.md"), tmp.join("옮김.md")).unwrap();
+        same("바꾸고·지우고·옮긴 뒤");
+        assert!(scan_with(&idx).iter().any(|d| d.title == "바뀐 제목"));
+        assert!(!idx.metas().keys().any(|p| p.ends_with("4.md") && !p.ends_with("14.md") && !p.ends_with("24.md") && !p.ends_with("34.md")), "지운 문서는 색인에서도");
+        // 못 읽는 폴더(빠진 디스크)·꺼 둔 폴더의 색인은 남기고, 설정에서 뺀 폴더의 것은 지운다
+        let n = idx.metas().len();
+        config_lock().write().unwrap().roots[0].enabled = false;
+        assert!(scan_with(&idx).is_empty() && hits("산책", &idx).is_empty(), "꺼 두면 안 걸린다");
+        assert_eq!(idx.metas().len(), n);
+        config_lock().write().unwrap().roots.clear();
+        scan_with(&idx);
+        assert!(idx.metas().is_empty());
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn broken_store_falls_back_to_reading_files() {
+        let tmp = std::env::temp_dir().join(format!("letsview-broken-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        fs::write(tmp.join("a.md"), "# 첫 문서\n봄날 산책").unwrap();
+        fs::write(tmp.join("b.html"), "<title>둘째</title><p>산책 독서</p>").unwrap();
+        let _g = use_root(&tmp);
+        let store = index::tests::FakeStore::default();
+        let idx = Index::new(store.clone());
+        let titles = |i: &Index| { let mut v: Vec<String> = scan_with(i).into_iter().map(|d| d.title).collect(); v.sort(); v };
+        let (list, found) = (titles(&idx), hits("산책", &idx));
+        assert_eq!((list.len(), found.len()), (2, 2));
+        store.broken.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(titles(&idx), list, "저장소가 고장 나도 목록은 같다");
+        assert_eq!(hits("산책", &idx), found, "검색도 같다");
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    /// 실제 문서 폴더로 대조·시간 재기(읽기만 한다):
+    /// LETSVIEW_BENCH_DIR=~/reports cargo test --release index_bench -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn index_bench() {
+        let dir = PathBuf::from(std::env::var("LETSVIEW_BENCH_DIR").expect("LETSVIEW_BENCH_DIR"));
+        let _g = use_root(&dir);
+        let db = std::env::temp_dir().join(format!("letsview-bench-{}.sqlite3", std::process::id()));
+        let conf = cfg();
+        let ms = |t: Instant| t.elapsed().as_secs_f64() * 1e3;
+        let texts = all_texts(); // 파일을 한 번 읽어 두어 모두 같은 조건(OS 캐시에 있음)으로 잰다
+        let old_scan = || scan_with(&Index::in_memory()).len();
+        let t = Instant::now(); let n = old_scan(); let old_list = ms(t);
+        let t = Instant::now(); let _ = all_texts_only(&conf); let old_first = ms(t);
+        let idx = Index::new(index::SqliteStore::open(&db));
+        let t = Instant::now(); scan_with(&idx); let new_list0 = ms(t);
+        let t = Instant::now(); hits("산책", &idx); let build = ms(t);
+        drop(idx);
+        let t = Instant::now(); let idx = Index::new(index::SqliteStore::open(&db)); let open = ms(t);
+        let t = Instant::now(); scan_with(&idx); let new_list = ms(t);
+        let t = Instant::now(); hits("산책", &idx); let new_first = ms(t);
+        println!("문서 {n}개, 본문 {:.1} MB, DB {:.1} MB", texts.iter().map(|t| t.2.len()).sum::<usize>() as f64 / 1e6, fs::metadata(&db).unwrap().len() as f64 / 1e6);
+        println!("목록: 제목 매번 읽기 {old_list:.0} ms | 색인 첫 회 {new_list0:.0} ms, 이후 {new_list:.0} ms (열기 {open:.1} ms)");
+        println!("앱 켠 뒤 첫 검색: 전부 읽기 {old_first:.0} ms | 색인 {new_first:.0} ms (색인 처음 만들 때 {build:.0} ms)");
+        for q in ["산책", "the", "e", "없는낱말zz", "산책 독서 요리"] {
+            let t = Instant::now(); let a = hits(q, &idx); let new = ms(t);
+            let t = Instant::now(); let _ = old_scan(); let b = full_scan(&texts, q); let old = ms(t);
+            assert_eq!(a, b, "{q}");
+            println!("검색 {q:<14} {:>5}건: 옛 방식 {old:.0} ms | 색인 {new:.0} ms", a.len());
+        }
+        let qs = sample_queries(&texts, 300);
+        for q in &qs { assert_eq!(hits(q, &idx), full_scan(&texts, q), "{q:?}"); }
+        println!("대조 {}개 검색어 모두 같음", qs.len());
+        drop(idx);
+        for e in ["", "-wal", "-shm"] { let _ = fs::remove_file(format!("{}{e}", db.display())); }
+    }
+    fn all_texts_only(conf: &Config) -> usize {
+        scan_with(&Index::in_memory()).iter().filter(|d| conf.formats.contains(&d.kind)).filter_map(|d| body_text(&d.path, &d.kind)).map(|t| t.to_lowercase().len()).sum()
     }
 }

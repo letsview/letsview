@@ -144,7 +144,7 @@ ui/              front end (plain HTML/CSS/JS ES modules, no bundler)
   path.js        paths and document URLs · webview.js webview engine quirks
   util.js        small shared helpers ($, invoke, esc, toast, …)
   i18n.js        translations (Korean source text → English)
-src-tauri/       Rust back end (scanning, search index, file watching, rdoc:// protocol)
+src-tauri/       Rust back end (scanning, search index (index/, SQLite — index.sqlite3 in the data folder, safe to delete), file watching, rdoc:// protocol)
 install.sh       build and per-user install
 ```
 

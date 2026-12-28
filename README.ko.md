@@ -147,7 +147,7 @@ ui/              화면(빌드 도구 없는 HTML/CSS/JS, ES 모듈)
   path.js        경로·문서 주소 · webview.js 웹뷰 엔진 특성
   util.js        공용 도구($·invoke·esc·toast 등)
   i18n.js        번역(한국어 원문 → 영어)
-src-tauri/       Rust 백엔드(폴더 훑기·검색 색인·파일 감시·rdoc:// 프로토콜)
+src-tauri/       Rust 백엔드(폴더 훑기·검색 색인(index/, SQLite — 데이터 폴더의 index.sqlite3, 지워도 다시 만든다)·파일 감시·rdoc:// 프로토콜)
 install.sh       빌드·사용자 계정 설치
 ```
 
