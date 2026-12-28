@@ -164,6 +164,24 @@ function toggleTagFilter(name) {
   if ($("side").hidden) toggleSide();
   onQuery();
 }
+// 문서 머리 아래 태그 줄 — 열린 문서의 태그. 누르면 목록을 거르고, 끝의 단추로 고친다. 태그가 없으면 줄을 숨긴다
+function renderDocTags() {
+  const el = $("doctags"), t = docTab();
+  const d = t && !t.gone ? DOCS.find((x) => x.path === t.path) || t.doc : null;
+  const tags = d ? tagsOf(d) : [];
+  el.hidden = !tags.length;
+  const qt = qTags(), own = new Set((d?.tags || []).map((x) => x.toLowerCase()));
+  const html = tags.map((x) => {
+    const k = x.toLowerCase(), doc = !own.has(k);
+    return `<span class="tg${qt.includes(k) ? " on" : ""}${doc ? " doc" : ""}" data-tag="${esc(x)}" title="${esc(doc ? tx("문서에 적힌 태그 — 누르면 목록 거르기") : tx("이 태그로 거르기"))}">#${esc(x)}</span>`;
+  }).join("") + (d && !d.external ? `<button class="bare ib sm" id="dt-edit" title="${esc(cmdTip("태그 달기 / 떼기…", "tags_edit"))}"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13l.6-2.8L10.8 3 13 5.2 5.8 12.4z"/></svg></button>` : "");
+  if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; } // 그대로면 다시 그리지 않는다
+}
+$("doctags").addEventListener("click", (e) => {
+  const tg = e.target.closest(".tg");
+  if (tg) return toggleTagFilter(tg.dataset.tag);
+  if (e.target.closest("#dt-edit") && docTab()) editTags(docTab().doc);
+});
 // 태그 이름 입력 → 배열(쉼표·공백으로 나눔). 다듬기·검사는 Rust(tags::clean)
 const splitTags = (s) => s.split(/[\s,]+/).map((t) => t.replace(/^#+/, "")).filter(Boolean);
 // 태그 달기·떼기 창 — 처음과 달라진 것만 보낸다(다른 창에서 단 태그를 덮지 않게)
@@ -273,6 +291,7 @@ function renderListInner() {
   vlLayout();
   vlDraw(true);
   renderStatus();
+  renderDocTags();
 }
 // ── 목록 가상 스크롤 — 보이는 줄(+위아래 여유)만 DOM 에 둔다(문서 5,000개에서 목록 다시 그리기 450~570 ms → 보이는 줄만) ──
 // 줄 = { k: 종류, p?: 문서 경로, html(): 그 줄 HTML }. 높이는 종류마다 일정하다(CSS: 한 줄 말줄임·본문 일치 2줄 고정) —

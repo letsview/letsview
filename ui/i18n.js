@@ -17,7 +17,7 @@ export const I18N = (() => {
     "검색 — 제목·경로·본문 (Ctrl+K)": "Search — title, path, content (Ctrl+K)",
     "전체": "All", "이미지": "Image", "문서 폴더": "Document folder",
     // 태그
-    "태그": "Tags", "태그 달기 / 떼기…": "Edit tags…", "태그로 찾기…": "Find by tag…", "이 태그로 거르기": "Filter by this tag",
+    "태그": "Tags", "태그 달기 / 떼기…": "Edit tags…", "태그로 찾기…": "Find by tag…", "이 태그로 거르기": "Filter by this tag", "문서에 적힌 태그 — 누르면 목록 거르기": "Written in the document — click to filter the list",
     "쉼표나 공백으로 나눠 적습니다": "Separate with commas or spaces", "문서 폴더의 문서에만 태그를 달 수 있습니다": "Only documents in a document folder can be tagged",
     "문서에 적힌 태그: {t} — 문서를 고쳐야 바뀝니다": "Tags written in the document: {t} — edit the document to change them",
     "태그 찾기 — Enter 로 목록 거르기 · 빈 칸에서 Backspace 는 명령 목록": "Find tag — Enter filters the list · Backspace on empty goes to commands",
