@@ -25,6 +25,8 @@ pub struct Meta {
     pub stamp: Stamp,
     pub title: String,
     pub info: String,
+    /// 문서에 적힌 태그
+    pub tags: Vec<String>,
     /// 본문을 색인한 때의 파일 상태(None = 아직)
     pub body: Option<Stamp>,
 }
@@ -35,6 +37,7 @@ pub struct Entry<'a> {
     pub stamp: Stamp,
     pub title: &'a str,
     pub info: &'a str,
+    pub tags: &'a [String],
 }
 
 /// 넣을 본문(소문자). stamp 가 None 이면 '색인했다' 고 적지 않는다 = 다음 실행에서 다시 읽는다
@@ -178,7 +181,7 @@ pub mod tests {
             for e in changed {
                 let old = docs.remove(e.path);
                 let body = old.as_ref().and_then(|o| o.0.body);
-                let meta = Meta { stamp: e.stamp, title: e.title.into(), info: e.info.into(), body };
+                let meta = Meta { stamp: e.stamp, title: e.title.into(), info: e.info.into(), tags: e.tags.to_vec(), body };
                 docs.insert(e.path.into(), (meta, old.map(|o| o.1).unwrap_or_default()));
             }
             for p in gone {
@@ -215,18 +218,18 @@ pub mod tests {
     }
     const S: Stamp = Stamp { mtime: 1, size: 1 };
     fn put(i: &Index, path: &str, stamp: Stamp, text: Option<&str>) {
-        i.update(&[Entry { path, stamp, title: "제목", info: "3쪽" }], &[]);
+        i.update(&[Entry { path, stamp, title: "제목", info: "3쪽", tags: &["태그 하나".into(), "둘".into()] }], &[]);
         i.refresh_bodies([(path, stamp)].into_iter(), |_| text.map(String::from));
     }
 
     #[test]
     fn short_korean_punctuation_and_nul() {
         both(|i| {
-            put(&i, "a", S, Some("봄날 산책 my_module 0.07 m (#1182)"));
+            put(&i, "a", S, Some("봄날 산책 my_module 0.07 m (#1234)"));
             put(&i, "b", S, Some("산 책 \0 뒤쪽 글 100% \"따옴표\" 😀끝"));
             assert_eq!(found(&i, "산책"), ["a"], "두 글자, 띄어 쓴 것은 아님");
             assert_eq!(found(&i, "책"), ["a", "b"], "한 글자");
-            assert_eq!(found(&i, "y_mo #1182 0.07"), ["a"], "구두점·낱말 가운데");
+            assert_eq!(found(&i, "y_mo #1234 0.07"), ["a"], "구두점·낱말 가운데");
             assert_eq!(found(&i, "100% \"따 😀"), ["b"], "NUL 뒤·따옴표·BMP 밖");
             assert!(found(&i, "OR NOT").is_empty());
             assert!(found(&i, &"산책".repeat(500)).is_empty(), "긴 검색어");
@@ -239,6 +242,7 @@ pub mod tests {
             put(&i, "a", S, Some("옛글"));
             let m = &i.metas()["a"];
             assert_eq!((m.stamp, m.title.as_str(), m.info.as_str(), m.body), (S, "제목", "3쪽", Some(S)));
+            assert_eq!(m.tags, ["태그 하나", "둘"]);
             let s2 = Stamp { mtime: 2, size: 1 };
             put(&i, "a", s2, Some("새글"));
             assert!(found(&i, "옛글").is_empty());

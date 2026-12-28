@@ -16,6 +16,12 @@ export const I18N = (() => {
     // 목록·검색
     "검색 — 제목·경로·본문 (Ctrl+K)": "Search — title, path, content (Ctrl+K)",
     "전체": "All", "이미지": "Image", "문서 폴더": "Document folder",
+    // 태그
+    "태그": "Tags", "태그 달기 / 떼기…": "Edit tags…", "태그로 찾기…": "Find by tag…", "이 태그로 거르기": "Filter by this tag",
+    "쉼표나 공백으로 나눠 적습니다": "Separate with commas or spaces", "문서 폴더의 문서에만 태그를 달 수 있습니다": "Only documents in a document folder can be tagged",
+    "문서에 적힌 태그: {t} — 문서를 고쳐야 바뀝니다": "Tags written in the document: {t} — edit the document to change them",
+    "태그 찾기 — Enter 로 목록 거르기 · 빈 칸에서 Backspace 는 명령 목록": "Find tag — Enter filters the list · Backspace on empty goes to commands",
+    "문서 {n}개": "{n} documents", "일치하는 태그가 없습니다": "No matching tags", "태그가 없습니다 — 문서에서 Ctrl+Shift+G 로 단다": "No tags — press Ctrl+Shift+G in a document",
     // 실험실: 책갈피
     // 플러그인
     "플러그인": "Plugins", "본체 밖에서 기능을 더하는 프로그램. 직접 설치한 플러그인은 처음 켤 때 확인을 받는다": "Programs that add features from outside the app. Plugins you install yourself ask for confirmation the first time you turn them on",
@@ -184,6 +190,11 @@ export const I18N = (() => {
   };
   // 백엔드 메시지 틀 — {x} 는 아무 글자
   const MSG_EN = {
+    "태그로 쓸 수 없음: {t}": "Cannot be used as a tag: {t}", "태그를 쓸 수 없음: {e}": "Tags are unavailable: {e}",
+    "태그: {e}": "Tags: {e}", "서버의 태그 파일을 읽을 수 없음: {e}": "Cannot read the tag file on the server: {e}",
+    "서버의 태그 파일이 다른 버전의 LetsView 것": "The tag file on the server belongs to another version of LetsView",
+    "다른 PC 가 태그를 계속 바꾸는 중 — 다음 동기화에서 다시": "Another PC keeps changing tags — will retry at the next sync",
+    "더 새 버전의 LetsView 가 쓰던 태그 DB": "The tag database belongs to a newer version of LetsView",
     "설정 '{k}' 값이 범위를 벗어남: {n}": "Setting '{k}' is out of range: {n}", "설정 '{k}' 값이 너무 김": "Setting '{k}' is too long",
     "설정 '{k}' 값이 형식({t})에 맞지 않음: {v}": "Setting '{k}' has the wrong type ({t}): {v}", "설정 '{k}' 에 없는 선택지: {v}": "Setting '{k}' has no option {v}",
     "설정 '{k}' 은 절대 경로여야 함: {v}": "Setting '{k}' must be an absolute path: {v}", "설정 '{k}' 에 제어 문자가 있음": "Setting '{k}' contains control characters",

@@ -128,8 +128,90 @@ function ask(msg, yes = tx("확인"), title = tx("확인")) {
 }
 
 // ── 목록·검색 ──────────────────────────────────────────────────────────────
-function words() {
-  return $("q").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+// 검색 칸 = 낱말 + #태그. 지금 쓰는 태그와 이름이 같은 `#낱말` 만 태그로 본다 — 나머지(#1234 등)는 본문에서 찾는 글자 그대로
+const qParts = () => $("q").value.trim().split(/\s+/).filter(Boolean);
+const isTagWord = (w) => w.length > 1 && w[0] === "#" && allTags().has(w.slice(1).toLowerCase());
+const rawWords = () => qParts().filter((w) => !isTagWord(w)); // 입력한 그대로(대소문자 유지)
+const words = () => rawWords().map((w) => w.toLowerCase());
+const qTags = () => qParts().filter(isTagWord).map((w) => w.slice(1).toLowerCase());
+
+// ── 태그 — 직접 단 것(d.tags, 태그 DB)과 문서에 적힌 것(d.doc_tags, 읽기만)을 함께 보인다 ──
+function tagsOf(d) {
+  const own = d.tags || [];
+  const keys = new Set(own.map((t) => t.toLowerCase()));
+  return [...own, ...(d.doc_tags || []).filter((t) => !keys.has(t.toLowerCase()))];
+}
+// 목록의 모든 태그: 소문자 이름 → { name, n(문서 수) }. DOCS 가 바뀔 때만 다시 센다
+let TAGS = { docs: null, map: new Map() };
+function allTags() {
+  if (TAGS.docs !== DOCS) {
+    const map = new Map();
+    for (const d of DOCS) for (const t of tagsOf(d)) {
+      const k = t.toLowerCase();
+      if (map.has(k)) map.get(k).n++;
+      else map.set(k, { name: t, n: 1 });
+    }
+    TAGS = { docs: DOCS, map };
+  }
+  return TAGS.map;
+}
+const tagList = () => [...allTags().values()].sort((a, b) => b.n - a.n || koCompare(a.name, b.name)); // 많이 쓰는 것이 앞
+// 검색 칸에 #태그를 넣거나 뺀다
+function toggleTagFilter(name) {
+  const w = "#" + name.toLowerCase();
+  const ps = qParts(), rest = ps.filter((p) => p.toLowerCase() !== w);
+  $("q").value = (rest.length < ps.length ? rest : ["#" + name, ...ps]).join(" ");
+  if ($("side").hidden) toggleSide();
+  onQuery();
+}
+// 태그 이름 입력 → 배열(쉼표·공백으로 나눔). 다듬기·검사는 Rust(tags::clean)
+const splitTags = (s) => s.split(/[\s,]+/).map((t) => t.replace(/^#+/, "")).filter(Boolean);
+// 태그 달기·떼기 창 — 처음과 달라진 것만 보낸다(다른 창에서 단 태그를 덮지 않게)
+function editTags(d) {
+  const inList = DOCS.find((x) => x.path === d.path);
+  if (!inList) return toast(tx("문서 폴더의 문서에만 태그를 달 수 있습니다"));
+  d = inList;
+  const dlg = $("dlg-tags"), inp = $("tg-in"), key = (t) => t.toLowerCase();
+  const before = [...(d.tags || [])];
+  inp.value = before.join(" ") + (before.length ? " " : "");
+  $("tg-doc").textContent = d.title;
+  $("tg-err").textContent = "";
+  $("tg-fixed").hidden = !d.doc_tags?.length;
+  $("tg-fixed").textContent = d.doc_tags?.length ? tx("문서에 적힌 태그: {t} — 문서를 고쳐야 바뀝니다", { t: d.doc_tags.map((t) => "#" + t).join(" ") }) : "";
+  const draw = () => {
+    const on = new Set(splitTags(inp.value).map(key));
+    $("tg-all").innerHTML = tagList().slice(0, 40).map((t) => `<button type="button" class="tg${on.has(key(t.name)) ? " on" : ""}" data-tag="${esc(t.name)}">#${esc(t.name)}</button>`).join("");
+  };
+  const done = () => { dlg.close(); $("tg-ok").onclick = $("tg-no").onclick = $("tg-all").onclick = inp.oninput = inp.onkeydown = dlg.oncancel = null; };
+  const submit = async () => {
+    const now = splitTags(inp.value), nowK = new Set(now.map(key)), beforeK = new Set(before.map(key));
+    const add = now.filter((t) => !beforeK.has(key(t))), remove = before.filter((t) => !nowK.has(key(t)));
+    if (add.length || remove.length) {
+      let nd;
+      try { nd = await invoke("edit_tags", { path: d.path, add, remove }); } catch (e) { $("tg-err").textContent = tMsg(String(e)); return; }
+      DOCS = DOCS.map((x) => (x.path === d.path ? nd : x));
+      const t = tabOf(d.path);
+      if (t) Object.assign(t.doc, { tags: nd.tags, doc_tags: nd.doc_tags });
+    }
+    done();
+    onQuery();
+  };
+  $("tg-all").onclick = (e) => {
+    const b = e.target.closest("[data-tag]");
+    if (!b) return;
+    const now = splitTags(inp.value), rest = now.filter((t) => key(t) !== key(b.dataset.tag));
+    inp.value = [...(rest.length < now.length ? rest : [...now, b.dataset.tag]), ""].join(" ").trimStart();
+    draw();
+    inp.focus();
+  };
+  $("tg-ok").onclick = submit;
+  $("tg-no").onclick = dlg.oncancel = done;
+  inp.oninput = draw;
+  inp.onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(); } };
+  draw();
+  dlg.showModal();
+  inp.focus();
+  inp.setSelectionRange(inp.value.length, inp.value.length);
 }
 function mark(text, ws) {
   let h = esc(text);
@@ -160,9 +242,11 @@ function renderListInner() {
   const ws = words();
   const k = $("kind").value;
   const rf = $("rootf").value;
+  const qt = qTags();
+  const tagHit = (d) => { const ks = tagsOf(d).map((t) => t.toLowerCase()); return qt.every((k) => ks.includes(k)); };
   const metaHit = (d) => ws.every((w) => (d.title + " " + d.root + " " + d.rel).toLowerCase().includes(w));
   const bms = k === "bm" ? new Set(bmList()) : null;
-  ROWS = DOCS.filter((d) => (!k || (bms ? bms.has(d.path) : d.kind === k)) && (!rf || d.root === rf) && (!ws.length || metaHit(d) || (HITS && HITS[d.path])));
+  ROWS = DOCS.filter((d) => (!k || (bms ? bms.has(d.path) : d.kind === k)) && (!rf || d.root === rf) && (!qt.length || tagHit(d)) && (!ws.length || metaHit(d) || (HITS && HITS[d.path])));
   if (ws.length) ROWS.sort((a, b) => (metaHit(b) - metaHit(a)) || ((HITS?.[b.path]?.count || 0) - (HITS?.[a.path]?.count || 0)) || (b.mtime - a.mtime));
   else if (CONF?.sort === "name") ROWS.sort((a, b) => koCompare(a.title, b.title));
   const pending = ws.length && HITS === null ? tx(" · 본문 검색 중…") : "";
@@ -182,10 +266,10 @@ function renderListInner() {
     const cls = (ACTIVE === d.path ? " on" : "") + (open.has(d.path) ? " open" : "") + (depth != null ? " tr" : "");
     const where = depth != null ? mark(LVPath.base(d.rel), ws) : `${multiRoot() ? `<span class="rt">${mark(d.root, ws)}</span> › ` : ""}${mark(d.rel, ws)}`;
     return `<div class="it${cls}" data-p="${esc(d.path)}"${depth != null ? ` style="--d:${depth}"` : ""}><div class="t">${isBm(d.path) ? `<span class="bm" title="${esc(tx("책갈피"))}">★</span>` : ""}${mark(d.title, ws)}</div>
-      <div class="m"><span class="tag ${d.kind}">${KIND_LABEL[d.kind] || d.kind}</span>${esc(day(d.mtime))} · ${where}</div>${snip}</div>`;
+      <div class="m"><span class="tag ${d.kind}">${KIND_LABEL[d.kind] || d.kind}</span>${tagsOf(d).map((t) => `<span class="tg${qt.includes(t.toLowerCase()) ? " on" : ""}" data-tag="${esc(t)}" title="${esc(tx("이 태그로 거르기"))}">#${esc(t)}</span>`).join("")}${esc(day(d.mtime))} · ${where}</div>${snip}</div>`;
   };
   const kindOf = (d) => (HITS && HITS[d.path] ? "its" : "it");
-  VL.rows = tree ? treeRows(ROWS, item, ws.length > 0, kindOf) : ROWS.map((d) => ({ k: kindOf(d), p: d.path, html: () => item(d) }));
+  VL.rows = tree ? treeRows(ROWS, item, ws.length > 0 || qt.length > 0, kindOf) : ROWS.map((d) => ({ k: kindOf(d), p: d.path, html: () => item(d) }));
   vlLayout();
   vlDraw(true);
   renderStatus();
@@ -335,10 +419,11 @@ function onQuery() {
   HITS = words().length ? null : undefined;
   renderList();
   clearTimeout(qTimer);
+  searchSeq++; // 앞서 보낸 검색의 결과는 버린다
   if (!words().length) return;
   qTimer = setTimeout(async () => {
     const seq = ++searchSeq;
-    const res = await invoke("search", { query: $("q").value });
+    const res = await invoke("search", { query: words().join(" ") });
     if (seq !== searchSeq) return;
     HITS = Object.fromEntries(res.map((h) => [h.path, h]));
     renderList();
@@ -1640,7 +1725,7 @@ async function onSyncResult(r, rep, err, manual) {
     if (rep.conflicts.length) toast(tx("동기화 충돌 {n}건 — 서버 판을 '(충돌 …)' 사본으로 남겼습니다", { n: rep.conflicts.length }));
     else if (rep.errors.length) { SYNC.lastErr[r.name] = rep.errors.join("\n"); toast(tx("동기화 중 오류 {n}건", { n: rep.errors.length })); }
     else if (manual) toast(tx("동기화했습니다 — 올림 {u} · 받음 {d} · 지움 {x}", { u: rep.uploaded.length, d: rep.downloaded.length, x: rep.deleted_local.length + rep.deleted_remote.length }));
-    if (rep.downloaded.length + rep.deleted_local.length + rep.conflicts.length) await reload(false);
+    if (rep.downloaded.length + rep.deleted_local.length + rep.conflicts.length || rep.tags) await reload(false); // tags = 다른 PC 에서 바꾼 태그를 받음
     return false;
   }
   const m = String(err);
@@ -1717,7 +1802,7 @@ function renderStatus() {
   for (const d of DOCS) cnt[d.kind] = (cnt[d.kind] || 0) + 1;
   const parts = Object.keys(KIND_LABEL).filter((k) => cnt[k]).map((k) => `${KIND_LABEL[k]} ${cnt[k]}`).join(" · ");
   $("st-docs").textContent = tx("문서 {n}개 ({parts})", { n: DOCS.length, parts }) +
-    (words().length ? tx(" · 검색 결과 {n}", { n: ROWS.length }) : "") + (lastChange ? tx(" · 마지막 변경 {t}", { t: lastChange }) : "");
+    (qParts().length ? tx(" · 검색 결과 {n}", { n: ROWS.length }) : "") + (lastChange ? tx(" · 마지막 변경 {t}", { t: lastChange }) : "");
   const nDirty = TABS.filter((t) => t.dirty).length;
   pushSyncUi();
   renderSync();
@@ -1787,7 +1872,7 @@ async function syncTab(t, d) {
 }
 function afterReload(fromWatch) {
   if (fromWatch) lastChange = new Date().toLocaleTimeString(I18N.locale(), { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-  if (words().length) onQuery();
+  if (qParts().length) onQuery();
   activate(ACTIVE);
 }
 // 전체 다시 읽기 — 시작·설정 변경·감시 묶음이 너무 클 때
@@ -1818,6 +1903,8 @@ async function reloadPaths(paths) {
 
 // ── 이벤트 ─────────────────────────────────────────────────────────────────
 $("list").addEventListener("click", (e) => {
+  const tg = e.target.closest(".tg");
+  if (tg) return toggleTagFilter(tg.dataset.tag);
   const fd = e.target.closest(".fd");
   if (fd) return toggleFolder(fd.dataset.k);
   const it = e.target.closest(".it");
@@ -1878,6 +1965,7 @@ function listMenuItems(d) {
     { label: tx("새 탭으로 열기"), run: () => openFromList(d, false) },
     { label: tx("편집"), run: () => enterEdit(openDoc(d)), disabled: viewOnly(d) },
     cmdItem("bm_toggle", { label: isBm(d.path) ? tx("책갈피 떼기") : tx("책갈피 달기"), run: () => toggleBm(d.path) }),
+    cmdItem("tags_edit", { run: () => editTags(d) }),
     "-",
     { label: tx("경로 복사"), run: () => copyText(d.path, tx("경로 복사됨")) },
     { label: tx("파일 이름 복사"), run: () => copyText(name, tx("파일 이름 복사됨")) },
@@ -2025,7 +2113,7 @@ async function trashDoc(d) {
   if (ci >= 0) CLOSED.splice(ci, 1); // 지운 문서는 '닫은 탭 다시 열기'에서 빼기
   setBm(d.path, false);
   DOCS = await invoke("list_docs");
-  if (words().length) onQuery();
+  if (qParts().length) onQuery();
   activate(ACTIVE);
   toast(warn || tx("휴지통으로 옮겼습니다"));
 }
@@ -2040,7 +2128,7 @@ $("list").addEventListener("keydown", (e) => {
 // 목록에서 열기 — 본문 검색 결과에서 열었으면 그 검색어(첫 낱말)를 문서 안에서 바로 찾아 보여 준다
 function openFromList(d, preview = false) {
   const t = openDoc(d, preview);
-  const first = $("q").value.trim().split(/\s+/)[0]; // 입력한 그대로(대소문자 유지)
+  const first = rawWords()[0]; // 입력한 그대로(대소문자 유지)
   if (!(HITS && HITS[d.path] && first)) return;
   if (d.kind === "pdf") {
     // 내장 PDF 뷰어가 #page= 를 따르면(엔진 특성 pdfPageFragment) 첫 일치 쪽으로 연다. 아니면(WebKitGTK) 쪽 번호만 알려 준다
@@ -2626,6 +2714,8 @@ cmd("zoom_reset", { label: "원래 크기", accel: "Ctrl+0", run: () => doZoom("
 cmd("toggle_edit", { label: "편집 / 보기 전환", accel: "Ctrl+E", run: () => toggleEdit(), needsDoc: true });
 cmd("rename_cur", { label: "이름 바꾸기…", accel: "F2", needsDoc: true, run: async () => { const t = docTab(); if (!t) return; if (t.dirty) await save(t, true); if (!t.dirty) renameDoc(t.doc); } });
 cmd("move_cur", { label: "이름·위치 정하기…", run: () => docTab() && !docTab().doc.external && openPlaceDlg(docTab().doc), needsDoc: true });
+cmd("tags_edit", { label: "태그 달기 / 떼기…", accel: "Ctrl+Shift+G", run: () => docTab() && editTags(docTab().doc), needsDoc: true });
+cmd("tags_find", { label: "태그로 찾기…", run: () => palOpen("tag") });
 cmd("bm_toggle", { label: "책갈피 달기 / 떼기", accel: "Ctrl+D", run: () => labsBm() && docTab() && toggleBm(docTab().path), hidden: noBm, needsDoc: true });
 cmd("bm_open", { label: "책갈피 모아 보기…", accel: "Ctrl+Shift+D", run: () => labsBm() && palOpen("bm"), hidden: noBm });
 cmd("open_folder", { label: "담긴 폴더 열기", accel: "Ctrl+Shift+O", run: () => openWith("folder"), needsDoc: true });
@@ -2762,7 +2852,7 @@ const MENUS = [
   ["파일", ["new_doc", "new_doc_at", "open_file", "save", "export_pdf", "share", "-", "settings", "reload", "sync_now", "-", "close_tab", "close_others", "close_all", "reopen_tab", "-", "quit"]],
   ["편집", ["find", "find_in_doc", "find_next", "find_prev", "-", "copy_path"]],
   ["보기", ["palette", "-", "toggle_side", "-", "tab_list", "next_tab", "prev_tab", "-", "zoom_in", "zoom_out", "zoom_reset"]],
-  ["문서", ["toggle_edit", "rename_cur", "move_cur", "-", "bm_toggle", "bm_open", "-", "open_folder", { label: "다른 앱으로 열기", children: ["open_code", "open_browser"] }, "-", "reload_tab"]],
+  ["문서", ["toggle_edit", "rename_cur", "move_cur", "-", "tags_edit", "tags_find", "-", "bm_toggle", "bm_open", "-", "open_folder", { label: "다른 앱으로 열기", children: ["open_code", "open_browser"] }, "-", "reload_tab"]],
   ["도구", () => pcToolIds()], // 플러그인 명령 — 없으면 메뉴바에서 빠진다
   ["도움말", ["shortcuts", "about"]],
 ];
@@ -2849,6 +2939,7 @@ function palOpen(mode) {
   $("pq").value = "";
   $("pq").placeholder = mode === "doc" ? tx("문서 찾기 — Enter 열기 · 빈 칸에서 Backspace 는 명령 목록")
     : mode === "bm" ? tx("책갈피 찾기 — Enter 열기 · Delete 떼기 · 빈 칸에서 Backspace 는 명령 목록")
+    : mode === "tag" ? tx("태그 찾기 — Enter 로 목록 거르기 · 빈 칸에서 Backspace 는 명령 목록")
     : tx("명령 찾기 — Enter 실행 · Esc 닫기");
   palRender();
   $("pq").focus();
@@ -2864,6 +2955,10 @@ function palRender() {
       .filter((d) => hit(`${d.title} ${d.rel}`.toLowerCase()));
     $("palitems").innerHTML = PAL.rows.map((d, i) => `<div class="tli${i === PAL.sel ? " sel" : ""}" data-i="${i}"><span class="k ${d.kind}"></span><span class="tt">★ ${esc(d.title)}</span>${d.missing ? `<span class="rc">${tx("목록에 없음")}</span>` : ""}<span class="tp">${esc(d.rel)}</span></div>`).join("")
       || `<div class="pnone">${tx(bmList().length ? "일치하는 책갈피가 없습니다" : "책갈피가 없습니다 — 문서에서 Ctrl+D 로 단다")}</div>`;
+  } else if (PAL.mode === "tag") {
+    PAL.rows = tagList().filter((t) => hit("#" + t.name.toLowerCase()));
+    $("palitems").innerHTML = PAL.rows.map((t, i) => `<div class="tli${i === PAL.sel ? " sel" : ""}" data-i="${i}"><span class="tt">#${esc(t.name)}</span><span class="rc">${tx("문서 {n}개", { n: t.n })}</span></div>`).join("")
+      || `<div class="pnone">${tx(allTags().size ? "일치하는 태그가 없습니다" : "태그가 없습니다 — 문서에서 Ctrl+Shift+G 로 단다")}</div>`;
   } else if (PAL.mode === "doc") {
     // 최근 연 바깥 파일(목록에 없는 것)도 — 열린 탭의 정보가 있으면 그것을, 없으면 경로만으로(열 때 다시 확인)
     const inList = new Set(DOCS.map((d) => d.path));
@@ -2890,6 +2985,11 @@ function palRun(i) {
     });
     return;
   }
+  if (PAL.mode === "tag") {
+    palClose();
+    if (!qTags().includes(r.name.toLowerCase())) toggleTagFilter(r.name);
+    return;
+  }
   if (PAL.mode === "doc") {
     palClose();
     if (!r.external) return openDoc(r);
@@ -2900,7 +3000,7 @@ function palRun(i) {
     return;
   }
   palRemember(r.id);
-  if (r.id !== "open_doc") palClose();
+  if (r.id !== "open_doc" && r.id !== "tags_find") palClose();
   setTimeout(() => r.run(), 0); // 팔레트가 닫힌 뒤 — 대화상자·찾기칸이 초점을 받게
 }
 $("pq").addEventListener("input", () => { PAL.sel = 0; palRender(); });
@@ -2912,7 +3012,7 @@ $("pq").addEventListener("keydown", (e) => {
     palRender();
   } else if (e.key === "Enter") { e.preventDefault(); palRun(PAL.sel); }
   else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); palClose(); }
-  else if (e.key === "Backspace" && (PAL.mode === "doc" || PAL.mode === "bm") && !$("pq").value) { e.preventDefault(); palOpen("cmd"); }
+  else if (e.key === "Backspace" && PAL.mode !== "cmd" && !$("pq").value) { e.preventDefault(); palOpen("cmd"); }
   else if (e.key === "Delete" && PAL.mode === "bm" && PAL.rows[PAL.sel]) {
     e.preventDefault();
     setBm(PAL.rows[PAL.sel].path, false);

@@ -2,12 +2,14 @@
 // 목록(제목·종류·수정일)·본문 전체 검색·미리보기·폴더/VS Code/브라우저로 열기·폴더 변화 실시간 반영.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod db;
 mod index;
 mod mdpage;
 mod pdfexport;
 mod platform;
 mod plugin;
 mod sync;
+mod tags;
 #[cfg(not(test))]
 use index::SqliteStore;
 use index::{Entry, Index, Stamp};
@@ -39,10 +41,21 @@ struct Doc {
     stamp: Stamp,
     /// 형식별 덧붙임 정보(PDF 쪽수 등). 없으면 빈 문자열
     info: String,
+    /// 직접 단 태그(태그 DB)
+    tags: Vec<String>,
+    /// 문서에 적힌 태그(Markdown 앞머리·HTML keywords) — 앱에서 떼지 못한다
+    doc_tags: Vec<String>,
     /// 문서 폴더 밖에서 직접 연 파일(목록에는 안 들어간다)
     external: bool,
     /// 바로 시작한 문서(NOTE_날짜_시각 자동 이름) — 이름·위치를 아직 안 정했다
     auto: bool,
+}
+
+/// 파일 내용에서 얻는 것
+struct Head {
+    title: String,
+    info: String,
+    tags: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -52,6 +65,15 @@ struct Hit {
     snippet: String,
     /// PDF: 첫 일치가 있는 쪽(pdftotext 의 쪽 구분 \f 로 센다)
     page: Option<u32>,
+}
+
+/// 앱이 쓰는 태그 DB 하나 — 시험은 메모리에 둔다
+fn shared_tags() -> &'static tags::Tags {
+    static TAGS: OnceLock<tags::Tags> = OnceLock::new();
+    #[cfg(test)]
+    return TAGS.get_or_init(tags::Tags::in_memory);
+    #[cfg(not(test))]
+    TAGS.get_or_init(|| tags::Tags::open(&data_dir()))
 }
 
 /// 앱이 쓰는 색인 하나 — 데이터 폴더의 index.sqlite3. 시험은 사용자 색인을 건드리지 않게 메모리에 둔다
@@ -203,8 +225,8 @@ fn sync_keep(conf: &Config, sc: &SyncConf, name: &str) -> bool {
     if let Some(dir) = name.strip_suffix('/') {
         return !excluded(dir, conf);
     }
-    if excluded(name, conf) {
-        return false;
+    if excluded(name, conf) || name == tags::REMOTE_NAME {
+        return false; // 태그 파일은 태그 동기화가 맡는다
     }
     if sc.scope == "all" {
         return true;
@@ -517,7 +539,9 @@ fn html_title(text: &str) -> Option<String> {
 }
 
 fn md_title(text: &str) -> Option<String> {
-    text.lines()
+    tags::split_front(text)
+        .1
+        .lines()
         .map(str::trim)
         .find(|l| l.starts_with("# "))
         .map(|l| l[2..].trim().to_string())
@@ -619,11 +643,17 @@ fn html_to_text(html: &str) -> String {
 /// 목록 항목 하나 — 제목까지 파일에서 읽는다
 fn doc_entry(path: &Path, root_name: &str, root: &Path, conf: &Config, max_size: u64) -> Option<Doc> {
     let mut d = doc_stat(path, root_name, root, conf, max_size)?;
-    (d.title, d.info) = title_of(&d);
+    d.fill(read_head(&d));
     Some(d)
 }
 
-fn title_of(d: &Doc) -> (String, String) {
+impl Doc {
+    fn fill(&mut self, h: Head) {
+        (self.title, self.info, self.doc_tags) = (h.title, h.info, h.tags);
+    }
+}
+
+fn read_head(d: &Doc) -> Head {
     let p = Path::new(&d.path);
     title_info(p, &d.kind, &p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
 }
@@ -656,6 +686,8 @@ fn doc_stat(path: &Path, root_name: &str, root: &Path, conf: &Config, max_size: 
         size: meta.len(),
         stamp,
         info: String::new(),
+        tags: vec![],
+        doc_tags: vec![],
         external: false,
         auto: is_auto_name(&name),
     })
@@ -690,7 +722,25 @@ struct DocAt {
 #[tauri::command(async)]
 fn docs_at(paths: Vec<String>) -> Vec<DocAt> {
     let conf = cfg();
-    paths.into_iter().map(|p| { let doc = doc_for_path(Path::new(&p), &conf); DocAt { path: p, doc } }).collect()
+    let mut out: Vec<DocAt> = paths.into_iter().map(|p| { let doc = doc_for_path(Path::new(&p), &conf); DocAt { path: p, doc } }).collect();
+    attach_tags(out.iter_mut().filter_map(|d| d.doc.as_mut()));
+    out
+}
+
+/// 목록 항목에 직접 단 태그를 붙인다
+fn attach_tags<'a>(docs: impl Iterator<Item = &'a mut Doc>) {
+    let roots = active_roots(&cfg());
+    let items = docs.map(|d| tags::Item { path: &d.path, stamp: d.stamp, tags: &mut d.tags }).collect();
+    shared_tags().attach(items, |p| roots.iter().any(|(_, r)| Path::new(p).starts_with(r)));
+}
+
+/// 태그 달기·떼기 — 목록에 있는 문서만. 바뀐 항목을 돌려준다
+#[tauri::command(async)]
+fn edit_tags(path: String, add: Vec<String>, remove: Vec<String>) -> Result<Doc, String> {
+    let find = || docs_at(vec![path.clone()]).pop().and_then(|d| d.doc).ok_or_else(|| "문서 폴더의 문서에만 태그를 달 수 있음".to_string());
+    find()?;
+    shared_tags().edit(&path, &add, &remove)?;
+    find()
 }
 
 fn scan() -> Vec<Doc> {
@@ -731,9 +781,9 @@ fn scan_with(index: &Index) -> Vec<Doc> {
     let mut fresh = Vec::new();
     for (i, d) in out.iter_mut().enumerate() {
         match known.remove(&d.path) {
-            Some(m) if m.stamp == d.stamp => (d.title, d.info) = (m.title, m.info),
+            Some(m) if m.stamp == d.stamp => d.fill(Head { title: m.title, info: m.info, tags: m.tags }),
             _ => {
-                (d.title, d.info) = title_of(d);
+                d.fill(read_head(d));
                 fresh.push(i);
             }
         }
@@ -747,7 +797,7 @@ fn scan_with(index: &Index) -> Vec<Doc> {
         .filter(|p| walked.iter().any(|w| Path::new(p).starts_with(w)) || !configured.iter().any(|r| Path::new(p).starts_with(r)))
         .collect();
     if !fresh.is_empty() || !gone.is_empty() {
-        let changed: Vec<Entry> = fresh.iter().map(|&i| &out[i]).map(|d| Entry { path: &d.path, stamp: d.stamp, title: &d.title, info: &d.info }).collect();
+        let changed: Vec<Entry> = fresh.iter().map(|&i| &out[i]).map(|d| Entry { path: &d.path, stamp: d.stamp, title: &d.title, info: &d.info, tags: &d.doc_tags }).collect();
         index.update(&changed, &gone);
     }
     out.sort_by(|a, b| b.mtime.cmp(&a.mtime));
@@ -755,11 +805,20 @@ fn scan_with(index: &Index) -> Vec<Doc> {
 }
 
 /// 문서 제목과 덧붙임 정보(PDF 쪽수) — 제목이 없으면 파일 이름
-fn title_info(path: &Path, kind: &str, name: &str) -> (String, String) {
+fn title_info(path: &Path, kind: &str, name: &str) -> Head {
     let mut info = String::new();
+    let mut tags = vec![];
     let title = match kind {
-        "html" => html_title(&head(path, 64 * 1024)),
-        "md" => md_title(&head(path, 64 * 1024)),
+        "html" => {
+            let t = head(path, 64 * 1024);
+            tags = tags::from_html(&t);
+            html_title(&t)
+        }
+        "md" => {
+            let t = head(path, 64 * 1024);
+            tags = tags::from_md(&t);
+            md_title(&t)
+        }
         "pdf" => {
             let (t, n) = pdf_info(path);
             if let Some(n) = n {
@@ -770,7 +829,7 @@ fn title_info(path: &Path, kind: &str, name: &str) -> (String, String) {
         _ => None,
     }
     .unwrap_or_else(|| name.to_string());
-    (title, info)
+    Head { title, info, tags }
 }
 
 // ── 문서 폴더 밖 파일 ─────────────────────────────────────────────────────
@@ -809,10 +868,10 @@ fn external_doc(path: String) -> Result<Doc, String> {
         externals().insert(real.clone());
     }
     let mtime = mtime_of(&real);
-    let (title, info) = title_info(&real, kind, &name);
+    let h = title_info(&real, kind, &name);
     let p = real.to_string_lossy().into_owned();
     let rel = platform::paths::display(&real);
-    Ok(Doc { path: p, root: String::new(), rel, kind: kind.into(), title, mtime, size: meta.len(), stamp: stamp_of(&meta), info, external: !inside, auto: inside && is_auto_name(&name) })
+    Ok(Doc { path: p, root: String::new(), rel, kind: kind.into(), title: h.title, mtime, size: meta.len(), stamp: stamp_of(&meta), info: h.info, tags: vec![], doc_tags: h.tags, external: !inside, auto: inside && is_auto_name(&name) })
 }
 
 
@@ -985,7 +1044,8 @@ fn in_reports(path: &str) -> Result<PathBuf, String> {
 #[tauri::command(async)]
 fn list_docs() -> Vec<Doc> {
     let t0 = Instant::now();
-    let docs = scan();
+    let mut docs = scan();
+    attach_tags(docs.iter_mut());
     eprintln!("[letsview] list_docs {}개 {:?}", docs.len(), t0.elapsed());
     docs
 }
@@ -1059,7 +1119,8 @@ fn md_to_html(text: &str) -> String {
     opts.insert(pulldown_cmark::Options::ENABLE_STRIKETHROUGH);
     opts.insert(pulldown_cmark::Options::ENABLE_TASKLISTS);
     opts.insert(pulldown_cmark::Options::ENABLE_MATH); // $…$ · $$…$$ → span.math — 화면이 KaTeX 로 그린다
-    let parser = pulldown_cmark::Parser::new_ext(text, opts);
+    // 앞머리(---로 감싼 이름: 값)는 문서 정보라 본문에 보이지 않는다
+    let parser = pulldown_cmark::Parser::new_ext(tags::split_front(text).1, opts);
     let mut body = String::new();
     pulldown_cmark::html::push_html(&mut body, parser);
     body
@@ -1490,9 +1551,13 @@ fn move_doc_to(p: &Path, np: PathBuf) -> Result<String, String> {
     }
     let was_external = is_external(p);
     fs::rename(p, &np).map_err(|e| e.to_string())?;
+    shared_tags().moved(&p.to_string_lossy(), &np.to_string_lossy());
     if move_assets {
         if let Err(e) = fs::rename(&old_assets, &new_assets) {
-            let _ = fs::rename(&np, p); // 문서 이름도 되돌린다
+            // 문서 이름도 되돌린다
+            if fs::rename(&np, p).is_ok() {
+                shared_tags().moved(&np.to_string_lossy(), &p.to_string_lossy());
+            }
             return Err(format!("그림 폴더 이름을 바꾸지 못함: {e}"));
         }
         // 문서 속 그림 경로를 새 폴더 이름으로. 바꾸지 못하면 폴더는 옮겨졌으니 알리기만 한다
@@ -1732,7 +1797,12 @@ fn sync_root_locked(root: &str, force: bool, skip: &[String], stamp: &str) -> Re
     let skip: std::collections::HashSet<String> =
         skip.iter().filter_map(|p| Path::new(p).strip_prefix(&path).ok().map(|x| x.to_string_lossy().replace('\\', "/"))).collect();
     let state = sync::state_path(&data_dir().join("sync"), &path, &sc.url);
-    let rep = sync::run(&dav, &path, &state, &keep, max, &skip, force, stamp)?;
+    let mut rep = sync::run(&dav, &path, &state, &keep, max, &skip, force, stamp)?;
+    // 태그는 문서를 맞춘 뒤에 — 새로 받은 문서에도 바로 붙는다. 실패해도 문서 동기화는 된 것
+    match shared_tags().sync(&path, &dav) {
+        Ok(changed) => rep.tags = changed,
+        Err(e) => rep.errors.push(format!("태그: {e}")),
+    }
     eprintln!(
         "[letsview] sync {root}: 올림 {} 받음 {} 로컬삭제 {} 서버삭제 {} 충돌 {} 오류 {}",
         rep.uploaded.len(), rep.downloaded.len(), rep.deleted_local.len(), rep.deleted_remote.len(), rep.conflicts.len(), rep.errors.len()
@@ -2362,7 +2432,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            list_docs, search, render_md, save_asset, copy_asset, export_file, export_pdf, find_js, render_md_text, open_with, initial_path, platform_info, watch_status,
+            list_docs, edit_tags, search, render_md, save_asset, copy_asset, export_file, export_pdf, find_js, render_md_text, open_with, initial_path, platform_info, watch_status,
             read_text, write_text, create_doc, discard_blank, move_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, doc_assets, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts, clipboard_text, external_doc, app_info, suggest_name, docs_at, sync_ui_state, md_page,
             plugins_list, plugins_rescan, plugin_set_enabled, plugin_settings_get, plugin_settings_set, plugin_command, plugin_form_action, plugins_emit, classify_paths, plugins_open_dir, plugin_providers, plugin_call, share_bundle, share_send, share_receive_start, share_receive_stop, share_incoming_answer
         ])
@@ -2817,7 +2887,7 @@ mod tests {
         let mut docs: Vec<Doc> = scan_with(&Index::in_memory());
         for d in &mut docs {
             let again = doc_for_path(Path::new(&d.path), &conf).unwrap();
-            assert_eq!((&d.title, &d.info), (&again.title, &again.info));
+            assert_eq!((&d.title, &d.info, &d.doc_tags), (&again.title, &again.info, &again.doc_tags));
         }
         docs.into_iter().map(|d| { let t = body_text(&d.path, &d.kind).unwrap_or_default().to_lowercase(); (d.path, d.kind, t) }).collect()
     }
@@ -2872,6 +2942,35 @@ mod tests {
         config_lock().write().unwrap().roots.clear();
         scan_with(&idx);
         assert!(idx.metas().is_empty());
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn tags_follow_the_document_through_commands() {
+        let tmp = std::env::temp_dir().join(format!("letsview-tagcmd-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("sub")).unwrap();
+        let _g = use_root(&tmp);
+        let root = dunce::canonicalize(&tmp).unwrap();
+        let s = |p: PathBuf| p.to_string_lossy().into_owned();
+        fs::write(root.join("a.md"), "---\ntags: [초안]\n# 주석\n---\n# 제목\n본문").unwrap();
+        fs::write(root.join("그림.png"), b"png").unwrap();
+        let d = edit_tags(s(root.join("a.md")), vec!["보류".into()], vec![]).unwrap();
+        assert_eq!((d.title.as_str(), d.tags, d.doc_tags), ("제목", vec!["보류".to_string()], vec!["초안".to_string()]));
+        assert_eq!(edit_tags(s(root.join("그림.png")), vec!["#지도".into()], vec![]).unwrap().tags, ["지도"], "글이 아닌 파일도");
+        assert!(edit_tags("/etc/hostname".into(), vec!["x".into()], vec![]).is_err());
+        let html = md_to_html(&fs::read_to_string(root.join("a.md")).unwrap());
+        assert!(html.starts_with("<h1>제목</h1>") && !html.contains("초안"), "{html}");
+        let np = rename_doc(s(root.join("a.md")), "b".into()).unwrap();
+        let tags_of = |p: &str| list_docs().into_iter().find(|d| d.path == p).unwrap().tags;
+        assert_eq!(tags_of(&np), ["보류"], "앱에서 이름 바꾸기");
+        // 앱 밖에서 옮김 — 감시기가 두 경로를 알려 준다
+        let out = root.join("sub/c.md");
+        fs::rename(&np, &out).unwrap();
+        let got = docs_at(vec![np, s(out.clone())]);
+        assert!(got[0].doc.is_none());
+        assert_eq!(got[1].doc.as_ref().unwrap().tags, ["보류"]);
+        assert_eq!(tags_of(&s(out)), ["보류"]);
         let _ = fs::remove_dir_all(&tmp);
     }
 

@@ -233,11 +233,46 @@ impl Dav {
     pub fn etag(&self, rel: &str) -> Result<String, String> {
         self.propfind(rel, "0")?.into_iter().find(|x| !x.1).map(|x| x.2).ok_or_else(|| "서버에서 ETag 를 받지 못함".to_string())
     }
+    /// 내용과 ETag(서버가 준 그대로). 없으면 None
+    fn get_tagged(&self, rel: &str) -> Result<Option<(Vec<u8>, String)>, String> {
+        let resp = match self.req("GET", rel).call() {
+            Ok(r) => r,
+            Err(ureq::Error::Status(404, _)) => return Ok(None),
+            Err(e) => return Err(err(e)),
+        };
+        let etag = resp.header("ETag").unwrap_or("").to_string();
+        let mut v = Vec::new();
+        resp.into_reader().take(64 * 1024 * 1024).read_to_end(&mut v).map_err(|e| e.to_string())?;
+        Ok(Some((v, etag)))
+    }
+    /// 읽었을 때와 같은 판일 때만 올린다(seen None = 없었음). 그 사이 바뀌었으면 false. ETag 를 안 주는 서버면 그냥 올린다
+    fn put_if(&self, rel: &str, data: &[u8], seen: Option<&str>) -> Result<bool, String> {
+        let req = self.req("PUT", rel).set("Content-Type", "application/json");
+        let req = match seen {
+            None => req.set("If-None-Match", "*"),
+            Some("") => req,
+            Some(e) => req.set("If-Match", e),
+        };
+        match req.send_bytes(data) {
+            Ok(_) => Ok(true),
+            Err(ureq::Error::Status(412, _)) => Ok(false),
+            Err(e) => Err(err(e)),
+        }
+    }
     pub fn delete(&self, rel: &str) -> Result<(), String> {
         match self.req("DELETE", rel).call() {
             Ok(_) | Err(ureq::Error::Status(404, _)) => Ok(()),
             Err(e) => Err(err(e)),
         }
+    }
+}
+
+impl crate::tags::Remote for Dav {
+    fn get(&self) -> Result<Option<(Vec<u8>, String)>, String> {
+        self.get_tagged(crate::tags::REMOTE_NAME)
+    }
+    fn put(&self, data: &[u8], seen: Option<&str>) -> Result<bool, String> {
+        self.put_if(crate::tags::REMOTE_NAME, data, seen)
     }
 }
 
@@ -345,6 +380,8 @@ pub struct Report {
     pub deleted_remote: Vec<String>,
     pub conflicts: Vec<String>,
     pub errors: Vec<String>,
+    /// 다른 PC 에서 바꾼 태그를 받았는가
+    pub tags: bool,
     /// 끝난 시각(유닉스 초)
     pub at: u64,
 }
