@@ -3242,7 +3242,7 @@ mod tests {
         let tags_of = |p: &str| list_docs().into_iter().find(|d| d.path == p).unwrap().tags;
         assert_eq!(tags_of(&np), ["보류"], "앱에서 이름 바꾸기");
         // 앱 밖에서 옮김 — 감시기가 두 경로를 알려 준다
-        let out = root.join("sub/c.md");
+        let out = root.join("sub").join("c.md");
         fs::rename(&np, &out).unwrap();
         let got = docs_at(vec![np, s(out.clone())]);
         assert!(got[0].doc.is_none());

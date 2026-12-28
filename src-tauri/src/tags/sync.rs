@@ -157,7 +157,7 @@ mod tests {
             Pc { root, tags: Tags::in_memory() }
         }
         fn path(&self, rel: &str) -> String {
-            self.root.join(rel).to_string_lossy().into_owned()
+            rel.split('/').fold(self.root.clone(), |p, s| p.join(s)).to_string_lossy().into_owned() // 목록이 주는 경로와 같게(Windows 는 \)
         }
         fn edit(&self, rel: &str, add: &[&str], remove: &[&str]) {
             let v = |x: &[&str]| x.iter().map(|s| s.to_string()).collect::<Vec<_>>();
