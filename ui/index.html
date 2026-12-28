@@ -164,6 +164,7 @@ dialog[open]::backdrop{animation:lvfade .16s ease-out}
 #palette:not([hidden]){animation:lvdropc .12s ease-out}
 @media (prefers-reduced-motion:reduce){dialog[open],dialog[open]::backdrop,#menupop,#ctxpop,#subpop,#tablist,#palette,.ddpop{animation:none}}
 dialog h3{margin:0 0 10px} dialog table{border-collapse:collapse;font-size:13px} dialog td{padding:3px 12px 3px 0}
+#fi-rows td{vertical-align:top;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text} #fi-rows td:first-child{color:var(--mut);white-space:nowrap;padding-right:18px;overflow-wrap:normal}
 dialog kbd{font-family:ui-monospace,monospace;font-size:12px;border:1px solid var(--line);border-radius:4px;padding:0 5px;background:var(--card)}
 dialog form button{margin-top:12px}
 #dlg-keys{width:min(880px,94vw)} #keys-tbl{columns:2 300px;column-gap:28px}
@@ -409,6 +410,8 @@ html[data-input=kbd] .seg button:focus-visible{box-shadow:0 0 0 3px var(--ring)}
 <dialog id="dlg-tags"><h3>태그</h3><div class="note" id="tg-doc"></div><label for="tg-in">쉼표나 공백으로 나눠 적습니다</label><input id="tg-in" autocomplete="off" spellcheck="false">
   <div id="tg-all"></div><div class="note" id="tg-fixed" hidden></div><div class="err" id="tg-err"></div>
   <div class="btns"><button id="tg-no">취소</button><button class="pri" id="tg-ok">저장</button></div></dialog>
+<dialog id="dlg-info"><h3>파일 정보</h3><table id="fi-rows"></table><div class="note" id="fi-note" hidden></div>
+  <div class="btns"><button id="fi-copy" style="margin-right:auto">경로 복사</button><button class="pri" id="fi-ok">닫기</button></div></dialog>
 <dialog id="dlg-prompt"><h3 id="pr-title"></h3><label id="pr-label" for="pr-in"></label><input id="pr-in" autocomplete="off" spellcheck="false">
   <div class="err" id="pr-err"></div>
   <div class="btns"><button id="pr-no">취소</button><button class="pri" id="pr-ok">확인</button></div></dialog>

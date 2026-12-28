@@ -1657,6 +1657,57 @@ fn doc_assets(path: String) -> Option<(String, usize)> {
     Some((a.file_name()?.to_string_lossy().into_owned(), n))
 }
 
+/// 만든 때는 넣지 않는다: 저장이 새 파일로 바꿔치기라(write_text_file·다른 편집기도) 마지막 저장 때가 나온다.
+/// '파일 정보' 창에 보일 것 — 목록에 없는 것만(이름·종류·크기·수정한 때는 화면이 안다). 디스크에 저장된 파일 기준
+#[derive(Serialize)]
+struct FileInfo {
+    size: u64,
+    mtime: u64,
+    readonly: bool,
+    /// 링크면 가리키는 실제 파일
+    target: Option<String>,
+    /// 보이는 글(Markdown 기호·HTML 태그 제외)의 양. 그림이거나 읽지 못하면 없음
+    text: Option<TextCount>,
+    /// 딸린 그림 폴더: (이름, 파일 수, 크기 합)
+    assets: Option<(String, usize, u64)>,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+struct TextCount {
+    chars: usize,
+    /// 공백·줄바꿈을 뺀 글자 수
+    solid: usize,
+    words: usize,
+}
+
+fn count_text(path: &str, kind: &str) -> Option<TextCount> {
+    let raw = body_text(path, kind)?;
+    let t = if kind == "md" { html_to_text(&md_to_html(&raw)) } else { raw };
+    let words: Vec<&str> = t.split_whitespace().collect();
+    let solid = words.iter().map(|w| w.chars().count()).sum::<usize>();
+    // 낱말 사이는 한 칸으로 센다 — 들여쓰기·빈 줄이 글자 수를 부풀리지 않게
+    Some(TextCount { chars: solid + words.len().saturating_sub(1), solid, words: words.len() })
+}
+
+#[tauri::command(async)]
+fn file_info(path: String) -> Result<FileInfo, String> {
+    let p = in_reports(&path)?;
+    let meta = fs::metadata(&p).map_err(|e| e.to_string())?;
+    let kind = p.file_name().and_then(|n| doc_kind(&n.to_string_lossy()));
+    let assets = assets_of(&p).and_then(|a| {
+        let sizes: Vec<u64> = WalkDir::new(&a).into_iter().flatten().filter(|e| e.file_type().is_file()).map(|e| e.metadata().map(|m| m.len()).unwrap_or(0)).collect();
+        Some((a.file_name()?.to_string_lossy().into_owned(), sizes.len(), sizes.iter().sum()))
+    });
+    Ok(FileInfo {
+        size: meta.len(),
+        mtime: mtime_of(&p),
+        readonly: fs::OpenOptions::new().append(true).open(&p).is_err(), // 권한 값이 아니라 실제로 쓸 수 있는지. 내용은 안 바뀐다
+        target: fs::symlink_metadata(&p).ok().filter(|m| m.is_symlink()).and_then(|_| dunce::canonicalize(&p).ok()).map(|t| t.to_string_lossy().into_owned()),
+        text: kind.and_then(|k| count_text(&path, k)),
+        assets,
+    })
+}
+
 // ── WebDAV 동기화 ────────────────────────────────────────────────────────
 // 비밀번호는 시스템 키링(GNOME Keyring·macOS 키체인·Windows 자격 증명)에 '사용자@주소' 로 둔다
 
@@ -2445,7 +2496,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            list_docs, edit_tags, search, render_md, save_asset, copy_asset, export_file, export_pdf, find_js, render_md_text, open_with, list_apps, open_with_app, initial_path, platform_info, watch_status,
+            list_docs, edit_tags, search, render_md, save_asset, copy_asset, export_file, export_pdf, find_js, render_md_text, open_with, file_info, list_apps, open_with_app, initial_path, platform_info, watch_status,
             read_text, write_text, create_doc, discard_blank, move_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, doc_assets, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts, clipboard_text, external_doc, app_info, suggest_name, docs_at, sync_ui_state, md_page,
             plugins_list, plugins_rescan, plugin_set_enabled, plugin_settings_get, plugin_settings_set, plugin_command, plugin_form_action, plugins_emit, classify_paths, plugins_open_dir, plugin_providers, plugin_call, share_bundle, share_send, share_receive_start, share_receive_stop, share_incoming_answer
         ])
@@ -2464,6 +2515,23 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn counts_visible_text() {
+        let d = std::env::temp_dir().join(format!("lv-count-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        let of = |name: &str, text: &str, kind: &str| {
+            fs::write(d.join(name), text).unwrap();
+            count_text(&d.join(name).to_string_lossy(), kind)
+        };
+        let want = Some(TextCount { chars: 8, solid: 6, words: 3 });
+        assert_eq!(of("a.md", "---\ntags: [x]\n---\n# 제목\n\n**굵은** [글]\n", "md").map(|t| t.words), Some(3), "앞머리·기호 제외");
+        assert_eq!(of("b.md", "# 제목\n\n\n- **굵은**   `글자`\n", "md"), want);
+        assert_eq!(of("c.html", "<style>p{}</style><h1>제목</h1><p><b>굵은</b> 글자</p>", "html"), want);
+        assert_eq!(of("d.md", "", "md"), Some(TextCount { chars: 0, solid: 0, words: 0 }));
+        assert_eq!(of("e.png", "", "image"), None);
+        let _ = fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn html_to_text_drops_script_style_svg_and_tags() {

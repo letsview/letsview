@@ -192,6 +192,10 @@ export const I18N = (() => {
   // 백엔드 메시지 틀 — {x} 는 아무 글자
   const MSG_EN = {
     "태그로 쓸 수 없음: {t}": "Cannot be used as a tag: {t}", "태그를 쓸 수 없음: {e}": "Tags are unavailable: {e}",
+    "파일 정보": "File info", "파일 정보…": "File info…", "HTML 문서": "HTML document", "Markdown 문서": "Markdown document", "PDF 문서": "PDF document", "그림 파일": "Image",
+    "제목": "Title", "위치": "Location", "실제 파일": "Actual file", "크기": "Size", "수정한 때": "Modified", "쓰기": "Writing", "읽기 전용": "Read-only", "가능": "Allowed",
+    "쪽수": "Pages", "그림 크기": "Dimensions", "글자 수": "Characters", "낱말 수": "Words", "딸린 그림": "Attached images", "{n}바이트": "{n} bytes", "{a}자 (공백 빼고 {b}자)": "{a} ({b} without spaces)",
+    "{name} — 파일 {n}개 · {s}": "{name} — {n} files · {s}", "저장하지 않은 내용은 빠져 있습니다 — 저장된 파일 기준": "Unsaved changes are not included — based on the saved file",
     "태그: {e}": "Tags: {e}", "서버의 태그 파일을 읽을 수 없음: {e}": "Cannot read the tag file on the server: {e}",
     "서버의 태그 파일이 다른 버전의 LetsView 것": "The tag file on the server belongs to another version of LetsView",
     "다른 PC 가 태그를 계속 바꾸는 중 — 다음 동기화에서 다시": "Another PC keeps changing tags — will retry at the next sync",

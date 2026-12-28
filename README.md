@@ -99,6 +99,7 @@ The default document folder is your Documents folder (on Linux the XDG user fold
 | Ctrl+Shift+N | New document — choose name and place first |
 | F2 | Rename · name and place for a just-started document |
 | Ctrl+R · F5 | Reload document · rescan list |
+| Alt+Enter | File info (size, modified time, character count…) |
 | Ctrl+Shift+O / E / B | Open folder · last used app · browser |
 | Ctrl+= / Ctrl+- / Ctrl+0 | Zoom in / out / reset |
 | Alt or F10 | Menu bar |

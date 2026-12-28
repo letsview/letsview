@@ -164,6 +164,52 @@ function toggleTagFilter(name) {
   if ($("side").hidden) toggleSide();
   onQuery();
 }
+// 파일 정보 창 — 아는 것부터 바로 보이고, 읽어야 하는 것(쓰기 가능·글자 수·그림 크기)은 오는 대로 채운다
+const KIND_NAME = { html: "HTML 문서", md: "Markdown 문서", pdf: "PDF 문서", image: "그림 파일" };
+function showInfo(d) {
+  if (!d) return;
+  const dlg = $("dlg-info"), t = tabOf(d.path), name = LVPath.base(d.path);
+  d = DOCS.find((x) => x.path === d.path) || d;
+  const when = (s) => new Date(s * 1000).toLocaleString(I18N.locale(), { dateStyle: "long", timeStyle: "medium" });
+  const bytes = (n) => (n < 1024 ? size(n) : `${size(n)} (${tx("{n}바이트", { n: n.toLocaleString() })})`);
+  let i = null, dims = "", err = "";
+  const draw = () => {
+    const wait = i || err ? "" : "…";
+    const rows = [
+      ["이름", name],
+      ["제목", d.title !== name ? d.title : ""],
+      ["종류", tx(KIND_NAME[d.kind] || d.kind)],
+      ["위치", tilde(LVPath.dir(d.path))],
+      ["실제 파일", i?.target ? tilde(i.target) : ""],
+      ["크기", bytes(i?.size ?? d.size)],
+      ["수정한 때", when(i?.mtime ?? d.mtime)],
+      ["쓰기", i ? tx(i.readonly ? "읽기 전용" : "가능") : wait],
+      ["쪽수", d.kind === "pdf" ? tMsg(d.info) : ""],
+      ["그림 크기", dims],
+      ["글자 수", i?.text ? tx("{a}자 (공백 빼고 {b}자)", { a: i.text.chars.toLocaleString(), b: i.text.solid.toLocaleString() }) : d.kind === "image" ? "" : wait],
+      ["낱말 수", i?.text ? i.text.words.toLocaleString() : ""],
+      ["딸린 그림", i?.assets ? tx("{name} — 파일 {n}개 · {s}", { name: i.assets[0], n: i.assets[1], s: size(i.assets[2]) }) : ""],
+      ["태그", tagsOf(d).map((x) => "#" + x).join(" ")],
+    ];
+    $("fi-rows").innerHTML = rows.filter((r) => r[1]).map(([k, v]) => `<tr><td>${esc(tx(k))}</td><td>${esc(v)}</td></tr>`).join("");
+    const note = err || (t?.dirty ? tx("저장하지 않은 내용은 빠져 있습니다 — 저장된 파일 기준") : "");
+    $("fi-note").textContent = note;
+    $("fi-note").hidden = !note;
+  };
+  let open = true;
+  const done = () => { open = false; dlg.close(); $("fi-ok").onclick = $("fi-copy").onclick = dlg.oncancel = null; };
+  $("fi-ok").onclick = dlg.oncancel = done;
+  $("fi-copy").onclick = () => copyText(d.path, tx("경로 복사됨"));
+  draw();
+  dlg.showModal();
+  $("fi-ok").focus();
+  invoke("file_info", { path: d.path }).then((x) => { i = x; }, (e) => { err = tMsg(String(e)); }).then(() => open && draw());
+  if (d.kind === "image") {
+    const im = new Image();
+    im.onload = () => { if (im.naturalWidth) dims = `${im.naturalWidth} × ${im.naturalHeight}`; if (open) draw(); };
+    im.src = LVPath.url(d.path);
+  }
+}
 // 문서 머리 아래 태그 줄 — 열린 문서의 태그. 누르면 목록을 거르고, 끝의 단추로 고친다. 태그가 없으면 줄을 숨긴다
 function renderDocTags() {
   const el = $("doctags"), t = docTab();
@@ -1985,6 +2031,7 @@ function listMenuItems(d) {
     { label: tx("편집"), run: () => enterEdit(openDoc(d)), disabled: viewOnly(d) },
     cmdItem("bm_toggle", { label: isBm(d.path) ? tx("책갈피 떼기") : tx("책갈피 달기"), run: () => toggleBm(d.path) }),
     cmdItem("tags_edit", { run: () => editTags(d) }),
+    cmdItem("file_info", { run: () => showInfo(d) }),
     "-",
     { label: tx("경로 복사"), run: () => copyText(d.path, tx("경로 복사됨")) },
     { label: tx("파일 이름 복사"), run: () => copyText(name, tx("파일 이름 복사됨")) },
@@ -2261,6 +2308,7 @@ function tabMenuItems(t) {
     { label: tx("경로 복사"), run: () => copyText(t.path, tx("경로 복사됨")), disabled: !doc },
     { label: tx("파일 이름 복사"), run: () => copyText(name, tx("파일 이름 복사됨")), disabled: !doc },
     { label: tx("목록에서 보기"), run: () => revealInList(t), disabled: !live },
+    cmdItem("file_info", { run: () => showInfo(t.doc), disabled: !live }),
     "-",
     { label: tx("담긴 폴더 열기"), run: () => openWith("folder", t), disabled: !live },
     { label: tx("다른 앱으로 열기"), disabled: !live, children: () => openWithItems(t, false) },
@@ -2537,6 +2585,7 @@ function docMenuItems(t, fr, d) {
     "-",
     cmdItem("export_pdf", { run: () => exportPdf(t), disabled: !canPdf(t) }),
     cmdItem("copy_path", { label: tx("경로 복사"), run: () => copyText(t.path, tx("경로 복사됨")) }),
+    cmdItem("file_info", { run: () => showInfo(t.doc), disabled: !live }),
     cmdItem("open_folder", { run: () => openWith("folder", t), disabled: !live }),
     { label: tx("다른 앱으로 열기"), disabled: !live, children: () => openWithItems(t, true) },
     "-",
@@ -2761,6 +2810,7 @@ cmd("zoom_reset", { label: "원래 크기", accel: "Ctrl+0", run: () => doZoom("
 cmd("toggle_edit", { label: "편집 / 보기 전환", accel: "Ctrl+E", run: () => toggleEdit(), needsDoc: true });
 cmd("rename_cur", { label: "이름 바꾸기…", accel: "F2", needsDoc: true, run: async () => { const t = docTab(); if (!t) return; if (t.dirty) await save(t, true); if (!t.dirty) renameDoc(t.doc); } });
 cmd("move_cur", { label: "이름·위치 정하기…", run: () => docTab() && !docTab().doc.external && openPlaceDlg(docTab().doc), needsDoc: true });
+cmd("file_info", { label: "파일 정보…", accel: "Alt+Enter", run: () => { const t = docTab(); if (t && !t.gone) showInfo(t.doc); }, needsDoc: true });
 cmd("tags_edit", { label: "태그 달기 / 떼기…", accel: "Ctrl+Shift+G", run: () => docTab() && editTags(docTab().doc), needsDoc: true });
 cmd("tags_find", { label: "태그로 찾기…", run: () => palOpen("tag") });
 cmd("bm_toggle", { label: "책갈피 달기 / 떼기", accel: "Ctrl+D", run: () => labsBm() && docTab() && toggleBm(docTab().path), hidden: noBm, needsDoc: true });
@@ -2901,7 +2951,7 @@ const MENUS = [
   ["파일", ["new_doc", "new_doc_at", "open_file", "save", "export_pdf", "share", "-", "settings", "reload", "sync_now", "-", "close_tab", "close_others", "close_all", "reopen_tab", "-", "quit"]],
   ["편집", ["find", "find_in_doc", "find_next", "find_prev", "-", "copy_path"]],
   ["보기", ["palette", "-", "toggle_side", "-", "tab_list", "next_tab", "prev_tab", "-", "zoom_in", "zoom_out", "zoom_reset"]],
-  ["문서", ["toggle_edit", "rename_cur", "move_cur", "-", "tags_edit", "tags_find", "-", "bm_toggle", "bm_open", "-", "open_folder", { label: "다른 앱으로 열기", children: () => openWithItems(activeTab(), true) }, "-", "reload_tab"]],
+  ["문서", ["toggle_edit", "rename_cur", "move_cur", "file_info", "-", "tags_edit", "tags_find", "-", "bm_toggle", "bm_open", "-", "open_folder", { label: "다른 앱으로 열기", children: () => openWithItems(activeTab(), true) }, "-", "reload_tab"]],
   ["도구", () => pcToolIds()], // 플러그인 명령 — 없으면 메뉴바에서 빠진다
   ["도움말", ["shortcuts", "about"]],
 ];
