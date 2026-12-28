@@ -101,7 +101,7 @@ The default document folder is your Documents folder (on Linux the XDG user fold
 | F2 | Rename · name and place for a just-started document |
 | Ctrl+R · F5 | Reload document · rescan list |
 | Ctrl+Shift+H | Version history (temporary tab) |
-| Alt+Enter | File info (size, modified time, character count…) |
+| Alt+Enter | File info (size, modified time, character count, SHA-256…) |
 | Ctrl+Shift+O / E / B | Open folder · last used app · browser |
 | Ctrl+= / Ctrl+- / Ctrl+0 | Zoom in / out / reset |
 | Alt or F10 | Menu bar |

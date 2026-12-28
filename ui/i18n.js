@@ -202,7 +202,7 @@ export const I18N = (() => {
     "'{name}' 의 지난 내용을 모두 지울까요? 문서는 그대로이고, 지운 이력은 되살릴 수 없습니다.": "Delete all past versions of '{name}'? The document itself is not touched. Deleted history cannot be recovered.",
     "변경 이력 남기기": "Keep version history", "Markdown·HTML 문서의 지난 내용을 이 PC 에 남겨 비교하고 되돌린다(문서마다 최대 50개, 오래된 것은 하루에 하나). 끄면 새로 남기지 않는다": "Keep past versions of Markdown and HTML documents on this PC to compare and restore (up to 50 per document, one per day for older ones). When off, nothing new is recorded",
     "변경 이력을 쓸 수 없음: {e}": "Version history is unavailable: {e}", "그 기록이 없음 — 정리되었을 수 있다": "That version is gone — it may have been cleaned up", "지금 내용을 이력에 남기지 못해 되돌리지 않았음": "Not restored: the current version could not be saved to the history",
-    "파일 정보": "File info", "파일 정보…": "File info…", "HTML 문서": "HTML document", "Markdown 문서": "Markdown document", "PDF 문서": "PDF document", "그림 파일": "Image",
+    "파일 정보": "File info", "계산 중…": "Calculating…", "해시 복사됨": "Hash copied", "파일 정보…": "File info…", "HTML 문서": "HTML document", "Markdown 문서": "Markdown document", "PDF 문서": "PDF document", "그림 파일": "Image",
     "제목": "Title", "위치": "Location", "실제 파일": "Actual file", "크기": "Size", "수정한 때": "Modified", "쓰기": "Writing", "읽기 전용": "Read-only", "가능": "Allowed",
     "쪽수": "Pages", "그림 크기": "Dimensions", "글자 수": "Characters", "낱말 수": "Words", "딸린 그림": "Attached images", "{n}바이트": "{n} bytes", "{a}자 (공백 빼고 {b}자)": "{a} ({b} without spaces)",
     "{name} — 파일 {n}개 · {s}": "{name} — {n} files · {s}", "저장하지 않은 내용은 빠져 있습니다 — 저장된 파일 기준": "Unsaved changes are not included — based on the saved file",

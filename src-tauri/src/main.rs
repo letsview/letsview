@@ -1842,6 +1842,27 @@ fn file_info(path: String) -> Result<FileInfo, String> {
     })
 }
 
+/// 파일의 SHA-256(소문자 16진수, sha256sum 과 같은 값). 큰 PDF 도 메모리에 다 올리지 않고 나눠 읽는다
+fn sha256_file(p: &Path) -> std::io::Result<String> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let (mut f, mut h, mut buf) = (fs::File::open(p)?, Sha256::new(), vec![0u8; 256 * 1024]);
+    loop {
+        match f.read(&mut buf) {
+            Ok(0) => return Ok(format!("{:x}", h.finalize())),
+            Ok(n) => h.update(&buf[..n]),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+/// 파일 정보 창의 해시 — 큰 파일은 걸릴 수 있어 file_info 와 따로 부른다
+#[tauri::command(async)]
+fn file_hash(path: String) -> Result<String, String> {
+    sha256_file(&in_reports(&path)?).map_err(|e| e.to_string())
+}
+
 // ── WebDAV 동기화 ────────────────────────────────────────────────────────
 // 비밀번호는 시스템 키링(GNOME Keyring·macOS 키체인·Windows 자격 증명)에 '사용자@주소' 로 둔다
 
@@ -2632,7 +2653,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            list_docs, edit_tags, search, render_md, save_asset, copy_asset, export_file, export_pdf, find_js, render_md_text, open_with, file_info, history_list, history_diff, history_restore, history_forget, list_apps, open_with_app, initial_path, platform_info, watch_status,
+            list_docs, edit_tags, search, render_md, save_asset, copy_asset, export_file, export_pdf, find_js, render_md_text, open_with, file_info, file_hash, history_list, history_diff, history_restore, history_forget, list_apps, open_with_app, initial_path, platform_info, watch_status,
             read_text, write_text, create_doc, discard_blank, move_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, doc_assets, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts, clipboard_text, external_doc, app_info, suggest_name, docs_at, sync_ui_state, md_page,
             plugins_list, plugins_rescan, plugin_set_enabled, plugin_settings_get, plugin_settings_set, plugin_command, plugin_form_action, plugins_emit, classify_paths, plugins_open_dir, plugin_providers, plugin_call, share_bundle, share_send, share_receive_start, share_receive_stop, share_incoming_answer
         ])
@@ -3287,5 +3308,20 @@ mod tests {
     }
     fn all_texts_only(conf: &Config) -> usize {
         scan_with(&Index::in_memory()).iter().filter(|d| conf.formats.contains(&d.kind)).filter_map(|d| body_text(&d.path, &d.kind)).map(|t| t.to_lowercase().len()).sum()
+    }
+
+    #[test]
+    fn file_hash_matches_sha256sum() {
+        let p = std::env::temp_dir().join(format!("lv_hash_{}", std::process::id()));
+        for (data, want) in [
+            (vec![], "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+            (b"abc".to_vec(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"),
+            (vec![b'a'; 1_000_000], "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"), // 여러 번 나눠 읽는 크기
+        ] {
+            fs::write(&p, data).unwrap();
+            assert_eq!(sha256_file(&p).unwrap(), want);
+        }
+        fs::remove_file(&p).unwrap();
+        assert!(sha256_file(&p).is_err());
     }
 }

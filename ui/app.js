@@ -164,7 +164,7 @@ function toggleTagFilter(name) {
   if ($("side").hidden) toggleSide();
   onQuery();
 }
-// 파일 정보 창 — 아는 것부터 바로 보이고, 읽어야 하는 것(쓰기 가능·글자 수·그림 크기)은 오는 대로 채운다
+// 파일 정보 창 — 아는 것부터 바로 보이고, 읽어야 하는 것(쓰기 가능·글자 수·그림 크기·해시)은 오는 대로 채운다
 const KIND_NAME = { html: "HTML 문서", md: "Markdown 문서", pdf: "PDF 문서", image: "그림 파일" };
 function showInfo(d) {
   if (!d) return;
@@ -172,7 +172,7 @@ function showInfo(d) {
   d = DOCS.find((x) => x.path === d.path) || d;
   const when = (s) => new Date(s * 1000).toLocaleString(I18N.locale(), { dateStyle: "long", timeStyle: "medium" });
   const bytes = (n) => (n < 1024 ? size(n) : `${size(n)} (${tx("{n}바이트", { n: n.toLocaleString() })})`);
-  let i = null, dims = "", err = "";
+  let i = null, dims = "", err = "", hash = "";
   const draw = () => {
     const wait = i || err ? "" : "…";
     const rows = [
@@ -190,22 +190,25 @@ function showInfo(d) {
       ["낱말 수", i?.text ? i.text.words.toLocaleString() : ""],
       ["딸린 그림", i?.assets ? tx("{name} — 파일 {n}개 · {s}", { name: i.assets[0], n: i.assets[1], s: size(i.assets[2]) }) : ""],
       ["태그", tagsOf(d).map((x) => "#" + x).join(" ")],
+      ["SHA-256", hash || (err ? "" : tx("계산 중…"))],
     ];
-    $("fi-rows").innerHTML = rows.filter((r) => r[1]).map(([k, v]) => `<tr><td>${esc(tx(k))}</td><td>${esc(v)}</td></tr>`).join("");
+    $("fi-rows").innerHTML = rows.filter((r) => r[1]).map(([k, v]) => `<tr><td>${esc(tx(k))}</td><td>${k === "SHA-256" && hash ? `<code>${esc(v)}</code> <button class="fcp">${esc(tx("복사"))}</button>` : esc(v)}</td></tr>`).join("");
     const note = err || (t?.dirty ? tx("저장하지 않은 내용은 빠져 있습니다 — 저장된 파일 기준") : "");
     $("fi-note").textContent = note;
     $("fi-note").hidden = !note;
   };
   let open = true;
-  const done = () => { open = false; dlg.close(); $("fi-ok").onclick = $("fi-copy").onclick = $("fi-hist").onclick = dlg.oncancel = null; };
+  const done = () => { open = false; dlg.close(); $("fi-ok").onclick = $("fi-copy").onclick = $("fi-hist").onclick = $("fi-rows").onclick = dlg.oncancel = null; };
   $("fi-hist").hidden = !hasHistory(d);
   $("fi-hist").onclick = () => { done(); showHistory(d); };
   $("fi-ok").onclick = dlg.oncancel = done;
   $("fi-copy").onclick = () => copyText(d.path, tx("경로 복사됨"));
+  $("fi-rows").onclick = (e) => { if (e.target.closest(".fcp")) copyText(hash, tx("해시 복사됨")); };
   draw();
   dlg.showModal();
   $("fi-ok").focus();
   invoke("file_info", { path: d.path }).then((x) => { i = x; }, (e) => { err = tMsg(String(e)); }).then(() => open && draw());
+  invoke("file_hash", { path: d.path }).then((x) => { hash = x; }, (e) => { hash = ""; err ||= tMsg(String(e)); }).then(() => open && draw());
   if (d.kind === "image") {
     const im = new Image();
     im.onload = () => { if (im.naturalWidth) dims = `${im.naturalWidth} × ${im.naturalHeight}`; if (open) draw(); };
