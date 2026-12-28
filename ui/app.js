@@ -1300,6 +1300,7 @@ const FIELDS = [
     { k: "roots", t: "roots", l: "문서 폴더", h: "목록·검색·감시 대상. 위에서부터 훑고, 겹친 폴더의 문서는 앞 폴더에 한 번만. 경로에 ~ 사용 가능" },
     { k: "restore_tabs", t: "bool", l: "지난 탭 복원", h: "시작할 때 지난번 열어 둔 탭을 다시 연다" },
     { k: "max_tabs", t: "num", l: "탭 개수 상한", h: "0 = 끔. 넘으면 가장 오래 안 본 탭부터 닫는다(저장 안 된 탭·설정 탭 제외)", min: 0, max: 200 },
+    { k: "update_check", t: "bool", l: "새 버전 확인", h: "켤 때와 하루에 한 번 GitHub 에서 새 버전이 있는지 보고 상태바에 알린다. 설치는 누를 때만 한다" },
     { k: "unload_after_min", t: "num", l: "안 본 탭 내리기(분)", h: "0 = 끔. 이만큼 안 본 탭은 문서를 내려 메모리를 돌려준다. 다시 누르면 읽고 보던 자리로 간다(편집 중인 탭 제외)", min: 0, max: 1440 },
   ]],
   ["목록·검색", [
@@ -2958,6 +2959,7 @@ cmd("open_browser", { label: "기본 브라우저", accel: "Ctrl+Shift+B", run: 
 cmd("reload_tab", { label: "문서 다시 불러오기", accel: "Ctrl+R", run: () => { const t = activeTab(); if (t && t.mode === "view") load(t, true); }, needsDoc: true });
 // 도움말
 cmd("shortcuts", { label: "단축키", accel: "F1", run: () => { renderKeys(); $("dlg-keys").showModal(); requestAnimationFrame(() => { $("dlg-keys").scrollTop = 0; }); } }); // 닫기 단추로 초점이 가며 아래로 굴러간 것을 맨 위로
+cmd("update", { label: "업데이트 확인…", run: () => checkUpdate(true) });
 cmd("about", { label: "LetsView 정보", run: () => { showVersion(); $("about-path").textContent = tx("문서 폴더: {p}", { p: enabledRoots().map((r) => `${r.name}(${tilde(r.path)})`).join(", ") }); $("dlg-about").showModal(); } });
 async function doZoom(action) {
   ZOOM = await invoke("zoom", { action });
@@ -3015,6 +3017,90 @@ win.onCloseRequested(async (e) => {
     win.destroy();
   }
 });
+
+// ── 앱 업데이트(update.rs) — 켤 때와 하루에 한 번 확인해 상태바에 알리고, 설치는 누를 때만 ──
+let NEW_VERSION = null; // { version, notes, can_install, page }
+async function checkUpdate(byUser) {
+  let v;
+  if (byUser) toast(tx("업데이트를 확인하는 중…"));
+  try { v = await invoke("update_check"); } catch (e) {
+    if (byUser) toast(tMsg(String(e)));
+    else uiLog(`업데이트 확인: ${e}`); // 인터넷이 없을 때마다 알리지 않는다
+    return;
+  }
+  NEW_VERSION = v;
+  drawUpdate();
+  if (!byUser) return;
+  if (v) showUpdate();
+  else toast(tx("지금이 최신 버전입니다"));
+}
+function drawUpdate() {
+  $("st-update").hidden = !NEW_VERSION;
+  $("st-update").textContent = NEW_VERSION ? tx("새 버전 {v}", { v: NEW_VERSION.version }) : "";
+}
+$("st-update").onclick = () => showUpdate();
+function showUpdate() {
+  const v = NEW_VERSION, dlg = $("dlg-update"), go = $("up-go"), later = $("up-later");
+  if (!v || dlg.open) return;
+  let busy = false, done = false;
+  const msg = (s) => { $("up-msg").textContent = s; };
+  const err = (s) => { $("up-err").textContent = s; };
+  $("up-title").textContent = tx("새 버전 {v}", { v: v.version });
+  $("up-notes").textContent = v.notes.trim();
+  msg(v.can_install ? "" : tx("이 설치본은 앱 안에서 업데이트할 수 없습니다. 받는 곳에서 새 설치 파일을 받거나 설치한 방법으로 다시 설치하세요."));
+  err("");
+  go.textContent = tx("업데이트");
+  go.hidden = !v.can_install;
+  later.textContent = tx(v.can_install ? "나중에" : "닫기");
+  $("up-bar").hidden = true;
+  const lock = (on) => { busy = on; go.disabled = later.disabled = $("up-page").disabled = on; };
+  lock(false);
+  const close = () => { if (!busy) dlg.close(); };
+  later.onclick = close;
+  dlg.oncancel = (e) => { e.preventDefault(); close(); };
+  $("up-page").onclick = () => invoke("open_url", { url: v.page }).catch((e) => err(tMsg(String(e))));
+  // 다시 켜면 편집 중인 내용이 사라진다 — 저장하지 않은 것이 있으면 시작하지 않는다
+  const unsaved = () => { const n = TABS.filter((t) => t.dirty).length; if (n) err(tx("저장하지 않은 문서 {n}개가 있습니다 — 먼저 저장하세요", { n })); return n > 0; };
+  go.onclick = async () => {
+    err("");
+    if (unsaved()) return;
+    if (done) return void invoke("update_restart");
+    lock(true);
+    const bar = $("up-bar");
+    bar.hidden = false;
+    bar.removeAttribute("value");
+    msg(tx("내려받는 중…"));
+    const off = await listen("update-progress", ({ payload: [got, all] }) => {
+      if (all) bar.value = got / all;
+      msg(all && got >= all ? tx("설치하는 중… 관리자 비밀번호를 물을 수 있습니다") : tx("내려받는 중… {a} / {b}", { a: size(got), b: all ? size(all) : "?" }));
+    });
+    try {
+      await invoke("update_install"); // Windows 는 여기서 앱이 꺼지고 설치 뒤 다시 켜진다
+      done = true;
+      NEW_VERSION = null;
+      drawUpdate();
+      msg(tx("설치했습니다. 다시 켜면 새 버전입니다."));
+      go.textContent = tx("지금 다시 켜기");
+    } catch (e) {
+      msg("");
+      err(tMsg(String(e)));
+    } finally {
+      off();
+      bar.hidden = true;
+      lock(false);
+    }
+  };
+  dlg.showModal();
+}
+// 켜고 10 초 뒤(시작을 늦추지 않게), 그다음은 한 시간마다 보고 하루가 지났으면
+let updateAt = 0;
+function autoUpdateCheck() {
+  if (!CONF?.update_check || Date.now() - updateAt < 24 * 3600e3) return;
+  updateAt = Date.now();
+  checkUpdate(false);
+}
+setTimeout(autoUpdateCheck, 10e3);
+setInterval(autoUpdateCheck, 3600e3);
 
 // ── 메뉴바(HTML) · 단축키 ─────────────────────────────────────────────────────
 // 메뉴와 단축키를 이 표 하나로 정의한다. 문서(iframe) 안에서 누른 키는 문서에 넣은 스크립트가 넘겨 준다.
@@ -3088,7 +3174,7 @@ const MENUS = [
   ["보기", ["palette", "-", "toggle_side", "-", "tab_list", "next_tab", "prev_tab", "-", "zoom_in", "zoom_out", "zoom_reset"]],
   ["문서", ["toggle_edit", "rename_cur", "move_cur", "file_info", "file_history", "-", "tags_edit", "tags_find", "-", "bm_toggle", "bm_open", "-", "open_folder", { label: "다른 앱으로 열기", children: () => openWithItems(activeTab(), true) }, "-", "reload_tab"]],
   ["도구", () => pcToolIds()], // 플러그인 명령 — 없으면 메뉴바에서 빠진다
-  ["도움말", ["shortcuts", "about"]],
+  ["도움말", ["shortcuts", "update", "about"]],
 ];
 // 메뉴 항목 목록(함수면 열 때마다 만든다) · 메뉴바에 보이는 메뉴(항목이 없는 동적 메뉴는 뺀다)
 const itemsOf = (m) => (typeof m[1] === "function" ? m[1]() : m[1]);

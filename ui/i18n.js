@@ -192,6 +192,13 @@ export const I18N = (() => {
   // 백엔드 메시지 틀 — {x} 는 아무 글자
   const MSG_EN = {
     "태그로 쓸 수 없음: {t}": "Cannot be used as a tag: {t}", "태그를 쓸 수 없음: {e}": "Tags are unavailable: {e}",
+    "업데이트 확인…": "Check for updates…", "업데이트를 확인하는 중…": "Checking for updates…", "지금이 최신 버전입니다": "You have the latest version", "새 버전 {v}": "New version {v}", "업데이트": "Update", "나중에": "Later", "받는 곳 열기": "Open download page",
+    "이 설치본은 앱 안에서 업데이트할 수 없습니다. 받는 곳에서 새 설치 파일을 받거나 설치한 방법으로 다시 설치하세요.": "This copy cannot update itself. Download the new installer, or reinstall it the way you installed it.",
+    "저장하지 않은 문서 {n}개가 있습니다 — 먼저 저장하세요": "{n} unsaved document(s) — save them first", "내려받는 중…": "Downloading…", "내려받는 중… {a} / {b}": "Downloading… {a} / {b}", "설치하는 중… 관리자 비밀번호를 물을 수 있습니다": "Installing… you may be asked for an administrator password",
+    "설치했습니다. 다시 켜면 새 버전입니다.": "Installed. Restart to use the new version.", "지금 다시 켜기": "Restart now",
+    "새 버전 확인": "Check for new versions", "켤 때와 하루에 한 번 GitHub 에서 새 버전이 있는지 보고 상태바에 알린다. 설치는 누를 때만 한다": "Looks for a new version on GitHub at startup and once a day, and shows it in the status bar. Nothing is installed until you click",
+    "업데이트 정보를 찾을 수 없음": "Update information not found", "업데이트를 확인하지 못함: {e}": "Could not check for updates: {e}", "이 설치본은 앱 안에서 업데이트할 수 없음": "This copy cannot update itself", "먼저 업데이트를 확인해야 함": "Check for updates first",
+    "서명이 맞지 않아 설치하지 않음: {e}": "Not installed because the signature does not match: {e}", "내려받지 못함: {e}": "Download failed: {e}", "설치를 취소함": "Installation cancelled", "관리자 권한을 받지 못해 설치하지 못함": "Not installed: no administrator permission", "설치하지 못함: {e}": "Installation failed: {e}",
     "변경 이력": "Version history", "문서 열기": "Open document", "이력: {n}": "History: {n}", "변경 이력 — {p}": "Version history — {p}", "문서가 지워졌거나 옮겨졌습니다": "The document was deleted or moved", "변경 이력…": "Version history…", "지금과 비교": "Compare with now", "바로 전과 비교": "Compare with previous", "이 문서의 이력 지우기…": "Delete this document's history…", "이 내용으로 되돌리기": "Restore this version",
     "처음 기록": "First seen", "다른 프로그램": "Another program", "되돌림": "Restored", "지금": "Now", "{n}자": "{n} chars", "되돌렸습니다": "Restored", "지우기": "Delete",
     "변경 이력은 Markdown·HTML 문서에만 남습니다": "Version history is kept for Markdown and HTML documents only", "저장하지 않은 내용이 있습니다 — 먼저 저장하세요": "There are unsaved changes — save first",

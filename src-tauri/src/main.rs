@@ -11,6 +11,7 @@ mod platform;
 mod plugin;
 mod sync;
 mod tags;
+mod update;
 #[cfg(not(test))]
 use index::SqliteStore;
 use index::{Entry, Index, Stamp};
@@ -121,6 +122,8 @@ struct Config {
     autosave: bool,
     /// Markdown·HTML 의 변경 이력을 남긴다(history 모듈). 끄면 새로 남기지 않고, 남긴 것은 그대로 둔다
     history: bool,
+    /// 켤 때와 하루에 한 번 새 판이 있는지 본다(GitHub 릴리스). 알리기만 하고 설치는 사용자가 누른다
+    update_check: bool,
     /// 외부 프로그램 — {path} 가 있으면 그 자리에, 없으면 맨 뒤에 경로를 붙인다
     /// '다른 앱으로 열기' 의 사용자 지정 명령. 비면 메뉴에 없다
     open_cmd: String,
@@ -170,6 +173,7 @@ impl Default for Config {
             tab_size: 2,
             autosave: false,
             history: true,
+            update_check: true,
             open_cmd: String::new(),
             browser_cmd: String::new(), // 비면 OS 기본 앱(platform::launch)
             folder_cmd: String::new(),
@@ -2584,6 +2588,20 @@ fn share_send(id: String, target: String, value: Option<String>, path: String, n
     host.call(&id, "share/send", serde_json::json!({"target": target, "value": value, "items": items, "note": note}), None)
 }
 
+/// 끝낼 때 플러그인 프로세스를 정상 종료(shutdown → exit, 2 s 뒤 강제)
+fn stop_plugins(app: &tauri::AppHandle) {
+    if let Some(h) = app.try_state::<plugin::Host>() {
+        h.stop_all();
+    }
+}
+
+/// 업데이트로 끝낼 때 — 창 닫기(CloseRequested)와 Exit 를 거치지 않으므로 거기서 하던 일을 여기서
+#[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
+fn before_exit(app: &tauri::AppHandle) {
+    save_window_state(app.clone());
+    stop_plugins(app);
+}
+
 fn main() {
     let (tx, rx) = mpsc::channel();
     let mut builder = tauri::Builder::default();
@@ -2604,6 +2622,8 @@ fn main() {
     }
     builder
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(update::Found::default())
         // 창 크기·최대화 상태를 끌 때 저장하고 켤 때 되살린다. 위치는 직접(save/restore_window_pos).
         // 보이기·장식 상태는 저장하지 않는다 — 장식은 항상 끈 채(제목줄은 화면이 그린다)
         .plugin(
@@ -2653,18 +2673,15 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            list_docs, edit_tags, search, render_md, save_asset, copy_asset, export_file, export_pdf, find_js, render_md_text, open_with, file_info, file_hash, history_list, history_diff, history_restore, history_forget, list_apps, open_with_app, initial_path, platform_info, watch_status,
+            update::update_check, update::update_install, update::update_restart, list_docs, edit_tags, search, render_md, save_asset, copy_asset, export_file, export_pdf, find_js, render_md_text, open_with, file_info, file_hash, history_list, history_diff, history_restore, history_forget, list_apps, open_with_app, initial_path, platform_info, watch_status,
             read_text, write_text, create_doc, discard_blank, move_doc, list_dirs, get_config, set_config, zoom, ui_log, save_window_state, open_url, mem_usage, rename_doc, trash_doc, doc_assets, sync_set_password, sync_has_password, sync_test, sync_now, app_ready, list_fonts, clipboard_text, external_doc, app_info, suggest_name, docs_at, sync_ui_state, md_page,
             plugins_list, plugins_rescan, plugin_set_enabled, plugin_settings_get, plugin_settings_set, plugin_command, plugin_form_action, plugins_emit, classify_paths, plugins_open_dir, plugin_providers, plugin_call, share_bundle, share_send, share_receive_start, share_receive_stop, share_incoming_answer
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         .run(|app, e| {
-            // 끝낼 때 플러그인 프로세스를 정상 종료(shutdown → exit, 2 s 뒤 강제)
             if let tauri::RunEvent::Exit = e {
-                if let Some(h) = app.try_state::<plugin::Host>() {
-                    h.stop_all();
-                }
+                stop_plugins(app);
             }
         });
 }

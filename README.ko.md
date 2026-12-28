@@ -117,6 +117,8 @@ letsview path/to/doc.md  # 문서 열기(이미 떠 있으면 그 창에 탭으�
 
 `v*` 태그가 올라가면 GitHub Actions(`release.yml`)가 리눅스 deb 와 Windows 설치 파일을 만들어 릴리스에 `.sha256` 과 함께 붙입니다. Actions 화면의 **Run workflow**(수동 실행)는 릴리스 없이 빌드·시험만 하고 설치 파일을 작업 산출물로 남깁니다.
 
+앱은 최신 릴리스의 `latest.json` 을 보고 새 버전을 알립니다(도움말 › 업데이트 확인…). 설치 파일은 서명이 맞아야만 설치됩니다. 서명 키는 `npx tauri signer generate -w <파일>` 로 만들어 저장소 비밀값 `TAURI_SIGNING_PRIVATE_KEY` 에 넣고, 공개 키는 `src-tauri/tauri.conf.json` 에 있습니다. **비밀 키를 잃으면 이미 설치한 앱에 업데이트를 보낼 수 없으니** 따로 보관하세요.
+
 `master` 에 push 할 때마다 `ci.yml` 이 리눅스와 Windows 에서 단위 시험을 돌립니다. 이 PC 에서 같은 시험: `./tests/run.sh`
 
 ## 동기화

@@ -117,6 +117,8 @@ Run it on `master`. It runs the unit tests and opens a draft of the release note
 
 When a `v*` tag arrives, GitHub Actions (`release.yml`) builds the Linux deb and the Windows installer and attaches them to a release with their `.sha256`. **Run workflow** (manual run) builds and tests only and keeps the installers as workflow artifacts.
 
+The app reads `latest.json` from the latest release to tell you about a new version (Help › Check for updates…). Installers are only installed if their signature matches. Create the signing key with `npx tauri signer generate -w <file>` and store it in the repository secret `TAURI_SIGNING_PRIVATE_KEY`; the public key is in `src-tauri/tauri.conf.json`. **If you lose the private key, installed apps can no longer be updated**, so keep a backup.
+
 Every push to `master` runs the unit tests on Linux and Windows (`ci.yml`). The same tests locally: `./tests/run.sh`
 
 ## Sync

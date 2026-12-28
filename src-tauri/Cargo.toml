@@ -40,6 +40,8 @@ sha2 = "0.10"
 # 변경 이력: 내용 압축 · 줄 비교
 flate2 = "1"
 similar = "2"
+# 앱 업데이트: 새 판 확인·내려받기·서명 확인 — update
+tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # 두 번째 실행 때 창을 앞으로(X 서버 시각을 붙인 present) — tauri 가 쓰는 것과 같은 판

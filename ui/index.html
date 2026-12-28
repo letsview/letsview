@@ -171,7 +171,8 @@ dialog h3{margin:0 0 10px} dialog table{border-collapse:collapse;font-size:13px}
 .hlist .hr{padding:6px 10px;border-bottom:1px solid var(--line);cursor:pointer;font-size:13px} .hlist .hr:hover{background:var(--card)} .hlist .hr.sel{background:var(--sel)} .hlist small{display:block;color:var(--mut);font-size:12px} .hlist b{font-weight:500} .hlist b.p{color:var(--ok)} .hlist b.m{color:var(--bad)}
 .hright{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px} .htop{display:flex;align-items:center;gap:12px;flex-wrap:wrap} .hdiff{flex:1;overflow:auto;border:1px solid var(--line);border-radius:6px;font:12px/1.6 ui-monospace,monospace;user-select:text;-webkit-user-select:text}
 .hdiff div{padding:0 10px 0 24px;text-indent:-14px;white-space:pre-wrap;overflow-wrap:anywhere;min-height:1.6em} .hdiff .p{background:color-mix(in srgb,var(--ok) 16%,transparent)} .hdiff .m{background:color-mix(in srgb,var(--bad) 14%,transparent)} .hdiff .g{height:1.2em;min-height:0;background:var(--card);border-block:1px solid var(--line)} .hdiff .none{color:var(--mut);padding:14px;text-indent:0;font-family:inherit}
-#fi-rows td{vertical-align:top;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text} #fi-rows code{font:12px/1.5 ui-monospace,monospace} #fi-rows .fcp{padding:1px 8px;font-size:12px;margin-left:4px} #fi-rows td:first-child{color:var(--mut);white-space:nowrap;padding-right:18px;overflow-wrap:normal}
+#fi-rows td{vertical-align:top;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text} #dlg-update{width:min(560px,92vw)} #up-notes{max-height:min(320px,45vh);overflow:auto;margin:10px 0;padding:8px 12px;border:1px solid var(--line);border-radius:6px;font-size:13px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text} #up-notes:empty{display:none} #up-bar{width:100%;margin:4px 0} #up-err{color:var(--bad)} #st-update{color:var(--acc);padding:0 6px;font-size:inherit;cursor:pointer} #st-update[hidden]{display:none}
+#fi-rows code{font:12px/1.5 ui-monospace,monospace} #fi-rows .fcp{padding:1px 8px;font-size:12px;margin-left:4px} #fi-rows td:first-child{color:var(--mut);white-space:nowrap;padding-right:18px;overflow-wrap:normal}
 dialog kbd{font-family:ui-monospace,monospace;font-size:12px;border:1px solid var(--line);border-radius:4px;padding:0 5px;background:var(--card)}
 dialog form button{margin-top:12px}
 #dlg-keys{width:min(880px,94vw)} #keys-tbl{columns:2 300px;column-gap:28px}
@@ -389,10 +390,13 @@ html[data-input=kbd] .seg button:focus-visible{box-shadow:0 0 0 3px var(--ring)}
   <span class="sp" id="st-doc"></span>
   <span id="st-zoom"></span>
   <span id="st-sync" hidden></span>
+  <button class="bare" id="st-update" hidden></button>
   <span id="st-mem" title="앱 메모리"></span>
 </div>
 <dialog id="dlg-keys"><h3>단축키</h3><div id="keys-tbl"></div><form method="dialog"><button>닫기</button></form></dialog>
 <dialog id="dlg-about"><h3>LetsView</h3><p>Let's view — 문서 폴더의 HTML·Markdown 문서를 찾고 보고 고치는 앱.</p><p id="about-ver" style="color:var(--mut);font-size:12px;margin-top:-6px"></p><p id="about-path" style="color:var(--mut);font-size:12px"></p><form method="dialog"><button>닫기</button></form></dialog>
+<dialog id="dlg-update"><h3 id="up-title"></h3><div class="note" id="up-msg"></div><div id="up-notes"></div><progress id="up-bar" max="1" hidden></progress><div class="note err" id="up-err"></div>
+  <div class="btns"><button id="up-page" style="margin-right:auto">받는 곳 열기</button><button id="up-later">나중에</button><button class="pri" id="up-go"></button></div></dialog>
 <dialog id="dlg-new"><h3 id="new-h">새 문서</h3>
   <label>문서 폴더</label><select id="new-root"></select>
   <label>하위 폴더 (비우면 맨 위 · 없으면 만든다)</label><input id="new-dir" placeholder="예: notes_2026-11 — ↓ 로 기존 폴더 고르기">
