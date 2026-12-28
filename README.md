@@ -109,15 +109,15 @@ The default document folder is your Documents folder (on Linux the XDG user fold
 
 ## Making a release
 
-Pushing a `v*` tag runs GitHub Actions (`.github/workflows/release.yml`): unit tests and a deb build on Ubuntu 22.04, then a GitHub release with the deb and its `.sha256` attached.
-
 ```sh
-git commit -am "v0.4.0"                                   # bump package.json, src-tauri/Cargo.toml, src-tauri/tauri.conf.json
-git tag -a v0.4 -m "LetsView v0.4" -m "- what changed …"  # first line = release title, rest = notes (install notes are appended)
-git push origin master v0.4
+./release.sh 0.6             # or 0.6.1; add --dry-run to only look
 ```
 
-The build fails early if the tag (`v0.4` ↔ `0.4.0`, `v0.4.1` ↔ `0.4.1`) and the three version fields disagree. **Run workflow** (manual run) builds and tests only and keeps the deb as a workflow artifact.
+Run it on `master`. It runs the unit tests and opens a draft of the release notes (commit subjects since the last release) in your editor. After you save it and confirm, it creates the version commit and tag and pushes them. Nothing is changed before you confirm. The app version lives only in `src-tauri/Cargo.toml`.
+
+When a `v*` tag arrives, GitHub Actions (`release.yml`) builds the Linux deb and the Windows installer and attaches them to a release with their `.sha256`. **Run workflow** (manual run) builds and tests only and keeps the installers as workflow artifacts.
+
+Every push to `master` runs the unit tests on Linux and Windows (`ci.yml`). The same tests locally: `./tests/run.sh`
 
 ## Sync
 

@@ -1,9 +1,7 @@
 # 릴리스 자동화 — 'v*' 태그를 push 하면 리눅스 deb 와 Windows 설치 파일(NSIS .exe)을 빌드해 GitHub 릴리스를 만들고 첨부한다.
 #   리눅스 빌드가 성공해야 릴리스를 만든다. Windows 빌드가 실패하면 리눅스 deb 만 올린다(Windows 는 아직 시험 단계).
 #
-#   1) 버전 올림 커밋(package.json · src-tauri/Cargo.toml · src-tauri/tauri.conf.json · Cargo.lock)
-#   2) 주석 태그: git tag -a v0.4 -m "LetsView v0.4" -m "- 바뀐 점 …"   (첫 줄 = 릴리스 제목, 나머지 = 본문)
-#   3) git push origin master v0.4
+#   태그는 ./release.sh 0.6 이 만든다: 버전(src-tauri/Cargo.toml 한 곳) 올림 커밋 + 주석 태그(첫 줄 = 릴리스 제목, 나머지 = 본문) + push
 #
 # 수동 실행(Actions → release → Run workflow)은 빌드·시험만 하고 deb·exe 를 작업 산출물로 남긴다(릴리스는 만들지 않음).
 name: release
@@ -49,6 +47,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
+          shared-key: letsview # ci.yml 과 캐시를 나눠 쓴다
           # 플러그인(plugins/*)은 plugins/target 을 같이 쓴다 — LocalSend 코어 컴파일이 길어 캐시한다
           workspaces: |
             src-tauri
@@ -66,21 +65,14 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         run: |
           tag="${GITHUB_REF_NAME#v}"
-          ver=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          cargo_ver=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
-          pkg_ver=$(node -p "require('./package.json').version")
-          echo "태그 ${GITHUB_REF_NAME} · tauri.conf ${ver} · Cargo ${cargo_ver} · package ${pkg_ver}"
+          ver=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
+          echo "태그 ${GITHUB_REF_NAME} · Cargo.toml ${ver}"
           # v0.3 ↔ 0.3.0, v0.3.1 ↔ 0.3.1
           want="$tag"; [ "$(echo "$tag" | tr -cd . | wc -c)" = 1 ] && want="$tag.0"
-          for v in "$ver" "$cargo_ver" "$pkg_ver"; do
-            [ "$v" = "$want" ] || { echo "::error::버전 불일치 — 태그 $GITHUB_REF_NAME 는 $want 이어야 함(현재 $v)"; exit 1; }
-          done
+          [ "$ver" = "$want" ] || { echo "::error::버전 불일치 — 태그 $GITHUB_REF_NAME 는 $want 이어야 함(현재 $ver)"; exit 1; }
 
       - name: 단위 시험
-        run: |
-          cargo test --manifest-path src-tauri/Cargo.toml
-          CARGO_TARGET_DIR=plugins/target cargo test --manifest-path plugins/localsend/Cargo.toml
-          CARGO_TARGET_DIR=plugins/target cargo test --manifest-path plugins/stats/Cargo.toml
+        run: ./tests/run.sh
 
       - name: 함께 배포할 플러그인 빌드
         run: |
@@ -137,6 +129,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
+          shared-key: letsview
           workspaces: |
             src-tauri
             plugins/localsend -> ../target
@@ -181,10 +174,7 @@ jobs:
 
       # 설치 파일을 먼저 올리고 시험한다 — 시험이 실패해도 작업 산출물로 받아 볼 수 있다(작업은 실패, 릴리스에는 안 붙음)
       - name: 단위 시험
-        run: |
-          cargo test --manifest-path src-tauri/Cargo.toml
-          CARGO_TARGET_DIR=plugins/target cargo test --manifest-path plugins/localsend/Cargo.toml
-          CARGO_TARGET_DIR=plugins/target cargo test --manifest-path plugins/stats/Cargo.toml
+        run: ./tests/run.sh
 
   release:
     if: startsWith(github.ref, 'refs/tags/') && !cancelled() && needs.linux-deb.result == 'success'

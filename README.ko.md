@@ -109,18 +109,15 @@ letsview path/to/doc.md  # 문서 열기(이미 떠 있으면 그 창에 탭으�
 
 ## 릴리스 만들기
 
-`v*` 태그를 push 하면 GitHub Actions(`.github/workflows/release.yml`)가 Ubuntu 22.04 에서 단위 시험·deb 빌드를 하고 릴리스를 만들어 deb 와 `.sha256` 을 붙입니다.
-
 ```sh
-# 1) 버전 올리기 — package.json · src-tauri/Cargo.toml · src-tauri/tauri.conf.json (Cargo.lock 은 빌드가 맞춤)
-git commit -am "v0.4.0"
-# 2) 주석 태그 — 첫 줄이 릴리스 제목, 나머지가 본문(설치 안내는 자동으로 붙음)
-git tag -a v0.4 -m "LetsView v0.4" -m "- 바뀐 점 …"
-# 3) push
-git push origin master v0.4
+./release.sh 0.6             # 또는 0.6.1. 먼저 보기만 하려면 --dry-run
 ```
 
-태그(`v0.4` ↔ `0.4.0`, `v0.4.1` ↔ `0.4.1`)와 세 파일의 버전이 다르면 빌드 전에 실패합니다. Actions 화면의 **Run workflow**(수동 실행)는 릴리스 없이 빌드·시험만 하고 deb 를 작업 산출물로 남깁니다.
+`master` 에서 실행합니다. 단위 시험을 돌리고, 지난 릴리스 뒤의 커밋 제목으로 만든 "바뀐 점" 초안을 편집기로 엽니다. 다듬고 저장하면 한 번 더 확인한 뒤 버전 커밋과 태그를 만들어 push 합니다. 확인하기 전에는 아무것도 바꾸지 않습니다. 앱 버전은 `src-tauri/Cargo.toml` 한 곳에만 있습니다.
+
+`v*` 태그가 올라가면 GitHub Actions(`release.yml`)가 리눅스 deb 와 Windows 설치 파일을 만들어 릴리스에 `.sha256` 과 함께 붙입니다. Actions 화면의 **Run workflow**(수동 실행)는 릴리스 없이 빌드·시험만 하고 설치 파일을 작업 산출물로 남깁니다.
+
+`master` 에 push 할 때마다 `ci.yml` 이 리눅스와 Windows 에서 단위 시험을 돌립니다. 이 PC 에서 같은 시험: `./tests/run.sh`
 
 ## 동기화
 
